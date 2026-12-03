@@ -1,0 +1,6 @@
+{
+  "name": "ABIR PLAYER",
+  "description": "Native AMOLED dark & Liquid Glass Android media player for local music, videos, and HTTP/HLS/RTSP network streams.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

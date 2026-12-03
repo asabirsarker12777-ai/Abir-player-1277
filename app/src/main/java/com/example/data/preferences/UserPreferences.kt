@@ -1,0 +1,267 @@
+package com.example.data.preferences
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.update.AppUpdateManager
+import com.example.model.AccentPreset
+import com.example.model.AppThemeMode
+import com.example.model.PlaybackEngine
+import com.example.model.SortField
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "abir_player_prefs")
+
+data class PlayerSettings(
+    val themeMode: AppThemeMode = AppThemeMode.DARK,
+    val accentPreset: AccentPreset = AccentPreset.RED,
+    val customAccentHex: Long? = null,
+    val customBackgroundPath: String? = null,
+    val defaultNetworkEngine: PlaybackEngine = PlaybackEngine.AUTO,
+    val defaultVideoSpeed: Float = 1.0f,
+    val resumeVideoPlayback: Boolean = true,
+    val resumeAudioPlayback: Boolean = true,
+    val autoPlayNextAudio: Boolean = true,
+    val vlcHardwareAcceleration: Boolean = true,
+    val gestureControlsEnabled: Boolean = true,
+    val autoResumeOnLaunch: Boolean = false,
+    val videoBackgroundPlay: Boolean = false,
+    val privatePinHash: String? = null,
+    val privateSecurityQuestion: String? = null,
+    val privateSecurityAnswerHash: String? = null,
+    val musicSortField: SortField = SortField.NAME,
+    val musicSortAscending: Boolean = true,
+    val videoSortField: SortField = SortField.DATE,
+    val videoSortAscending: Boolean = false,
+    val lastMediaType: String? = null, // AUDIO or VIDEO
+    val lastAudioUri: String? = null,
+    val lastAudioPositionMs: Long = 0L,
+    val lastVideoUri: String? = null,
+    val lastVideoTitle: String? = null,
+    val lastVideoPositionMs: Long = 0L,
+    val lastVideoIsStream: Boolean = false,
+    val updateManifestUrl: String = AppUpdateManager.DEFAULT_UPDATE_SOURCE_URL,
+    val autoCheckUpdates: Boolean = true
+)
+
+class UserPreferencesRepository(private val context: Context) {
+
+    private object Keys {
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val ACCENT_PRESET = stringPreferencesKey("accent_preset")
+        val CUSTOM_ACCENT_HEX = longPreferencesKey("custom_accent_hex")
+        val CUSTOM_BACKGROUND_PATH = stringPreferencesKey("custom_background_path")
+        val DEFAULT_NETWORK_ENGINE = stringPreferencesKey("default_network_engine")
+        val DEFAULT_VIDEO_SPEED = floatPreferencesKey("default_video_speed")
+        val RESUME_VIDEO_PLAYBACK = booleanPreferencesKey("resume_video_playback")
+        val RESUME_AUDIO_PLAYBACK = booleanPreferencesKey("resume_audio_playback")
+        val AUTO_PLAY_NEXT_AUDIO = booleanPreferencesKey("auto_play_next_audio")
+        val VLC_HW_ACCEL = booleanPreferencesKey("vlc_hw_accel")
+        val GESTURE_CONTROLS = booleanPreferencesKey("gesture_controls")
+        val AUTO_RESUME_ON_LAUNCH = booleanPreferencesKey("auto_resume_on_launch")
+        val VIDEO_BACKGROUND_PLAY = booleanPreferencesKey("video_background_play")
+        val PRIVATE_PIN_HASH = stringPreferencesKey("private_pin_hash")
+        val PRIVATE_SECURITY_QUESTION = stringPreferencesKey("private_security_question")
+        val PRIVATE_SECURITY_ANSWER_HASH = stringPreferencesKey("private_security_answer_hash")
+        val MUSIC_SORT_FIELD = stringPreferencesKey("music_sort_field")
+        val MUSIC_SORT_ASC = booleanPreferencesKey("music_sort_asc")
+        val VIDEO_SORT_FIELD = stringPreferencesKey("video_sort_field")
+        val VIDEO_SORT_ASC = booleanPreferencesKey("video_sort_asc")
+        val LAST_MEDIA_TYPE = stringPreferencesKey("last_media_type")
+        val LAST_AUDIO_URI = stringPreferencesKey("last_audio_uri")
+        val LAST_AUDIO_POSITION = longPreferencesKey("last_audio_position")
+        val LAST_VIDEO_URI = stringPreferencesKey("last_video_uri")
+        val LAST_VIDEO_TITLE = stringPreferencesKey("last_video_title")
+        val LAST_VIDEO_POSITION = longPreferencesKey("last_video_position")
+        val LAST_VIDEO_IS_STREAM = booleanPreferencesKey("last_video_is_stream")
+        val UPDATE_MANIFEST_URL = stringPreferencesKey("update_manifest_url")
+        val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+    }
+
+    val settingsFlow: Flow<PlayerSettings> = context.dataStore.data.map { prefs ->
+        val themeName = prefs[Keys.THEME_MODE] ?: AppThemeMode.DARK.name
+        val themeMode = runCatching { AppThemeMode.valueOf(themeName) }.getOrDefault(AppThemeMode.DARK)
+        val accentName = prefs[Keys.ACCENT_PRESET] ?: AccentPreset.RED.name
+        val accentPreset = runCatching { AccentPreset.valueOf(accentName) }.getOrDefault(AccentPreset.RED)
+        val engineName = prefs[Keys.DEFAULT_NETWORK_ENGINE] ?: PlaybackEngine.AUTO.name
+        val engine = runCatching { PlaybackEngine.valueOf(engineName) }.getOrDefault(PlaybackEngine.AUTO)
+        val musicSortField = runCatching {
+            SortField.valueOf(prefs[Keys.MUSIC_SORT_FIELD] ?: SortField.NAME.name)
+        }.getOrDefault(SortField.NAME)
+        val videoSortField = runCatching {
+            SortField.valueOf(prefs[Keys.VIDEO_SORT_FIELD] ?: SortField.DATE.name)
+        }.getOrDefault(SortField.DATE)
+
+        PlayerSettings(
+            themeMode = themeMode,
+            accentPreset = accentPreset,
+            customAccentHex = prefs[Keys.CUSTOM_ACCENT_HEX],
+            customBackgroundPath = prefs[Keys.CUSTOM_BACKGROUND_PATH],
+            defaultNetworkEngine = engine,
+            defaultVideoSpeed = prefs[Keys.DEFAULT_VIDEO_SPEED] ?: 1.0f,
+            resumeVideoPlayback = prefs[Keys.RESUME_VIDEO_PLAYBACK] ?: true,
+            resumeAudioPlayback = prefs[Keys.RESUME_AUDIO_PLAYBACK] ?: true,
+            autoPlayNextAudio = prefs[Keys.AUTO_PLAY_NEXT_AUDIO] ?: true,
+            vlcHardwareAcceleration = prefs[Keys.VLC_HW_ACCEL] ?: true,
+            gestureControlsEnabled = prefs[Keys.GESTURE_CONTROLS] ?: true,
+            autoResumeOnLaunch = prefs[Keys.AUTO_RESUME_ON_LAUNCH] ?: false,
+            videoBackgroundPlay = prefs[Keys.VIDEO_BACKGROUND_PLAY] ?: false,
+            privatePinHash = prefs[Keys.PRIVATE_PIN_HASH],
+            privateSecurityQuestion = prefs[Keys.PRIVATE_SECURITY_QUESTION],
+            privateSecurityAnswerHash = prefs[Keys.PRIVATE_SECURITY_ANSWER_HASH],
+            musicSortField = musicSortField,
+            musicSortAscending = prefs[Keys.MUSIC_SORT_ASC] ?: true,
+            videoSortField = videoSortField,
+            videoSortAscending = prefs[Keys.VIDEO_SORT_ASC] ?: false,
+            lastMediaType = prefs[Keys.LAST_MEDIA_TYPE],
+            lastAudioUri = prefs[Keys.LAST_AUDIO_URI],
+            lastAudioPositionMs = prefs[Keys.LAST_AUDIO_POSITION] ?: 0L,
+            lastVideoUri = prefs[Keys.LAST_VIDEO_URI],
+            lastVideoTitle = prefs[Keys.LAST_VIDEO_TITLE],
+            lastVideoPositionMs = prefs[Keys.LAST_VIDEO_POSITION] ?: 0L,
+            lastVideoIsStream = prefs[Keys.LAST_VIDEO_IS_STREAM] ?: false,
+            updateManifestUrl = prefs[Keys.UPDATE_MANIFEST_URL]?.takeIf { it.isNotBlank() }
+                ?: AppUpdateManager.DEFAULT_UPDATE_SOURCE_URL,
+            autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true
+        )
+    }
+
+    suspend fun setThemeMode(mode: AppThemeMode) {
+        context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setAccentPreset(preset: AccentPreset) {
+        context.dataStore.edit {
+            it[Keys.ACCENT_PRESET] = preset.name
+            it.remove(Keys.CUSTOM_ACCENT_HEX)
+        }
+    }
+
+    suspend fun setCustomAccentHex(colorHex: Long?) {
+        context.dataStore.edit {
+            if (colorHex == null) {
+                it.remove(Keys.CUSTOM_ACCENT_HEX)
+            } else {
+                it[Keys.CUSTOM_ACCENT_HEX] = colorHex
+            }
+        }
+    }
+
+    suspend fun setCustomBackgroundPath(path: String?) {
+        context.dataStore.edit {
+            if (path.isNullOrBlank()) {
+                it.remove(Keys.CUSTOM_BACKGROUND_PATH)
+            } else {
+                it[Keys.CUSTOM_BACKGROUND_PATH] = path
+            }
+        }
+    }
+
+    suspend fun setDefaultNetworkEngine(engine: PlaybackEngine) {
+        context.dataStore.edit { it[Keys.DEFAULT_NETWORK_ENGINE] = engine.name }
+    }
+
+    suspend fun setDefaultVideoSpeed(speed: Float) {
+        context.dataStore.edit { it[Keys.DEFAULT_VIDEO_SPEED] = speed.coerceIn(0.25f, 3.0f) }
+    }
+
+    suspend fun setResumeVideoPlayback(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.RESUME_VIDEO_PLAYBACK] = enabled }
+    }
+
+    suspend fun setResumeAudioPlayback(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.RESUME_AUDIO_PLAYBACK] = enabled }
+    }
+
+    suspend fun setAutoPlayNextAudio(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_PLAY_NEXT_AUDIO] = enabled }
+    }
+
+    suspend fun setVlcHardwareAcceleration(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.VLC_HW_ACCEL] = enabled }
+    }
+
+    suspend fun setGestureControlsEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.GESTURE_CONTROLS] = enabled }
+    }
+
+    suspend fun setAutoResumeOnLaunch(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_RESUME_ON_LAUNCH] = enabled }
+    }
+
+    suspend fun setVideoBackgroundPlay(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.VIDEO_BACKGROUND_PLAY] = enabled }
+    }
+
+    suspend fun setPrivatePinHash(hash: String?) {
+        context.dataStore.edit {
+            if (hash == null) it.remove(Keys.PRIVATE_PIN_HASH) else it[Keys.PRIVATE_PIN_HASH] = hash
+        }
+    }
+
+    suspend fun setPrivateSecurityRecovery(question: String?, answerHash: String?) {
+        context.dataStore.edit {
+            if (question.isNullOrBlank() || answerHash.isNullOrBlank()) {
+                it.remove(Keys.PRIVATE_SECURITY_QUESTION)
+                it.remove(Keys.PRIVATE_SECURITY_ANSWER_HASH)
+            } else {
+                it[Keys.PRIVATE_SECURITY_QUESTION] = question.trim()
+                it[Keys.PRIVATE_SECURITY_ANSWER_HASH] = answerHash
+            }
+        }
+    }
+
+    suspend fun setMusicSort(field: SortField, ascending: Boolean) {
+        context.dataStore.edit {
+            it[Keys.MUSIC_SORT_FIELD] = field.name
+            it[Keys.MUSIC_SORT_ASC] = ascending
+        }
+    }
+
+    suspend fun setVideoSort(field: SortField, ascending: Boolean) {
+        context.dataStore.edit {
+            it[Keys.VIDEO_SORT_FIELD] = field.name
+            it[Keys.VIDEO_SORT_ASC] = ascending
+        }
+    }
+
+    suspend fun saveLastAudioPlayback(uri: String, positionMs: Long) {
+        context.dataStore.edit {
+            it[Keys.LAST_MEDIA_TYPE] = "AUDIO"
+            it[Keys.LAST_AUDIO_URI] = uri
+            it[Keys.LAST_AUDIO_POSITION] = positionMs
+        }
+    }
+
+    suspend fun saveLastVideoPlayback(uri: String, title: String, positionMs: Long, isStream: Boolean) {
+        context.dataStore.edit {
+            it[Keys.LAST_MEDIA_TYPE] = "VIDEO"
+            it[Keys.LAST_VIDEO_URI] = uri
+            it[Keys.LAST_VIDEO_TITLE] = title
+            it[Keys.LAST_VIDEO_POSITION] = positionMs
+            it[Keys.LAST_VIDEO_IS_STREAM] = isStream
+        }
+    }
+
+    suspend fun setUpdateManifestUrl(url: String) {
+        context.dataStore.edit {
+            val clean = url.trim()
+            if (clean.isEmpty()) {
+                it.remove(Keys.UPDATE_MANIFEST_URL)
+            } else {
+                it[Keys.UPDATE_MANIFEST_URL] = clean
+            }
+        }
+    }
+
+    suspend fun setAutoCheckUpdates(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_CHECK_UPDATES] = enabled }
+    }
+}

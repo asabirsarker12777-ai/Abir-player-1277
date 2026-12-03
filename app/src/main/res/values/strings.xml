@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">ABIR PLAYER</string>
+    <string name="tab_home">Home</string>
+    <string name="tab_music">Music</string>
+    <string name="tab_videos">Videos</string>
+    <string name="tab_network">Network</string>
+    <string name="playback_channel_name">Media Playback</string>
+    <string name="playback_channel_description">Controls and status for active audio playback</string>
+</resources>

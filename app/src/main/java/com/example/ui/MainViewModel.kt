@@ -1,0 +1,1374 @@
+package com.example.ui
+
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.AbirPlayerApp
+import com.example.data.download.MediaDownloadManager
+import com.example.data.local.DownloadItemEntity
+import com.example.data.local.FavoriteTrackEntity
+import com.example.data.local.NetworkStreamEntity
+import com.example.data.local.PlaybackProgressEntity
+import com.example.data.local.PlaylistWithTracks
+import com.example.data.local.PrivateMediaEntity
+import com.example.data.local.XtreamServerEntity
+import com.example.data.mediastore.upgradeLegacyArtworkUri
+import com.example.data.network.XtreamApiClient
+import com.example.data.preferences.PlayerSettings
+import com.example.data.update.AppUpdateInfo
+import com.example.data.update.AppUpdateManager
+import com.example.data.update.AppUpdateUiState
+import com.example.data.update.UpdateCheckOutcome
+import com.example.BuildConfig
+import com.example.model.ActiveVideoRequest
+import com.example.model.AlbumSummary
+import com.example.model.ArtistSummary
+import com.example.model.AudioOutputDevice
+import com.example.model.AudioPlaybackState
+import com.example.model.AudioTrack
+import com.example.model.DownloadMediaType
+import com.example.model.DownloadOption
+import com.example.model.InspectedMediaInfo
+import com.example.model.PlaybackEngine
+import com.example.model.SleepTimerState
+import com.example.model.SortField
+import com.example.model.VideoFolderSummary
+import com.example.model.VideoItem
+import com.example.model.XtreamBrowserState
+import com.example.model.XtreamContentType
+import com.example.model.XtreamStreamItem
+import com.example.player.AudioControllerManager
+import com.example.player.AudioOutputHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.security.MessageDigest
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val app = application as AbirPlayerApp
+    private val repository = app.repository
+    val audioController = AudioControllerManager(application)
+    val audioOutputHelper = AudioOutputHelper(application)
+
+    val settings: StateFlow<PlayerSettings> = repository.settings
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PlayerSettings())
+
+    val audioTracks: StateFlow<List<AudioTrack>> = combine(
+        repository.audioTracks,
+        settings
+    ) { tracks, prefs ->
+        sortAudioTracks(tracks, prefs.musicSortField, prefs.musicSortAscending)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val audioPlaybackState: StateFlow<AudioPlaybackState> = audioController.state
+
+    val albums: StateFlow<List<AlbumSummary>> = audioTracks.map { tracks ->
+        tracks.groupBy { it.albumId to it.album }
+            .map { (key, items) ->
+                val first = items.first()
+                AlbumSummary(
+                    albumId = key.first,
+                    name = key.second,
+                    artist = first.artist,
+                    artworkUri = items.firstNotNullOfOrNull { it.artworkUri },
+                    trackCount = items.size
+                )
+            }
+            .sortedBy { it.name.lowercase() }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val artists: StateFlow<List<ArtistSummary>> = audioTracks.map { tracks ->
+        tracks.groupBy { it.artist }
+            .map { (artist, items) ->
+                ArtistSummary(
+                    name = artist,
+                    trackCount = items.size,
+                    albumCount = items.map { it.album }.distinct().size
+                )
+            }
+            .sortedBy { it.name.lowercase() }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val videos: StateFlow<List<VideoItem>> = combine(
+        repository.videos,
+        settings
+    ) { list, prefs ->
+        sortVideos(list, prefs.videoSortField, prefs.videoSortAscending)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val videoFolders: StateFlow<List<VideoFolderSummary>> = videos.map { list ->
+        list.groupBy { it.bucketId to it.folderName }
+            .map { (key, items) ->
+                VideoFolderSummary(
+                    bucketId = key.first,
+                    name = key.second,
+                    videoCount = items.size
+                )
+            }
+            .sortedByDescending { it.videoCount }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val favoriteUris: StateFlow<Set<String>> = repository.favoriteUris
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    val favoriteTracks: StateFlow<List<AudioTrack>> = combine(
+        audioTracks,
+        repository.favorites
+    ) { localTracks, favEntities ->
+        val localByUri = localTracks.associateBy { it.uri }
+        favEntities.map { fav ->
+            localByUri[fav.uri] ?: fav.toAudioTrack()
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val playlists: StateFlow<List<PlaylistWithTracks>> = repository.playlists
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val savedStreams: StateFlow<List<NetworkStreamEntity>> = repository.savedStreams
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val recentStreams: StateFlow<List<NetworkStreamEntity>> = repository.recentStreams
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val streamPlaylists: StateFlow<List<com.example.data.local.StreamPlaylistWithItems>> = repository.streamPlaylists
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val xtreamServers: StateFlow<List<XtreamServerEntity>> = repository.xtreamServers
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _xtreamState = MutableStateFlow(XtreamBrowserState())
+    val xtreamState: StateFlow<XtreamBrowserState> = _xtreamState.asStateFlow()
+
+    val recentVideoProgress: StateFlow<List<PlaybackProgressEntity>> = repository.recentVideoProgress
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val audioProgressMap: StateFlow<Map<String, Long>> = repository.audioProgressMap
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    val downloads: StateFlow<List<DownloadItemEntity>> = repository.downloads
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val privateMedia: StateFlow<List<PrivateMediaEntity>> = repository.privateMedia
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val audioOutputDevices: StateFlow<List<AudioOutputDevice>> = audioOutputHelper.devices
+    val selectedAudioDeviceId: StateFlow<Int?> = audioOutputHelper.selectedDeviceId
+
+    private val _sleepTimerState = MutableStateFlow(SleepTimerState())
+    val sleepTimerState: StateFlow<SleepTimerState> = _sleepTimerState.asStateFlow()
+
+    private val _sleepStopEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val sleepStopEvents: SharedFlow<Unit> = _sleepStopEvents.asSharedFlow()
+
+    private val _isPrivateUnlocked = MutableStateFlow(false)
+    val isPrivateUnlocked: StateFlow<Boolean> = _isPrivateUnlocked.asStateFlow()
+
+    private val _inspectedMedia = MutableStateFlow<InspectedMediaInfo?>(null)
+    val inspectedMedia: StateFlow<InspectedMediaInfo?> = _inspectedMedia.asStateFlow()
+
+    private val _isInspectingDownload = MutableStateFlow(false)
+    val isInspectingDownload: StateFlow<Boolean> = _isInspectingDownload.asStateFlow()
+
+    private val _inspectError = MutableStateFlow<String?>(null)
+    val inspectError: StateFlow<String?> = _inspectError.asStateFlow()
+
+    private val _activeVideoRequest = MutableStateFlow<ActiveVideoRequest?>(null)
+    val activeVideoRequest: StateFlow<ActiveVideoRequest?> = _activeVideoRequest.asStateFlow()
+
+    private val _isScanningAudio = MutableStateFlow(false)
+    val isScanningAudio: StateFlow<Boolean> = _isScanningAudio.asStateFlow()
+
+    private val _isScanningVideos = MutableStateFlow(false)
+    val isScanningVideos: StateFlow<Boolean> = _isScanningVideos.asStateFlow()
+
+    private val _isImportingM3u = MutableStateFlow(false)
+    val isImportingM3u: StateFlow<Boolean> = _isImportingM3u.asStateFlow()
+
+    private val _uiMessage = MutableStateFlow<String?>(null)
+    val uiMessage: StateFlow<String?> = _uiMessage.asStateFlow()
+
+    private val _appUpdateState = MutableStateFlow<AppUpdateUiState>(AppUpdateUiState.Idle)
+    val appUpdateState: StateFlow<AppUpdateUiState> = _appUpdateState.asStateFlow()
+
+    private var sleepTimerJob: Job? = null
+    private var updateJob: Job? = null
+
+    init {
+        audioController.onTrackFinishedListener = { finishedUri, finishedTitle ->
+            if (!finishedUri.isNullOrBlank()) {
+                viewModelScope.launch {
+                    repository.savePlaybackProgress(
+                        uri = finishedUri,
+                        title = finishedTitle.orEmpty(),
+                        mediaType = "AUDIO",
+                        positionMs = 0L,
+                        durationMs = 0L
+                    )
+                }
+            }
+            if (_sleepTimerState.value.stopAtEndOfTrack) {
+                triggerSleepTimerStop()
+            }
+        }
+
+        audioController.onSaveAudioPositionListener = { uri, title, posMs, durMs ->
+            if (settings.value.resumeAudioPlayback) {
+                viewModelScope.launch {
+                    repository.savePlaybackProgress(
+                        uri = uri,
+                        title = title,
+                        mediaType = "AUDIO",
+                        positionMs = posMs,
+                        durationMs = durMs
+                    )
+                }
+            }
+        }
+
+        // Periodically persist per-track audio position (never auto-opens on app launch)
+        viewModelScope.launch {
+            while (isActive) {
+                delay(3500L)
+                val st = audioController.state.value
+                val track = st.currentTrack
+                if (track != null && st.isPlaying && !st.isBackgroundVideo && settings.value.resumeAudioPlayback) {
+                    repository.savePlaybackProgress(
+                        uri = track.uri,
+                        title = track.title,
+                        mediaType = "AUDIO",
+                        positionMs = st.positionMs,
+                        durationMs = st.durationMs
+                    )
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            val initial = repository.settings.first()
+            if (initial.autoCheckUpdates && initial.updateManifestUrl.isNotBlank()) {
+                checkForUpdates(manual = false)
+            }
+        }
+    }
+
+    fun clearUiMessage() {
+        _uiMessage.value = null
+    }
+
+    fun scanAudio() {
+        if (_isScanningAudio.value) return
+        viewModelScope.launch {
+            _isScanningAudio.value = true
+            runCatching { repository.refreshAudioLibrary() }
+                .onFailure { _uiMessage.value = "Could not scan audio files: ${it.localizedMessage}" }
+            _isScanningAudio.value = false
+        }
+    }
+
+    fun scanVideos() {
+        if (_isScanningVideos.value) return
+        viewModelScope.launch {
+            _isScanningVideos.value = true
+            runCatching { repository.refreshVideoLibrary() }
+                .onFailure { _uiMessage.value = "Could not scan video files: ${it.localizedMessage}" }
+            _isScanningVideos.value = false
+        }
+    }
+
+    fun importAndPlaySafAudio(uri: Uri) {
+        viewModelScope.launch {
+            val track = repository.importSafAudio(uri)
+            if (track != null) {
+                playAudioQueue(listOf(track), 0)
+            } else {
+                _uiMessage.value = "Unable to open selected audio file."
+            }
+        }
+    }
+
+    fun importAndPlaySafVideo(uri: Uri) {
+        viewModelScope.launch {
+            val video = repository.importSafVideo(uri)
+            openVideo(video)
+        }
+    }
+
+    fun playAudioQueue(tracks: List<AudioTrack>, startIndex: Int) {
+        if (tracks.isEmpty()) return
+        val safeIdx = startIndex.coerceIn(0, tracks.lastIndex)
+        val selected = tracks[safeIdx]
+        val savedPos = if (settings.value.resumeAudioPlayback) {
+            val cached = audioProgressMap.value[selected.uri] ?: 0L
+            if (cached > 1500L && (selected.durationMs <= 0L || cached < selected.durationMs - 3000L)) {
+                cached
+            } else 0L
+        } else 0L
+        audioController.playQueue(tracks, safeIdx, startPositionMs = savedPos, autoPlay = true)
+    }
+
+    fun playPlaylist(playlist: PlaylistWithTracks, startIndex: Int = 0) {
+        if (playlist.tracks.isEmpty()) return
+        val localByUri = audioTracks.value.associateBy { it.uri }
+        val tracks = playlist.tracks.map { entry ->
+            localByUri[entry.trackUri] ?: AudioTrack(
+                id = entry.mediaId,
+                uri = entry.trackUri,
+                title = entry.title,
+                artist = entry.artist,
+                album = entry.album,
+                albumId = -1L,
+                durationMs = entry.durationMs,
+                mimeType = "audio/*",
+                sizeBytes = 0L,
+                dateAddedSec = 0L,
+                artworkUri = upgradeLegacyArtworkUri(
+                    artworkUri = entry.artworkUri,
+                    trackUri = entry.trackUri,
+                    albumId = -1L,
+                    album = entry.album,
+                    folder = playlist.playlist.name
+                ),
+                folderName = playlist.playlist.name,
+                formatBadge = "PLAYLIST"
+            )
+        }
+        playAudioQueue(tracks, startIndex)
+    }
+
+    fun toggleFavorite(track: AudioTrack) {
+        viewModelScope.launch {
+            val currentlyFav = favoriteUris.value.contains(track.uri)
+            repository.toggleFavorite(track, currentlyFav)
+        }
+    }
+
+    fun createPlaylist(name: String) {
+        viewModelScope.launch {
+            val id = repository.createPlaylist(name)
+            if (id > 0L) {
+                _uiMessage.value = "Playlist \"$name\" created"
+            }
+        }
+    }
+
+    fun deletePlaylist(playlistId: Long) {
+        viewModelScope.launch {
+            repository.deletePlaylist(playlistId)
+        }
+    }
+
+    fun addTrackToPlaylist(playlistId: Long, track: AudioTrack) {
+        viewModelScope.launch {
+            repository.addTrackToPlaylist(playlistId, track)
+            _uiMessage.value = "Added \"${track.title}\" to playlist"
+        }
+    }
+
+    fun removeTrackFromPlaylist(playlistId: Long, trackUri: String) {
+        viewModelScope.launch {
+            repository.removeTrackFromPlaylist(playlistId, trackUri)
+        }
+    }
+
+    fun openVideo(video: VideoItem) {
+        audioController.pauseIfPlaying()
+        viewModelScope.launch {
+            val resumePos = if (settings.value.resumeVideoPlayback) {
+                repository.getSavedPosition(video.uri)
+            } else 0L
+            repository.saveLastVideoPlayback(video.uri, video.title, resumePos, isStream = false)
+            _activeVideoRequest.value = ActiveVideoRequest(
+                uri = video.uri,
+                title = video.title,
+                isNetworkStream = false,
+                preferredEngine = PlaybackEngine.EXOPLAYER,
+                startPositionMs = resumePos
+            )
+        }
+    }
+
+    fun openVideoByUri(uri: String, title: String, startPosMs: Long, isStream: Boolean = false) {
+        audioController.pauseIfPlaying()
+        viewModelScope.launch {
+            repository.saveLastVideoPlayback(uri, title, startPosMs, isStream = isStream)
+        }
+        _activeVideoRequest.value = ActiveVideoRequest(
+            uri = uri,
+            title = title,
+            isNetworkStream = isStream,
+            preferredEngine = if (isStream) settings.value.defaultNetworkEngine else PlaybackEngine.EXOPLAYER,
+            startPositionMs = startPosMs
+        )
+    }
+
+    fun switchVideoToBackgroundAudio(
+        request: ActiveVideoRequest,
+        positionMs: Long,
+        speed: Float
+    ) {
+        _activeVideoRequest.value = null
+        audioController.playBackgroundVideo(
+            uri = request.uri,
+            title = request.title,
+            startPositionMs = positionMs,
+            speed = speed,
+            isStream = request.isNetworkStream
+        )
+        _uiMessage.value = "Playing video in background"
+    }
+
+    fun returnBackgroundVideoToPlayer() {
+        val state = audioController.state.value
+        val track = state.currentTrack ?: return
+        if (!state.isBackgroundVideo) return
+        val resumeMs = state.positionMs
+        val isStream = state.isBackgroundVideoStream
+        audioController.stopAndRelease()
+        openVideoByUri(
+            uri = track.uri,
+            title = track.title,
+            startPosMs = resumeMs,
+            isStream = isStream
+        )
+    }
+
+    fun playNetworkStream(
+        rawUrl: String,
+        rawName: String,
+        engine: PlaybackEngine,
+        saveToLibrary: Boolean,
+        userAgent: String? = null,
+        referrer: String? = null
+    ): String? {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty()) {
+            return "Please enter a stream URL."
+        }
+        val schemeMatch = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*)://(.*)$").find(trimmed)
+            ?: return "Stream URL must start with http://, https://, rtsp://, or rtmp://"
+        val scheme = schemeMatch.groupValues[1].lowercase()
+        if (scheme !in setOf("http", "https", "rtsp", "rtsps", "rtmp", "rtmps")) {
+            return "Unsupported protocol \"$scheme://\". Use http://, https://, rtsp://, or rtmp://"
+        }
+        val url = "$scheme://${schemeMatch.groupValues[2]}"
+
+        val resolvedName = rawName.trim().ifEmpty {
+            Uri.parse(url.substringBefore('|')).lastPathSegment?.takeIf { it.isNotBlank() } ?: "Live Stream"
+        }
+
+        audioController.pauseIfPlaying()
+        viewModelScope.launch {
+            if (saveToLibrary) {
+                repository.saveNetworkStream(resolvedName, url, engine, isSaved = true)
+            } else {
+                repository.recordStreamPlayback(url, resolvedName, engine, null)
+            }
+        }
+
+        _activeVideoRequest.value = ActiveVideoRequest(
+            uri = url,
+            title = resolvedName,
+            isNetworkStream = true,
+            preferredEngine = engine,
+            startPositionMs = 0L,
+            userAgent = userAgent,
+            referrer = referrer
+        )
+        return null
+    }
+
+    fun saveStreamOnly(rawUrl: String, rawName: String, engine: PlaybackEngine): String? {
+        val url = rawUrl.trim()
+        if (url.isEmpty()) return "Please enter a stream URL."
+        val lower = url.lowercase()
+        val valid = lower.startsWith("http://") ||
+            lower.startsWith("https://") ||
+            lower.startsWith("rtsp://") ||
+            lower.startsWith("rtsps://") ||
+            lower.startsWith("rtmp://") ||
+            lower.startsWith("rtmps://")
+        if (!valid) {
+            return "Stream URL must start with http://, https://, rtsp://, or rtmp://"
+        }
+        viewModelScope.launch {
+            repository.saveNetworkStream(rawName, url, engine, isSaved = true)
+            _uiMessage.value = "Stream saved"
+        }
+        return null
+    }
+
+    fun deleteNetworkStream(id: Long) {
+        viewModelScope.launch {
+            repository.deleteNetworkStream(id)
+        }
+    }
+
+    fun createStreamPlaylist(name: String) {
+        viewModelScope.launch {
+            val id = repository.createStreamPlaylist(name)
+            if (id > 0L) _uiMessage.value = "Stream playlist \"$name\" created"
+        }
+    }
+
+    fun deleteStreamPlaylist(playlistId: Long) {
+        viewModelScope.launch { repository.deleteStreamPlaylist(playlistId) }
+    }
+
+    fun addStreamToPlaylist(playlistId: Long, name: String, url: String, engine: PlaybackEngine) {
+        viewModelScope.launch {
+            repository.addStreamToPlaylist(playlistId, name, url, engine)
+            _uiMessage.value = "Added to playlist"
+        }
+    }
+
+    fun deleteStreamPlaylistItem(itemId: Long) {
+        viewModelScope.launch { repository.deleteStreamPlaylistItem(itemId) }
+    }
+
+    fun refreshStreamPlaylist(playlistId: Long) {
+        if (_isImportingM3u.value) return
+        viewModelScope.launch {
+            _isImportingM3u.value = true
+            repository.refreshStreamPlaylist(playlistId)
+                .onSuccess { count -> _uiMessage.value = "Playlist updated ($count channels)" }
+                .onFailure { err -> _uiMessage.value = err.localizedMessage ?: "Failed to update playlist" }
+            _isImportingM3u.value = false
+        }
+    }
+
+    fun importM3uPlaylistFromUrl(name: String, url: String, engine: PlaybackEngine) {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) {
+            _uiMessage.value = "Enter an M3U / M3U8 playlist URL"
+            return
+        }
+        viewModelScope.launch {
+            _isImportingM3u.value = true
+            repository.importM3uPlaylistFromUrl(name, trimmed, engine)
+                .onSuccess { count -> _uiMessage.value = "Imported $count channels" }
+                .onFailure { err -> _uiMessage.value = err.localizedMessage ?: "Import failed" }
+            _isImportingM3u.value = false
+        }
+    }
+
+    fun importM3uFileUri(uri: Uri) {
+        viewModelScope.launch {
+            _isImportingM3u.value = true
+            runCatching {
+                val text = app.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    ?: error("Unable to read file")
+                val name = Uri.decode(uri.lastPathSegment ?: "M3U Playlist").substringAfterLast('/').substringBeforeLast('.')
+                repository.importM3uFromText(name, text, settings.value.defaultNetworkEngine).getOrThrow()
+            }.onSuccess { count ->
+                _uiMessage.value = "Imported $count channels"
+            }.onFailure { err ->
+                _uiMessage.value = err.localizedMessage ?: "Failed to import M3U file"
+            }
+            _isImportingM3u.value = false
+        }
+    }
+
+    // Xtream Codes Server
+    fun connectAndSaveXtreamServer(
+        name: String,
+        serverUrl: String,
+        username: String,
+        password: String
+    ) {
+        if (_xtreamState.value.isConnecting) return
+        val normalized = XtreamApiClient.normalizeServerUrl(serverUrl)
+        if (normalized.isBlank() || username.isBlank() || password.isBlank()) {
+            _xtreamState.value = _xtreamState.value.copy(
+                errorMessage = "Enter server URL, username, and password."
+            )
+            return
+        }
+        viewModelScope.launch {
+            _xtreamState.value = _xtreamState.value.copy(
+                isConnecting = true,
+                errorMessage = null
+            )
+            val authResult = XtreamApiClient.authenticate(normalized, username, password)
+            authResult.onSuccess { account ->
+                val saved = repository.saveXtreamServer(name, normalized, username, password)
+                val contentType = XtreamContentType.LIVE
+                val useHls = _xtreamState.value.useHlsForLive
+                _xtreamState.value = _xtreamState.value.copy(
+                    activeServer = saved,
+                    accountInfo = account,
+                    isConnecting = false,
+                    isLoadingSection = true,
+                    contentType = contentType,
+                    selectedCategoryId = null,
+                    searchQuery = "",
+                    selectedSeries = null,
+                    errorMessage = null
+                )
+                loadXtreamSectionInternal(saved, contentType, useHls)
+            }.onFailure { err ->
+                _xtreamState.value = _xtreamState.value.copy(
+                    isConnecting = false,
+                    errorMessage = err.localizedMessage ?: "Unable to connect to Xtream server."
+                )
+            }
+        }
+    }
+
+    fun connectSavedXtreamServer(server: XtreamServerEntity) {
+        connectAndSaveXtreamServer(
+            name = server.name,
+            serverUrl = server.serverUrl,
+            username = server.username,
+            password = server.password
+        )
+    }
+
+    fun switchXtreamContentType(type: XtreamContentType) {
+        val server = _xtreamState.value.activeServer ?: return
+        if (_xtreamState.value.contentType == type && _xtreamState.value.items.isNotEmpty()) return
+        viewModelScope.launch {
+            _xtreamState.value = _xtreamState.value.copy(
+                contentType = type,
+                isLoadingSection = true,
+                selectedCategoryId = null,
+                selectedSeries = null,
+                errorMessage = null
+            )
+            loadXtreamSectionInternal(server, type, _xtreamState.value.useHlsForLive)
+        }
+    }
+
+    fun refreshXtreamSection() {
+        val server = _xtreamState.value.activeServer ?: return
+        val type = _xtreamState.value.contentType
+        viewModelScope.launch {
+            _xtreamState.value = _xtreamState.value.copy(isLoadingSection = true, errorMessage = null)
+            XtreamApiClient.authenticate(server.serverUrl, server.username, server.password)
+                .onSuccess { account ->
+                    _xtreamState.value = _xtreamState.value.copy(accountInfo = account)
+                }
+            loadXtreamSectionInternal(server, type, _xtreamState.value.useHlsForLive)
+            _uiMessage.value = "Xtream ${type.label} updated"
+        }
+    }
+
+    private suspend fun loadXtreamSectionInternal(
+        server: XtreamServerEntity,
+        type: XtreamContentType,
+        useHls: Boolean
+    ) {
+        XtreamApiClient.fetchSection(
+            rawServerUrl = server.serverUrl,
+            username = server.username,
+            password = server.password,
+            contentType = type,
+            useHlsForLive = useHls
+        ).onSuccess { payload ->
+            _xtreamState.value = _xtreamState.value.copy(
+                isLoadingSection = false,
+                categories = payload.categories,
+                items = payload.items,
+                errorMessage = null
+            )
+        }.onFailure { err ->
+            _xtreamState.value = _xtreamState.value.copy(
+                isLoadingSection = false,
+                errorMessage = err.localizedMessage ?: "Failed to load ${type.label}"
+            )
+        }
+    }
+
+    fun selectXtreamCategory(categoryId: String?) {
+        _xtreamState.value = _xtreamState.value.copy(selectedCategoryId = categoryId)
+    }
+
+    fun updateXtreamSearchQuery(query: String) {
+        _xtreamState.value = _xtreamState.value.copy(searchQuery = query)
+    }
+
+    fun toggleXtreamLiveFormat() {
+        val server = _xtreamState.value.activeServer ?: return
+        val nextHls = !_xtreamState.value.useHlsForLive
+        val updatedItems = if (_xtreamState.value.contentType == XtreamContentType.LIVE) {
+            _xtreamState.value.items.map { item ->
+                item.copy(
+                    containerExtension = if (nextHls) "m3u8" else "ts",
+                    streamUrl = XtreamApiClient.buildLiveStreamUrl(
+                        rawServerUrl = server.serverUrl,
+                        username = server.username,
+                        password = server.password,
+                        streamId = item.id,
+                        useHls = nextHls
+                    )
+                )
+            }
+        } else {
+            _xtreamState.value.items
+        }
+        _xtreamState.value = _xtreamState.value.copy(
+            useHlsForLive = nextHls,
+            items = updatedItems
+        )
+    }
+
+    fun openXtreamSeries(item: XtreamStreamItem) {
+        val server = _xtreamState.value.activeServer ?: return
+        viewModelScope.launch {
+            _xtreamState.value = _xtreamState.value.copy(isLoadingSeries = true, errorMessage = null)
+            XtreamApiClient.fetchSeriesDetail(
+                rawServerUrl = server.serverUrl,
+                username = server.username,
+                password = server.password,
+                seriesId = item.id,
+                title = item.name,
+                coverUrl = item.streamIcon
+            ).onSuccess { detail ->
+                _xtreamState.value = _xtreamState.value.copy(
+                    isLoadingSeries = false,
+                    selectedSeries = detail
+                )
+            }.onFailure { err ->
+                _xtreamState.value = _xtreamState.value.copy(
+                    isLoadingSeries = false,
+                    errorMessage = err.localizedMessage ?: "Failed to load series episodes"
+                )
+            }
+        }
+    }
+
+    fun closeXtreamSeries() {
+        _xtreamState.value = _xtreamState.value.copy(selectedSeries = null)
+    }
+
+    fun disconnectXtreamServer() {
+        _xtreamState.value = XtreamBrowserState()
+    }
+
+    fun deleteXtreamServer(id: Long) {
+        viewModelScope.launch {
+            repository.deleteXtreamServer(id)
+            if (_xtreamState.value.activeServer?.id == id) {
+                _xtreamState.value = XtreamBrowserState()
+            }
+        }
+    }
+
+    fun clearXtreamError() {
+        _xtreamState.value = _xtreamState.value.copy(errorMessage = null)
+    }
+
+    fun playXtreamStream(name: String, url: String) {
+        playNetworkStream(
+            rawUrl = url,
+            rawName = name,
+            engine = PlaybackEngine.EXOPLAYER,
+            saveToLibrary = false
+        )
+    }
+
+    fun saveVideoProgress(uri: String, title: String, isStream: Boolean, posMs: Long, durationMs: Long) {
+        viewModelScope.launch {
+            repository.saveLastVideoPlayback(uri, title, posMs, isStream = isStream)
+            if (!isStream) {
+                repository.savePlaybackProgress(
+                    uri = uri,
+                    title = title,
+                    mediaType = "VIDEO",
+                    positionMs = posMs,
+                    durationMs = durationMs
+                )
+            }
+        }
+    }
+
+    fun recordStreamStatus(url: String, name: String, engine: PlaybackEngine, error: String?) {
+        viewModelScope.launch {
+            repository.recordStreamPlayback(url, name, engine, error)
+        }
+    }
+
+    fun closeVideoPlayer() {
+        _activeVideoRequest.value = null
+    }
+
+    // Audio Output Routing
+    fun refreshAudioDevices() {
+        audioOutputHelper.refreshDevices()
+    }
+
+    fun selectAudioOutputDevice(device: AudioOutputDevice) {
+        audioOutputHelper.selectDevice(device)
+        audioController.setPreferredAudioDevice(audioOutputHelper.selectedDeviceId.value)
+        _uiMessage.value = "Audio output: ${device.name}"
+    }
+
+    // Sleep Timer
+    fun startSleepTimer(minutes: Int) {
+        sleepTimerJob?.cancel()
+        if (minutes <= 0) {
+            cancelSleepTimer()
+            return
+        }
+        val totalMs = minutes * 60_000L
+        _sleepTimerState.value = SleepTimerState(
+            isActive = true,
+            remainingMs = totalMs,
+            stopAtEndOfTrack = false
+        )
+        sleepTimerJob = viewModelScope.launch {
+            var remaining = totalMs
+            while (remaining > 0L && isActive) {
+                delay(1000L)
+                remaining = (remaining - 1000L).coerceAtLeast(0L)
+                _sleepTimerState.value = SleepTimerState(
+                    isActive = true,
+                    remainingMs = remaining,
+                    stopAtEndOfTrack = false
+                )
+            }
+            if (isActive) {
+                triggerSleepTimerStop()
+            }
+        }
+        _uiMessage.value = "Sleep timer set for $minutes min"
+    }
+
+    fun setSleepTimerEndOfTrack() {
+        sleepTimerJob?.cancel()
+        _sleepTimerState.value = SleepTimerState(
+            isActive = true,
+            remainingMs = 0L,
+            stopAtEndOfTrack = true
+        )
+        _uiMessage.value = "Playback will stop after current track"
+    }
+
+    fun cancelSleepTimer() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        _sleepTimerState.value = SleepTimerState()
+    }
+
+    private fun triggerSleepTimerStop() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        _sleepTimerState.value = SleepTimerState()
+        audioController.pauseIfPlaying()
+        _sleepStopEvents.tryEmit(Unit)
+        _uiMessage.value = "Sleep timer finished"
+    }
+
+    // Private Folder (PIN + Security Question protected)
+    fun setupPrivatePin(
+        pin: String,
+        securityQuestion: String = "",
+        securityAnswer: String = ""
+    ): Boolean {
+        if (pin.length !in 4..6 || !pin.all { it.isDigit() }) {
+            _uiMessage.value = "Enter a 4 to 6 digit PIN"
+            return false
+        }
+        val hash = hashPin(pin)
+        val cleanQuestion = securityQuestion.trim()
+        val cleanAnswer = securityAnswer.trim()
+        viewModelScope.launch {
+            repository.updatePrivatePinHash(hash)
+            if (cleanQuestion.isNotEmpty() && cleanAnswer.isNotEmpty()) {
+                repository.updatePrivateSecurityRecovery(cleanQuestion, hashSecurityAnswer(cleanAnswer))
+            }
+            _isPrivateUnlocked.value = true
+            _uiMessage.value = "Private Folder PIN saved"
+        }
+        return true
+    }
+
+    fun unlockPrivateFolder(pin: String): Boolean {
+        val stored = settings.value.privatePinHash
+        if (stored == null) {
+            return setupPrivatePin(pin)
+        }
+        val ok = stored == hashPin(pin)
+        if (ok) {
+            _isPrivateUnlocked.value = true
+        }
+        return ok
+    }
+
+    fun resetPrivatePinWithSecurityAnswer(answer: String, newPin: String): String? {
+        val storedAnswerHash = settings.value.privateSecurityAnswerHash
+            ?: return "No security question configured for this vault."
+        if (answer.trim().isEmpty()) {
+            return "Enter your security answer."
+        }
+        if (hashSecurityAnswer(answer) != storedAnswerHash) {
+            return "Incorrect security answer."
+        }
+        if (newPin.length !in 4..6 || !newPin.all { it.isDigit() }) {
+            return "New PIN must be 4 to 6 digits."
+        }
+        val newHash = hashPin(newPin)
+        viewModelScope.launch {
+            repository.updatePrivatePinHash(newHash)
+            _isPrivateUnlocked.value = true
+            _uiMessage.value = "PIN reset and Private Folder unlocked"
+        }
+        return null
+    }
+
+    fun lockPrivateFolder() {
+        _isPrivateUnlocked.value = false
+    }
+
+    fun hideAudioToPrivate(track: AudioTrack) {
+        viewModelScope.launch {
+            repository.hideAudioToPrivate(track)
+            _uiMessage.value = "Moved \"${track.title}\" to Private Folder"
+        }
+    }
+
+    fun hideVideoToPrivate(video: VideoItem) {
+        viewModelScope.launch {
+            repository.hideVideoToPrivate(video)
+            _uiMessage.value = "Moved \"${video.title}\" to Private Folder"
+        }
+    }
+
+    fun importSafToPrivate(uri: Uri, isVideo: Boolean) {
+        viewModelScope.launch {
+            repository.importSafToPrivate(uri, isVideo)
+            _uiMessage.value = "Added to Private Folder"
+        }
+    }
+
+    fun unhidePrivateMedia(uri: String) {
+        viewModelScope.launch {
+            repository.unhidePrivateMedia(uri)
+            _uiMessage.value = "Removed from Private Folder"
+        }
+    }
+
+    fun playPrivateItem(item: PrivateMediaEntity) {
+        if (item.mediaType == "AUDIO") {
+            val track = AudioTrack(
+                id = item.uri.hashCode().toLong(),
+                uri = item.uri,
+                title = item.title,
+                artist = item.subtitle,
+                album = "Private",
+                albumId = -1L,
+                durationMs = item.durationMs,
+                mimeType = item.mimeType,
+                sizeBytes = item.sizeBytes,
+                dateAddedSec = item.addedAt / 1000L,
+                artworkUri = upgradeLegacyArtworkUri(
+                    artworkUri = item.artworkUri,
+                    trackUri = item.uri,
+                    albumId = -1L,
+                    album = "Private",
+                    folder = "Private"
+                ),
+                folderName = "Private",
+                formatBadge = "PRIVATE"
+            )
+            playAudioQueue(listOf(track), 0)
+        } else {
+            openVideoByUri(uri = item.uri, title = item.title, startPosMs = 0L, isStream = false)
+        }
+    }
+
+    // Sorting Preferences
+    fun setMusicSort(field: SortField, ascending: Boolean) {
+        viewModelScope.launch { repository.updateMusicSort(field, ascending) }
+    }
+
+    fun setVideoSort(field: SortField, ascending: Boolean) {
+        viewModelScope.launch { repository.updateVideoSort(field, ascending) }
+    }
+
+    // Downloads
+    fun inspectDownloadUrl(rawUrl: String) {
+        if (_isInspectingDownload.value) return
+        _inspectError.value = null
+        viewModelScope.launch {
+            _isInspectingDownload.value = true
+            repository.inspectDownloadUrl(rawUrl)
+                .onSuccess { info ->
+                    _inspectedMedia.value = info
+                }
+                .onFailure { err ->
+                    _inspectedMedia.value = null
+                    _inspectError.value = err.localizedMessage ?: "Could not inspect link."
+                }
+            _isInspectingDownload.value = false
+        }
+    }
+
+    fun clearInspectedMedia() {
+        _inspectedMedia.value = null
+        _inspectError.value = null
+    }
+
+    fun startDownloadFromInspected(
+        info: InspectedMediaInfo,
+        option: DownloadOption,
+        overrideAuthorizedUrl: String?
+    ) {
+        val candidateUrl = option.downloadUrl ?: overrideAuthorizedUrl?.trim()
+        val normalized = candidateUrl?.let { MediaDownloadManager.normalizeHttpUrl(it) }
+        if (normalized == null) {
+            _uiMessage.value = "Provide an officially authorized direct MP4 or audio URL."
+            return
+        }
+        if (MediaDownloadManager.extractYouTubeVideoId(normalized) != null) {
+            _uiMessage.value = "YouTube watch links are not direct MP4/audio files. Open in YouTube or paste an authorized media URL."
+            return
+        }
+        viewModelScope.launch {
+            val mime = if (option.mediaType == DownloadMediaType.AUDIO && option.mimeType.startsWith("video/")) {
+                "audio/mp4"
+            } else {
+                option.mimeType
+            }
+            repository.startAuthorizedDownload(
+                sourceUrl = info.originalUrl,
+                downloadUrl = normalized,
+                title = info.title,
+                author = info.author,
+                thumbnailUrl = info.thumbnailUrl,
+                mediaType = option.mediaType,
+                qualityLabel = option.label,
+                mimeType = mime,
+                expectedBytes = option.sizeBytes
+            )
+            _uiMessage.value = "Download started"
+        }
+    }
+
+    fun pauseDownload(id: Long) = repository.pauseDownload(id)
+    fun resumeDownload(id: Long) = repository.resumeDownload(id)
+    fun cancelDownload(id: Long) = repository.cancelDownload(id)
+    fun deleteDownload(id: Long) = repository.deleteDownload(id)
+    fun clearFinishedDownloads() = repository.clearFinishedDownloads()
+
+    fun playDownloadedItem(item: DownloadItemEntity) {
+        val uri = item.localUri ?: return
+        if (item.mediaType == DownloadMediaType.AUDIO.name) {
+            val track = AudioTrack(
+                id = item.id,
+                uri = uri,
+                title = item.title,
+                artist = item.author,
+                album = "Downloads",
+                albumId = -1L,
+                durationMs = 0L,
+                mimeType = item.mimeType,
+                sizeBytes = item.totalBytes.coerceAtLeast(0L),
+                dateAddedSec = item.createdAt / 1000L,
+                artworkUri = item.thumbnailUrl,
+                folderName = "Downloads",
+                formatBadge = item.qualityLabel
+            )
+            playAudioQueue(listOf(track), 0)
+        } else {
+            openVideoByUri(uri = uri, title = item.title, startPosMs = 0L, isStream = false)
+        }
+    }
+
+    fun setThemeMode(mode: com.example.model.AppThemeMode) {
+        viewModelScope.launch { repository.updateThemeMode(mode) }
+    }
+
+    fun setAccentPreset(preset: com.example.model.AccentPreset) {
+        viewModelScope.launch { repository.updateAccentPreset(preset) }
+    }
+
+    fun setCustomAccentHex(colorHex: Long?) {
+        viewModelScope.launch { repository.updateCustomAccentHex(colorHex) }
+    }
+
+    fun setCustomBackgroundPhoto(uri: Uri?) {
+        viewModelScope.launch {
+            if (uri == null) {
+                val oldPath = settings.value.customBackgroundPath
+                if (!oldPath.isNullOrBlank()) {
+                    withContext(Dispatchers.IO) { runCatching { File(oldPath).delete() } }
+                }
+                repository.updateCustomBackgroundPath(null)
+                _uiMessage.value = "Player background cleared"
+                return@launch
+            }
+            val savedPath = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dest = File(app.filesDir, "abir_custom_bg_${System.currentTimeMillis()}.jpg")
+                    app.contentResolver.openInputStream(uri)?.use { input ->
+                        dest.outputStream().use { output -> input.copyTo(output) }
+                    } ?: error("Cannot read selected image")
+                    app.filesDir.listFiles()?.forEach { file ->
+                        if (file.name.startsWith("abir_custom_bg_") && file.absolutePath != dest.absolutePath) {
+                            file.delete()
+                        }
+                    }
+                    dest.absolutePath
+                }.getOrNull()
+            }
+            if (savedPath != null) {
+                repository.updateCustomBackgroundPath(savedPath)
+                _uiMessage.value = "Player background updated"
+            } else {
+                _uiMessage.value = "Could not load selected image"
+            }
+        }
+    }
+
+    fun setDefaultNetworkEngine(engine: PlaybackEngine) {
+        viewModelScope.launch { repository.updateDefaultNetworkEngine(engine) }
+    }
+
+    fun setDefaultVideoSpeed(speed: Float) {
+        viewModelScope.launch { repository.updateDefaultVideoSpeed(speed) }
+    }
+
+    fun setResumeVideoPlayback(enabled: Boolean) {
+        viewModelScope.launch { repository.updateResumeVideoPlayback(enabled) }
+    }
+
+    fun setResumeAudioPlayback(enabled: Boolean) {
+        viewModelScope.launch { repository.updateResumeAudioPlayback(enabled) }
+    }
+
+    fun setAutoPlayNextAudio(enabled: Boolean) {
+        viewModelScope.launch { repository.updateAutoPlayNextAudio(enabled) }
+    }
+
+    fun setVlcHardwareAcceleration(enabled: Boolean) {
+        viewModelScope.launch { repository.updateVlcHardwareAcceleration(enabled) }
+    }
+
+    fun setGestureControlsEnabled(enabled: Boolean) {
+        viewModelScope.launch { repository.updateGestureControlsEnabled(enabled) }
+    }
+
+    fun setAutoResumeOnLaunch(enabled: Boolean) {
+        viewModelScope.launch { repository.updateAutoResumeOnLaunch(enabled) }
+    }
+
+    fun setVideoBackgroundPlay(enabled: Boolean) {
+        viewModelScope.launch { repository.updateVideoBackgroundPlay(enabled) }
+    }
+
+    fun setUpdateManifestUrl(url: String) {
+        viewModelScope.launch {
+            val trimmed = url.trim()
+            if (trimmed.isNotEmpty() && AppUpdateManager.normalizeUpdateUrl(trimmed) == null) {
+                _uiMessage.value = "Enter a valid https:// GitHub repo or version.json URL"
+                return@launch
+            }
+            repository.updateManifestUrl(trimmed)
+            _uiMessage.value = if (trimmed.isEmpty()) "Update URL cleared" else "Update URL saved"
+        }
+    }
+
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        viewModelScope.launch { repository.updateAutoCheckUpdates(enabled) }
+    }
+
+    fun showMessage(msg: String) {
+        _uiMessage.value = msg
+    }
+
+    fun checkForUpdates(manual: Boolean = true, overrideUrl: String? = null) {
+        val rawUrl = (overrideUrl ?: settings.value.updateManifestUrl).trim()
+        if (rawUrl.isEmpty()) {
+            if (manual) {
+                _appUpdateState.value = AppUpdateUiState.Error(
+                    "Set your GitHub repository URL or version.json link first."
+                )
+            }
+            return
+        }
+        if (overrideUrl != null && AppUpdateManager.normalizeUpdateUrl(rawUrl) != null) {
+            viewModelScope.launch { repository.updateManifestUrl(rawUrl) }
+        }
+        updateJob?.cancel()
+        updateJob = viewModelScope.launch {
+            _appUpdateState.value = AppUpdateUiState.Checking
+            AppUpdateManager.checkForUpdate(
+                rawManifestUrl = rawUrl,
+                currentVersionCode = BuildConfig.VERSION_CODE,
+                currentVersionName = BuildConfig.VERSION_NAME
+            ).onSuccess { outcome ->
+                when (outcome) {
+                    is UpdateCheckOutcome.UpdateFound -> {
+                        _appUpdateState.value = AppUpdateUiState.UpdateAvailable(
+                            info = outcome.info,
+                            currentVersionName = BuildConfig.VERSION_NAME,
+                            currentVersionCode = BuildConfig.VERSION_CODE
+                        )
+                    }
+                    is UpdateCheckOutcome.AlreadyLatest -> {
+                        if (manual) {
+                            _appUpdateState.value = AppUpdateUiState.UpToDate(
+                                outcome.currentVersionName,
+                                outcome.currentVersionCode
+                            )
+                            _uiMessage.value = "ABIR PLAYER is up to date (v${outcome.currentVersionName})"
+                        } else {
+                            _appUpdateState.value = AppUpdateUiState.Idle
+                        }
+                    }
+                }
+            }.onFailure { err ->
+                if (manual) {
+                    _appUpdateState.value = AppUpdateUiState.Error(
+                        err.localizedMessage ?: "Failed to check for updates."
+                    )
+                } else {
+                    _appUpdateState.value = AppUpdateUiState.Idle
+                }
+            }
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val current = _appUpdateState.value
+        val info: AppUpdateInfo = when (current) {
+            is AppUpdateUiState.UpdateAvailable -> current.info
+            else -> return
+        }
+        updateJob?.cancel()
+        updateJob = viewModelScope.launch {
+            _appUpdateState.value = AppUpdateUiState.Downloading(
+                info = info,
+                downloadedBytes = 0L,
+                totalBytes = info.sizeBytes,
+                progressFraction = if (info.sizeBytes > 0L) 0f else null
+            )
+            AppUpdateManager.downloadApk(
+                context = app,
+                info = info,
+                onProgress = { dl, total, frac ->
+                    _appUpdateState.value = AppUpdateUiState.Downloading(
+                        info = info,
+                        downloadedBytes = dl,
+                        totalBytes = total,
+                        progressFraction = frac
+                    )
+                }
+            ).onSuccess { apkFile ->
+                _appUpdateState.value = AppUpdateUiState.ReadyToInstall(
+                    info = info,
+                    apkFilePath = apkFile.absolutePath,
+                    needsInstallPermission = !AppUpdateManager.canInstallPackages(app)
+                )
+            }.onFailure { err ->
+                _appUpdateState.value = AppUpdateUiState.Error(
+                    err.localizedMessage ?: "Could not download APK update."
+                )
+            }
+        }
+    }
+
+    fun refreshInstallPermissionOnResume() {
+        val current = _appUpdateState.value
+        if (current is AppUpdateUiState.ReadyToInstall) {
+            val needsPerm = !AppUpdateManager.canInstallPackages(app)
+            if (needsPerm != current.needsInstallPermission) {
+                _appUpdateState.value = current.copy(needsInstallPermission = needsPerm)
+            }
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        if (_appUpdateState.value !is AppUpdateUiState.Downloading) {
+            _appUpdateState.value = AppUpdateUiState.Idle
+        }
+    }
+
+    override fun onCleared() {
+        audioController.disconnectUiOnly()
+        audioOutputHelper.release()
+        super.onCleared()
+    }
+
+    private fun FavoriteTrackEntity.toAudioTrack(): AudioTrack = AudioTrack(
+        id = mediaId,
+        uri = uri,
+        title = title,
+        artist = artist,
+        album = album,
+        albumId = -1L,
+        durationMs = durationMs,
+        mimeType = "audio/*",
+        sizeBytes = 0L,
+        dateAddedSec = 0L,
+        artworkUri = upgradeLegacyArtworkUri(
+            artworkUri = artworkUri,
+            trackUri = uri,
+            albumId = -1L,
+            album = album,
+            folder = "Favorites"
+        ),
+        folderName = "Favorites",
+        formatBadge = "FAV"
+    )
+
+    companion object {
+        fun hashPin(pin: String): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest("abir_vault:$pin".toByteArray(Charsets.UTF_8))
+            return digest.joinToString("") { "%02x".format(it) }
+        }
+
+        fun hashSecurityAnswer(answer: String): String {
+            val normalized = answer.trim().lowercase()
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest("abir_recovery:$normalized".toByteArray(Charsets.UTF_8))
+            return digest.joinToString("") { "%02x".format(it) }
+        }
+
+        fun sortAudioTracks(
+            list: List<AudioTrack>,
+            field: SortField,
+            ascending: Boolean
+        ): List<AudioTrack> {
+            val comparator: Comparator<AudioTrack> = when (field) {
+                SortField.NAME -> compareBy { it.title.lowercase() }
+                SortField.DATE -> compareBy { it.dateAddedSec }
+                SortField.SIZE -> compareBy { it.sizeBytes }
+                SortField.DURATION -> compareBy { it.durationMs }
+            }
+            return if (ascending) list.sortedWith(comparator) else list.sortedWith(comparator.reversed())
+        }
+
+        fun sortVideos(
+            list: List<VideoItem>,
+            field: SortField,
+            ascending: Boolean
+        ): List<VideoItem> {
+            val comparator: Comparator<VideoItem> = when (field) {
+                SortField.NAME -> compareBy { it.title.lowercase() }
+                SortField.DATE -> compareBy { it.dateAddedSec }
+                SortField.SIZE -> compareBy { it.sizeBytes }
+                SortField.DURATION -> compareBy { it.durationMs }
+            }
+            return if (ascending) list.sortedWith(comparator) else list.sortedWith(comparator.reversed())
+        }
+    }
+}

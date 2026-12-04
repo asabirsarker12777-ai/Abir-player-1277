@@ -3,6 +3,17 @@
   const REPO_NAME = "Abir-player";
   const RELEASES_PAGE = `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases`;
   const LATEST_API = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases/latest`;
+  const CACHE_KEY = "abir_latest_release_v1";
+
+  const DEFAULT_APK = {
+    version: "v1.0",
+    apkUrl: `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.0/app-debug.10.apk`,
+    apkName: "app-debug.10.apk",
+    sizeBytes: 23666973,
+    publishedAt: "",
+    title: "ABIR PLAYER v1.0",
+    body: "- Built-in FFmpeg audio decoder for Dolby/DTS & multi-track Xtream streams\n- Smart CDN HTTPS & H.265 playback support\n- Liquid Glass UI with custom color wheel & photo backgrounds\n- Direct In-App Update engine via GitHub Releases"
+  };
 
   const versionBadge = document.getElementById("version-badge");
   const downloadBtn = document.getElementById("download-apk-btn");
@@ -53,16 +64,71 @@
     return apks[0];
   }
 
+  function applyReleaseData(info, hintText) {
+    if (!info || !info.apkUrl) return;
+    const sizeText = formatBytes(info.sizeBytes);
+    versionBadge.textContent = `${info.version} · Android 7.0+`;
+    downloadBtn.href = info.apkUrl;
+    downloadBtn.setAttribute("download", info.apkName || "ABIR-PLAYER.apk");
+    downloadLabel.textContent = `Download APK (${info.version} · ${sizeText})`;
+    sizeMeta.textContent = sizeText;
+    if (hintText) {
+      releaseHint.textContent = hintText;
+    }
+
+    const pubDate = formatDate(info.publishedAt);
+    if (pubDate) {
+      dateMeta.textContent = `Updated ${pubDate}`;
+    }
+    if (changelogTitle && info.title) {
+      changelogTitle.textContent = `${info.title} (${info.version})`;
+    }
+    if (changelogBody && info.body) {
+      changelogBody.textContent = info.body;
+    }
+  }
+
+  function readCachedRelease() {
+    try {
+      const raw = localStorage.getItem(CACHE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed.apkUrl === "string" && parsed.apkUrl.startsWith("https://")
+        ? parsed
+        : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function writeCachedRelease(info) {
+    try {
+      localStorage.setItem(CACHE_KEY, JSON.stringify(info));
+    } catch (_) {
+      // Ignore storage quota / private mode failures
+    }
+  }
+
+  // Apply cached or guaranteed direct APK immediately so clicking Download never opens the HTML page
+  const initialInfo = readCachedRelease() || DEFAULT_APK;
+  applyReleaseData(
+    initialInfo,
+    `Direct APK ready (${initialInfo.apkName}).`
+  );
+
   async function loadLatestRelease() {
     try {
       const res = await fetch(LATEST_API, {
-        headers: { Accept: "application/vnd.github+json" }
+        headers: { Accept: "application/vnd.github+json" },
+        cache: "no-store"
       });
 
       if (!res.ok) {
-        if (res.status === 404) {
-          releaseHint.textContent =
-            "Publish your first Release with an .apk on GitHub to activate 1-tap direct APK download.";
+        if (res.status === 403) {
+          // GitHub unauthenticated API rate limit hit — keep direct APK link active
+          releaseHint.textContent = `Direct download ready (${initialInfo.apkName}).`;
+        } else if (res.status === 404) {
+          releaseHint.textContent = `Direct download ready (${initialInfo.apkName}).`;
         }
         return;
       }
@@ -72,38 +138,28 @@
       const cleanVersion = rawTag.startsWith("v") || rawTag.startsWith("V") ? rawTag : `v${rawTag}`;
       const apkAsset = pickApkAsset(release.assets);
 
-      versionBadge.textContent = `${cleanVersion} · Android 7.0+`;
-
       if (apkAsset) {
-        const sizeText = formatBytes(apkAsset.size);
-        downloadBtn.href = apkAsset.browser_download_url;
-        downloadBtn.setAttribute("download", apkAsset.name);
-        downloadLabel.textContent = `Download APK (${cleanVersion} · ${sizeText})`;
-        sizeMeta.textContent = sizeText;
-        releaseHint.textContent = `Direct download ready from GitHub Releases (${apkAsset.name}).`;
-      } else {
+        const liveInfo = {
+          version: cleanVersion,
+          apkUrl: apkAsset.browser_download_url,
+          apkName: apkAsset.name,
+          sizeBytes: apkAsset.size || 0,
+          publishedAt: release.published_at || "",
+          title: release.name || `Release ${cleanVersion}`,
+          body: (release.body || "").trim() || DEFAULT_APK.body
+        };
+        writeCachedRelease(liveInfo);
+        applyReleaseData(
+          liveInfo,
+          `Direct download ready from GitHub Releases (${apkAsset.name}).`
+        );
+      } else if (release.html_url) {
         downloadBtn.href = release.html_url || RELEASES_PAGE;
         downloadLabel.textContent = `Get ${cleanVersion} on GitHub`;
       }
-
-      const pubDate = formatDate(release.published_at);
-      if (pubDate) {
-        dateMeta.textContent = `Updated ${pubDate}`;
-      }
-
-      if (changelogTitle) {
-        changelogTitle.textContent = release.name
-          ? `${release.name} (${cleanVersion})`
-          : `Release ${cleanVersion}`;
-      }
-      if (changelogBody) {
-        const notes = (release.body || "").trim();
-        changelogBody.textContent =
-          notes || "Latest ABIR PLAYER build with FFmpeg audio decoding, Xtream IPTV, and Liquid Glass UI.";
-      }
     } catch (_) {
-      releaseHint.textContent =
-        "Downloads are served directly from GitHub Releases.";
+      // Network/API issue — preserve cached/default direct APK download link
+      releaseHint.textContent = `Direct download ready (${initialInfo.apkName}).`;
     }
   }
 

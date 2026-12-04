@@ -74,13 +74,22 @@ fun LiquidGlassCard(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 24.dp,
     highlighted: Boolean = false,
+    gradientColors: List<Color>? = null,
+    borderAccentColor: Color? = null,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val palette = LocalAbirPalette.current
     val shape = RoundedCornerShape(cornerRadius)
+    val resolvedAccent = borderAccentColor ?: palette.accent
     val borderBrush = Brush.verticalGradient(
-        colors = if (highlighted) {
+        colors = if (borderAccentColor != null) {
+            listOf(
+                resolvedAccent.copy(alpha = 0.78f),
+                palette.glassHighlight.copy(alpha = 0.45f),
+                resolvedAccent.copy(alpha = 0.45f)
+            )
+        } else if (highlighted) {
             listOf(
                 palette.accent.copy(alpha = 0.85f),
                 palette.glassHighlight.copy(alpha = 0.45f),
@@ -94,15 +103,15 @@ fun LiquidGlassCard(
             )
         }
     )
-    val bgBrush = Brush.verticalGradient(
-        colors = if (highlighted) {
-            listOf(
-                palette.accentContainer.copy(alpha = (palette.accentContainer.alpha + 0.08f).coerceAtMost(0.45f)),
+    val bgBrush = Brush.linearGradient(
+        colors = when {
+            !gradientColors.isNullOrEmpty() -> gradientColors
+            highlighted -> listOf(
+                palette.accentContainer.copy(alpha = (palette.accentContainer.alpha + 0.10f).coerceAtMost(0.50f)),
                 palette.glassSurfaceElevated,
                 palette.glassSurface
             )
-        } else {
-            listOf(
+            else -> listOf(
                 palette.glassSurfaceElevated,
                 palette.glassSurface
             )
@@ -161,7 +170,7 @@ fun LiquidGlassChip(
             Text(
                 text = label,
                 style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.ExtraBold,
                 color = if (selected) palette.accent else palette.textPrimary,
                 maxLines = 1
             )
@@ -278,7 +287,7 @@ fun GlassBottomNavBar(
                         Text(
                             text = tab.label,
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.ExtraBold,
                             color = if (isSelected) palette.accent else palette.textSecondary,
                             maxLines = 1
                         )

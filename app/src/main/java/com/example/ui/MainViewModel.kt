@@ -27,10 +27,12 @@ import com.example.model.ArtistSummary
 import com.example.model.AudioOutputDevice
 import com.example.model.AudioPlaybackState
 import com.example.model.AudioTrack
+import com.example.model.BackgroundPreset
 import com.example.model.DownloadMediaType
 import com.example.model.DownloadOption
 import com.example.model.InspectedMediaInfo
 import com.example.model.PlaybackEngine
+import com.example.model.PrivateLockType
 import com.example.model.SleepTimerState
 import com.example.model.SortField
 import com.example.model.VideoFolderSummary
@@ -189,6 +191,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _inspectError = MutableStateFlow<String?>(null)
     val inspectError: StateFlow<String?> = _inspectError.asStateFlow()
 
+    private val _isStartingDownload = MutableStateFlow(false)
+    val isStartingDownload: StateFlow<Boolean> = _isStartingDownload.asStateFlow()
+
     private val _activeVideoRequest = MutableStateFlow<ActiveVideoRequest?>(null)
     val activeVideoRequest: StateFlow<ActiveVideoRequest?> = _activeVideoRequest.asStateFlow()
 
@@ -197,6 +202,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _isScanningVideos = MutableStateFlow(false)
     val isScanningVideos: StateFlow<Boolean> = _isScanningVideos.asStateFlow()
+
+    private val _isRefreshingHome = MutableStateFlow(false)
+    val isRefreshingHome: StateFlow<Boolean> = _isRefreshingHome.asStateFlow()
+
+    private val _isRefreshingNetwork = MutableStateFlow(false)
+    val isRefreshingNetwork: StateFlow<Boolean> = _isRefreshingNetwork.asStateFlow()
 
     private val _isImportingM3u = MutableStateFlow(false)
     val isImportingM3u: StateFlow<Boolean> = _isImportingM3u.asStateFlow()
@@ -266,10 +277,62 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 checkForUpdates(manual = false)
             }
         }
+
+        // Automatically sync remote playlists whenever the app opens
+        viewModelScope.launch {
+            runCatching { repository.refreshAllRemoteStreamPlaylists() }
+        }
     }
 
     fun clearUiMessage() {
         _uiMessage.value = null
+    }
+
+    fun refreshHomeAndLibraries(hasAudioPermission: Boolean, hasVideoPermission: Boolean) {
+        if (_isRefreshingHome.value) return
+        viewModelScope.launch {
+            _isRefreshingHome.value = true
+            val start = System.currentTimeMillis()
+            if (hasAudioPermission) {
+                runCatching { repository.refreshAudioLibrary() }
+            }
+            if (hasVideoPermission) {
+                runCatching { repository.refreshVideoLibrary() }
+            }
+            val updatedPlaylists = runCatching { repository.refreshAllRemoteStreamPlaylists() }.getOrDefault(0)
+            val elapsed = System.currentTimeMillis() - start
+            if (elapsed < 420L) {
+                delay(420L - elapsed)
+            }
+            _isRefreshingHome.value = false
+            _uiMessage.value = if (updatedPlaylists > 0) {
+                "Library & $updatedPlaylists playlist(s) refreshed"
+            } else {
+                "Media library refreshed"
+            }
+        }
+    }
+
+    fun refreshNetworkPlaylistsAndStreams() {
+        if (_isRefreshingNetwork.value) return
+        viewModelScope.launch {
+            _isRefreshingNetwork.value = true
+            val start = System.currentTimeMillis()
+            val updatedPlaylists = runCatching { repository.refreshAllRemoteStreamPlaylists() }.getOrDefault(0)
+            if (_xtreamState.value.activeServer != null) {
+                refreshXtreamSection()
+            }
+            val elapsed = System.currentTimeMillis() - start
+            if (elapsed < 420L) {
+                delay(420L - elapsed)
+            }
+            _isRefreshingNetwork.value = false
+            _uiMessage.value = if (updatedPlaylists > 0) {
+                "Updated $updatedPlaylists remote playlist(s)"
+            } else {
+                "Playlists up to date"
+            }
+        }
     }
 
     fun scanAudio() {
@@ -875,43 +938,75 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiMessage.value = "Sleep timer finished"
     }
 
-    // Private Folder (PIN + Security Question protected)
+    // Private Folder (PIN / Pattern / Alphanumeric + Touch Lock + Security Question)
     fun setupPrivatePin(
         pin: String,
         securityQuestion: String = "",
         securityAnswer: String = ""
+    ): Boolean = setupPrivateLock(
+        lockType = PrivateLockType.PIN,
+        secret = pin,
+        securityQuestion = securityQuestion,
+        securityAnswer = securityAnswer
+    )
+
+    fun setupPrivateLock(
+        lockType: PrivateLockType,
+        secret: String,
+        securityQuestion: String = "",
+        securityAnswer: String = ""
     ): Boolean {
-        if (pin.length !in 4..6 || !pin.all { it.isDigit() }) {
-            _uiMessage.value = "Enter a 4 to 6 digit PIN"
+        val validationError = validateVaultSecret(lockType, secret)
+        if (validationError != null) {
+            _uiMessage.value = validationError
             return false
         }
-        val hash = hashPin(pin)
+        val normalizedSecret = normalizeVaultSecret(lockType, secret)
+        val hash = hashVaultSecret(lockType, normalizedSecret)
         val cleanQuestion = securityQuestion.trim()
         val cleanAnswer = securityAnswer.trim()
         viewModelScope.launch {
+            repository.updatePrivateLockType(lockType)
             repository.updatePrivatePinHash(hash)
             if (cleanQuestion.isNotEmpty() && cleanAnswer.isNotEmpty()) {
                 repository.updatePrivateSecurityRecovery(cleanQuestion, hashSecurityAnswer(cleanAnswer))
             }
             _isPrivateUnlocked.value = true
-            _uiMessage.value = "Private Folder PIN saved"
+            _uiMessage.value = "Private Folder ${lockType.label} saved"
         }
         return true
     }
 
-    fun unlockPrivateFolder(pin: String): Boolean {
-        val stored = settings.value.privatePinHash
+    fun unlockPrivateFolder(secret: String): Boolean {
+        val currentSettings = settings.value
+        val stored = currentSettings.privatePinHash
         if (stored == null) {
-            return setupPrivatePin(pin)
+            return setupPrivateLock(currentSettings.privateLockType, secret)
         }
-        val ok = stored == hashPin(pin)
+        val normalized = normalizeVaultSecret(currentSettings.privateLockType, secret)
+        val ok = stored == hashVaultSecret(currentSettings.privateLockType, normalized)
         if (ok) {
             _isPrivateUnlocked.value = true
         }
         return ok
     }
 
-    fun resetPrivatePinWithSecurityAnswer(answer: String, newPin: String): String? {
+    fun unlockPrivateFolderWithBiometric() {
+        _isPrivateUnlocked.value = true
+    }
+
+    fun setPrivateTouchLockEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updatePrivateTouchLockEnabled(enabled)
+            _uiMessage.value = if (enabled) "Touch Lock enabled for Private Folder" else "Touch Lock disabled"
+        }
+    }
+
+    fun resetPrivatePinWithSecurityAnswer(
+        answer: String,
+        newSecret: String,
+        newLockType: PrivateLockType = settings.value.privateLockType
+    ): String? {
         val storedAnswerHash = settings.value.privateSecurityAnswerHash
             ?: return "No security question configured for this vault."
         if (answer.trim().isEmpty()) {
@@ -920,14 +1015,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (hashSecurityAnswer(answer) != storedAnswerHash) {
             return "Incorrect security answer."
         }
-        if (newPin.length !in 4..6 || !newPin.all { it.isDigit() }) {
-            return "New PIN must be 4 to 6 digits."
+        val validationError = validateVaultSecret(newLockType, newSecret)
+        if (validationError != null) {
+            return validationError
         }
-        val newHash = hashPin(newPin)
+        val normalized = normalizeVaultSecret(newLockType, newSecret)
+        val newHash = hashVaultSecret(newLockType, normalized)
         viewModelScope.launch {
+            repository.updatePrivateLockType(newLockType)
             repository.updatePrivatePinHash(newHash)
             _isPrivateUnlocked.value = true
-            _uiMessage.value = "PIN reset and Private Folder unlocked"
+            _uiMessage.value = "${newLockType.label} reset and Private Folder unlocked"
         }
         return null
     }
@@ -1003,18 +1101,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // Downloads
-    fun inspectDownloadUrl(rawUrl: String) {
+    fun fetchMediaInfo(rawUrl: String) {
         if (_isInspectingDownload.value) return
         _inspectError.value = null
+        val serverUrl = settings.value.downloaderServerUrl
         viewModelScope.launch {
             _isInspectingDownload.value = true
-            repository.inspectDownloadUrl(rawUrl)
+            repository.fetchDownloadMediaInfo(rawUrl, serverUrl)
                 .onSuccess { info ->
                     _inspectedMedia.value = info
                 }
                 .onFailure { err ->
                     _inspectedMedia.value = null
-                    _inspectError.value = err.localizedMessage ?: "Could not inspect link."
+                    _inspectError.value = err.localizedMessage
+                        ?: "Could not reach backend server at $serverUrl."
                 }
             _isInspectingDownload.value = false
         }
@@ -1025,39 +1125,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _inspectError.value = null
     }
 
-    fun startDownloadFromInspected(
-        info: InspectedMediaInfo,
-        option: DownloadOption,
-        overrideAuthorizedUrl: String?
-    ) {
-        val candidateUrl = option.downloadUrl ?: overrideAuthorizedUrl?.trim()
-        val normalized = candidateUrl?.let { MediaDownloadManager.normalizeHttpUrl(it) }
-        if (normalized == null) {
-            _uiMessage.value = "Provide an officially authorized direct MP4 or audio URL."
-            return
-        }
-        if (MediaDownloadManager.extractYouTubeVideoId(normalized) != null) {
-            _uiMessage.value = "YouTube watch links are not direct MP4/audio files. Open in YouTube or paste an authorized media URL."
-            return
+    fun saveDownloaderServerUrl(rawUrl: String): Boolean {
+        val trimmed = rawUrl.trim()
+        val resolved = if (trimmed.isEmpty()) {
+            MediaDownloadManager.API_BASE_URL
+        } else {
+            MediaDownloadManager.normalizeServerBaseUrl(trimmed) ?: return false
         }
         viewModelScope.launch {
-            val mime = if (option.mediaType == DownloadMediaType.AUDIO && option.mimeType.startsWith("video/")) {
-                "audio/mp4"
-            } else {
-                option.mimeType
-            }
-            repository.startAuthorizedDownload(
-                sourceUrl = info.originalUrl,
-                downloadUrl = normalized,
-                title = info.title,
-                author = info.author,
-                thumbnailUrl = info.thumbnailUrl,
-                mediaType = option.mediaType,
-                qualityLabel = option.label,
-                mimeType = mime,
-                expectedBytes = option.sizeBytes
+            repository.updateDownloaderServerUrl(
+                if (trimmed.isEmpty()) "" else resolved
             )
-            _uiMessage.value = "Download started"
+        }
+        _inspectError.value = null
+        _uiMessage.value = "Server URL saved: $resolved"
+        return true
+    }
+
+    fun startDownload(
+        info: InspectedMediaInfo,
+        option: DownloadOption
+    ) {
+        if (_isStartingDownload.value) return
+        _inspectError.value = null
+        val serverUrl = settings.value.downloaderServerUrl
+        viewModelScope.launch {
+            _isStartingDownload.value = true
+            repository.startBackendDownload(info, option, serverUrl)
+                .onSuccess {
+                    _uiMessage.value = "Download started (${option.label})"
+                }
+                .onFailure { err ->
+                    val msg = err.localizedMessage
+                        ?: "Failed to start download from $serverUrl."
+                    _inspectError.value = msg
+                    _uiMessage.value = msg
+                }
+            _isStartingDownload.value = false
         }
     }
 
@@ -1097,6 +1201,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setAccentPreset(preset: com.example.model.AccentPreset) {
         viewModelScope.launch { repository.updateAccentPreset(preset) }
+    }
+
+    fun setBackgroundPreset(preset: BackgroundPreset) {
+        viewModelScope.launch { repository.updateBackgroundPreset(preset) }
     }
 
     fun setCustomAccentHex(colorHex: Long?) {
@@ -1330,6 +1438,50 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     companion object {
+        fun formatPatternNodes(nodes: List<Int>): String =
+            nodes.distinct().filter { it in 0..8 }.joinToString("-")
+
+        fun normalizeVaultSecret(lockType: PrivateLockType, secret: String): String = when (lockType) {
+            PrivateLockType.PIN -> secret.trim()
+            PrivateLockType.PATTERN -> formatPatternNodes(
+                secret.split("-").mapNotNull { it.trim().toIntOrNull() }
+            )
+            PrivateLockType.ALPHANUMERIC -> secret.trim()
+        }
+
+        fun validateVaultSecret(lockType: PrivateLockType, secret: String): String? = when (lockType) {
+            PrivateLockType.PIN -> {
+                val clean = secret.trim()
+                if (clean.length !in 4..6 || !clean.all { it.isDigit() }) {
+                    "Enter a 4 to 6 digit PIN"
+                } else null
+            }
+            PrivateLockType.PATTERN -> {
+                val nodes = secret.split("-").mapNotNull { it.trim().toIntOrNull() }.distinct().filter { it in 0..8 }
+                if (nodes.size < 4) {
+                    "Connect at least 4 dots for your pattern"
+                } else null
+            }
+            PrivateLockType.ALPHANUMERIC -> {
+                val clean = secret.trim()
+                if (clean.length < 4) {
+                    "Password must be at least 4 characters"
+                } else if (!clean.any { it.isLetterOrDigit() }) {
+                    "Password must contain letters or numbers"
+                } else null
+            }
+        }
+
+        fun hashVaultSecret(lockType: PrivateLockType, secret: String): String {
+            if (lockType == PrivateLockType.PIN) {
+                return hashPin(secret)
+            }
+            val normalized = normalizeVaultSecret(lockType, secret)
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest("abir_vault:${lockType.name}:$normalized".toByteArray(Charsets.UTF_8))
+            return digest.joinToString("") { "%02x".format(it) }
+        }
+
         fun hashPin(pin: String): String {
             val digest = MessageDigest.getInstance("SHA-256")
                 .digest("abir_vault:$pin".toByteArray(Charsets.UTF_8))

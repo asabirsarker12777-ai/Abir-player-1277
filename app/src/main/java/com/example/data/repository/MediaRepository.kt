@@ -23,9 +23,12 @@ import com.example.data.preferences.UserPreferencesRepository
 import com.example.model.AccentPreset
 import com.example.model.AppThemeMode
 import com.example.model.AudioTrack
+import com.example.model.BackgroundPreset
 import com.example.model.DownloadMediaType
+import com.example.model.DownloadOption
 import com.example.model.InspectedMediaInfo
 import com.example.model.PlaybackEngine
+import com.example.model.PrivateLockType
 import com.example.model.SortField
 import com.example.model.StreamProtocol
 import com.example.model.VideoItem
@@ -329,6 +332,20 @@ class MediaRepository(
         }
     }
 
+    suspend fun refreshAllRemoteStreamPlaylists(): Int = withContext(Dispatchers.IO) {
+        val playlists = runCatching { dao.getAllStreamPlaylists() }.getOrDefault(emptyList())
+        var updatedCount = 0
+        playlists.forEach { playlist ->
+            if (!playlist.sourceUrl.isNullOrBlank()) {
+                val res = refreshStreamPlaylist(playlist.id)
+                if (res.isSuccess) {
+                    updatedCount += 1
+                }
+            }
+        }
+        updatedCount
+    }
+
     suspend fun importM3uFromText(
         playlistName: String,
         rawText: String,
@@ -422,30 +439,14 @@ class MediaRepository(
 
     suspend fun getSavedPosition(uri: String): Long = dao.getProgress(uri)?.positionMs ?: 0L
 
-    suspend fun inspectDownloadUrl(rawUrl: String): Result<InspectedMediaInfo> =
-        downloadManager.inspectUrl(rawUrl)
+    suspend fun fetchDownloadMediaInfo(rawUrl: String, serverBaseUrl: String): Result<InspectedMediaInfo> =
+        downloadManager.fetchMediaInfo(rawUrl, serverBaseUrl)
 
-    suspend fun startAuthorizedDownload(
-        sourceUrl: String,
-        downloadUrl: String,
-        title: String,
-        author: String,
-        thumbnailUrl: String?,
-        mediaType: DownloadMediaType,
-        qualityLabel: String,
-        mimeType: String,
-        expectedBytes: Long
-    ): Long = downloadManager.enqueueDownload(
-        sourceUrl = sourceUrl,
-        downloadUrl = downloadUrl,
-        title = title,
-        author = author,
-        thumbnailUrl = thumbnailUrl,
-        mediaType = mediaType,
-        qualityLabel = qualityLabel,
-        mimeType = mimeType,
-        expectedBytes = expectedBytes
-    )
+    suspend fun startBackendDownload(
+        info: InspectedMediaInfo,
+        option: DownloadOption,
+        serverBaseUrl: String
+    ): Result<Long> = downloadManager.startBackendDownload(info, option, serverBaseUrl)
 
     fun pauseDownload(id: Long) = downloadManager.pauseDownload(id)
     fun resumeDownload(id: Long) = downloadManager.resumeDownload(id)
@@ -498,6 +499,7 @@ class MediaRepository(
 
     suspend fun updateThemeMode(mode: AppThemeMode) = prefs.setThemeMode(mode)
     suspend fun updateAccentPreset(preset: AccentPreset) = prefs.setAccentPreset(preset)
+    suspend fun updateBackgroundPreset(preset: BackgroundPreset) = prefs.setBackgroundPreset(preset)
     suspend fun updateCustomAccentHex(colorHex: Long?) = prefs.setCustomAccentHex(colorHex)
     suspend fun updateCustomBackgroundPath(path: String?) = prefs.setCustomBackgroundPath(path)
     suspend fun updateDefaultNetworkEngine(engine: PlaybackEngine) = prefs.setDefaultNetworkEngine(engine)
@@ -510,6 +512,8 @@ class MediaRepository(
     suspend fun updateAutoResumeOnLaunch(enabled: Boolean) = prefs.setAutoResumeOnLaunch(enabled)
     suspend fun updateVideoBackgroundPlay(enabled: Boolean) = prefs.setVideoBackgroundPlay(enabled)
     suspend fun updatePrivatePinHash(hash: String?) = prefs.setPrivatePinHash(hash)
+    suspend fun updatePrivateLockType(lockType: PrivateLockType) = prefs.setPrivateLockType(lockType)
+    suspend fun updatePrivateTouchLockEnabled(enabled: Boolean) = prefs.setPrivateTouchLockEnabled(enabled)
     suspend fun updatePrivateSecurityRecovery(question: String?, answerHash: String?) =
         prefs.setPrivateSecurityRecovery(question, answerHash)
     suspend fun updateMusicSort(field: SortField, ascending: Boolean) = prefs.setMusicSort(field, ascending)
@@ -519,6 +523,7 @@ class MediaRepository(
         prefs.saveLastVideoPlayback(uri, title, positionMs, isStream)
     suspend fun updateManifestUrl(url: String) = prefs.setUpdateManifestUrl(url)
     suspend fun updateAutoCheckUpdates(enabled: Boolean) = prefs.setAutoCheckUpdates(enabled)
+    suspend fun updateDownloaderServerUrl(url: String) = prefs.setDownloaderServerUrl(url)
 
     companion object {
         private val ATTR_LOGO_REGEX = Regex("""tvg-logo\s*=\s*"([^"]*)"""", RegexOption.IGNORE_CASE)

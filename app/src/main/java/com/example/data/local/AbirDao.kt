@@ -67,6 +67,9 @@ interface AbirDao {
     @Query("SELECT * FROM stream_playlists ORDER BY createdAt DESC")
     fun observeStreamPlaylists(): Flow<List<StreamPlaylistWithItems>>
 
+    @Query("SELECT * FROM stream_playlists ORDER BY createdAt DESC")
+    suspend fun getAllStreamPlaylists(): List<StreamPlaylistEntity>
+
     @Query("SELECT * FROM stream_playlists WHERE id = :playlistId LIMIT 1")
     suspend fun getStreamPlaylistById(playlistId: Long): StreamPlaylistEntity?
 

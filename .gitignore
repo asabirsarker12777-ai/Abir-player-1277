@@ -16,6 +16,4 @@
 local.properties
 .env
 debug.keystore
-*.apk
 /.build-outputs/
-

@@ -7,6 +7,8 @@ import com.example.data.network.XtreamApiClient
 import com.example.data.repository.MediaRepository
 import com.example.model.AccentPreset
 import com.example.model.AudioTrack
+import com.example.model.BackgroundPreset
+import com.example.model.PrivateLockType
 import com.example.model.SortField
 import com.example.model.StreamProtocol
 import com.example.model.VideoItem
@@ -50,12 +52,58 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun youtubeVideoIdExtraction_supportsStandardShortAndShortsLinks() {
-        assertEquals("dQw4w9WgXcQ", MediaDownloadManager.extractYouTubeVideoId("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
-        assertEquals("dQw4w9WgXcQ", MediaDownloadManager.extractYouTubeVideoId("https://youtu.be/dQw4w9WgXcQ?si=123"))
-        assertEquals("abc123XYZ", MediaDownloadManager.extractYouTubeVideoId("https://youtube.com/shorts/abc123XYZ"))
-        assertEquals("liveId99", MediaDownloadManager.extractYouTubeVideoId("https://m.youtube.com/live/liveId99"))
-        assertNull(MediaDownloadManager.extractYouTubeVideoId("https://cdn.example.com/video.mp4"))
+    fun mediaDownloaderApiParsers_parseInfoAndDownloadLinksAccurately() {
+        assertEquals("https://abir-media-server.onrender.com", MediaDownloadManager.API_BASE_URL)
+
+        val infoJson = """
+            {
+              "title": "Sample Archive Clip",
+              "author": "Personal Archive",
+              "thumbnail": "https://cdn.example.com/thumb.jpg",
+              "durationLabel": "04:12",
+              "formats": [
+                { "formatId": "720p", "label": "720p MP4", "ext": "mp4", "mediaType": "VIDEO", "sizeBytes": 12582912 },
+                { "formatId": "480p", "label": "480p MP4", "ext": "mp4", "mediaType": "VIDEO", "sizeBytes": 7340032 },
+                { "formatId": "mp3", "label": "MP3 Audio", "ext": "mp3", "mediaType": "AUDIO", "sizeBytes": 3145728 }
+              ]
+            }
+        """.trimIndent()
+
+        val parsedInfo = MediaDownloadManager.parseMediaInfoResponse("https://example.com/archive/clip", infoJson).getOrThrow()
+        assertEquals("Sample Archive Clip", parsedInfo.title)
+        assertEquals("Personal Archive", parsedInfo.author)
+        assertEquals("https://cdn.example.com/thumb.jpg", parsedInfo.thumbnailUrl)
+        assertEquals("04:12", parsedInfo.durationLabel)
+        assertEquals(3, parsedInfo.options.size)
+        assertEquals("720p MP4", parsedInfo.options[0].label)
+        assertEquals(com.example.model.DownloadMediaType.AUDIO, parsedInfo.options[2].mediaType)
+        assertEquals("audio/mpeg", parsedInfo.options[2].mimeType)
+
+        assertTrue(MediaDownloadManager.parseMediaInfoResponse("https://example.com/archive/clip", """{"title":"No Formats"}""").isFailure)
+
+        val directLink = MediaDownloadManager.parseDownloadLinkResponse("""{"downloadUrl":"/files/clip_720p.mp4"}""").getOrThrow()
+        assertEquals("https://abir-media-server.onrender.com/files/clip_720p.mp4", directLink)
+
+        val unreachableMsg = MediaDownloadManager.mapBackendFailureMessage(java.net.ConnectException("Connection refused"), "/api/info")
+        assertTrue(unreachableMsg.contains("https://abir-media-server.onrender.com"))
+
+        val customUnreachableMsg = MediaDownloadManager.mapBackendFailureMessage(
+            java.net.ConnectException("Connection refused"),
+            "/api/info",
+            "https://abir-media.onrender.com"
+        )
+        assertTrue(customUnreachableMsg.contains("https://abir-media.onrender.com"))
+    }
+
+    @Test
+    fun downloaderServerUrlNormalization_supportsLocalhostRenderAndRejectsInvalid() {
+        assertEquals("http://localhost:5000", MediaDownloadManager.normalizeServerBaseUrl("http://localhost:5000/"))
+        assertEquals("http://localhost:5000", MediaDownloadManager.normalizeServerBaseUrl("localhost:5000"))
+        assertEquals("http://192.168.1.25:5000", MediaDownloadManager.normalizeServerBaseUrl("192.168.1.25:5000/"))
+        assertEquals("https://abir-media.onrender.com", MediaDownloadManager.normalizeServerBaseUrl("https://abir-media.onrender.com/"))
+        assertEquals("https://abir-media.onrender.com", MediaDownloadManager.normalizeServerBaseUrl("abir-media.onrender.com"))
+        assertNull(MediaDownloadManager.normalizeServerBaseUrl("ftp://abir-media.onrender.com"))
+        assertNull(MediaDownloadManager.normalizeServerBaseUrl("   "))
     }
 
     @Test
@@ -213,15 +261,15 @@ class ExampleUnitTest {
     @Test
     fun appUpdateUrlNormalization_mapsGithubRepoAndRejectsInvalid() {
         assertEquals(
-            "https://api.github.com/repos/asabirsarker12777-ai/Abir-player/releases/latest",
+            "https://api.github.com/repos/asabirsarker12777-ai/Abir-player-1277/releases/latest",
             com.example.data.update.AppUpdateManager.normalizeUpdateUrl(
                 com.example.data.update.AppUpdateManager.DEFAULT_UPDATE_SOURCE_URL
             )
         )
         assertEquals(
-            "https://api.github.com/repos/asabirsarker12777-ai/Abir-player/releases/latest",
+            "https://api.github.com/repos/asabirsarker12777-ai/Abir-player-1277/releases/latest",
             com.example.data.update.AppUpdateManager.normalizeUpdateUrl(
-                "https://github.com/asabirsarker12777-ai/Abir-player/commits?author=asabirsarker12777-ai"
+                "https://github.com/asabirsarker12777-ai/Abir-player-1277/commits?author=asabirsarker12777-ai"
             )
         )
         assertEquals(
@@ -297,5 +345,57 @@ class ExampleUnitTest {
                 currentName = "1.0"
             )
         )
+    }
+
+    @Test
+    fun vaultMultiLockValidationAndHashing_supportsPinPatternAndAlphanumeric() {
+        assertEquals("0-1-4-8", MainViewModel.formatPatternNodes(listOf(0, 1, 4, 4, 8, 99)))
+        assertNull(MainViewModel.validateVaultSecret(PrivateLockType.PIN, "2580"))
+        assertTrue(MainViewModel.validateVaultSecret(PrivateLockType.PIN, "12") != null)
+        assertNull(MainViewModel.validateVaultSecret(PrivateLockType.PATTERN, "0-1-2-5"))
+        assertTrue(MainViewModel.validateVaultSecret(PrivateLockType.PATTERN, "0-1-2") != null)
+        assertNull(MainViewModel.validateVaultSecret(PrivateLockType.ALPHANUMERIC, "Abir2026"))
+        assertTrue(MainViewModel.validateVaultSecret(PrivateLockType.ALPHANUMERIC, "ab1") != null)
+
+        val patternHash1 = MainViewModel.hashVaultSecret(PrivateLockType.PATTERN, "0-1-4-7")
+        val patternHash2 = MainViewModel.hashVaultSecret(PrivateLockType.PATTERN, "0-1-4-7-1")
+        val alphaHash = MainViewModel.hashVaultSecret(PrivateLockType.ALPHANUMERIC, "Abir2026")
+        assertEquals(64, patternHash1.length)
+        assertEquals(patternHash1, patternHash2)
+        assertNotEquals(patternHash1, alphaHash)
+        assertEquals(
+            MainViewModel.hashPin("1234"),
+            MainViewModel.hashVaultSecret(PrivateLockType.PIN, "1234")
+        )
+    }
+
+    @Test
+    fun backgroundPresetPalettes_produceDistinctDarkAndWhiteGradients() {
+        val darkBlue = buildAbirGlassPalette(
+            isDark = true,
+            accentPreset = AccentPreset.BLUE,
+            backgroundPreset = BackgroundPreset.PREMIUM_DARK_BLUE
+        )
+        val whiteDarkBlue = buildAbirGlassPalette(
+            isDark = false,
+            accentPreset = AccentPreset.BLUE,
+            backgroundPreset = BackgroundPreset.PREMIUM_DARK_BLUE
+        )
+        val royalDark = buildAbirGlassPalette(
+            isDark = true,
+            accentPreset = AccentPreset.ROYAL_BLUE,
+            backgroundPreset = BackgroundPreset.ROYAL_INDIGO
+        )
+        val pastelWhite = buildAbirGlassPalette(
+            isDark = false,
+            accentPreset = AccentPreset.ROYAL_BLUE,
+            backgroundPreset = BackgroundPreset.PASTEL_MIST
+        )
+
+        assertEquals(3, darkBlue.backgroundGradient.size)
+        assertEquals(3, whiteDarkBlue.backgroundGradient.size)
+        assertNotEquals(darkBlue.background, whiteDarkBlue.background)
+        assertNotEquals(darkBlue.backgroundGradient, royalDark.backgroundGradient)
+        assertNotEquals(whiteDarkBlue.backgroundGradient, pastelWhite.backgroundGradient)
     }
 }

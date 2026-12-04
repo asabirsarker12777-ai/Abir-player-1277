@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -36,6 +37,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
@@ -65,6 +70,7 @@ import com.example.ui.components.MediaPermissionCard
 import com.example.ui.components.SortSelectorBar
 import com.example.ui.components.rememberBoundaryGridVibrationState
 import com.example.ui.components.rememberBoundaryVibrationState
+import com.example.ui.theme.AbirOptionColors
 import com.example.ui.theme.LocalAbirPalette
 import com.example.ui.util.formatDuration
 
@@ -73,6 +79,7 @@ private enum class VideoSubTab(val label: String) {
     FOLDERS("Folders")
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VideosScreen(
     videos: List<VideoItem>,
@@ -220,131 +227,157 @@ fun VideosScreen(
             Spacer(modifier = Modifier.height(6.dp))
         }
 
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val isWide = maxWidth >= 600.dp
+        val pullState = rememberPullToRefreshState()
+        val folderTint = palette.optionTint(AbirOptionColors.VideoFileAmber, AbirOptionColors.VideoFileCoral)
 
-            if (selectedTab == VideoSubTab.FOLDERS && selectedFolder == null) {
-                val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .nestedScroll(boundaryNestedScroll),
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 6.dp,
-                        bottom = contentBottomPadding
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (!hasVideoPermission && videos.isEmpty()) {
-                        item {
-                            MediaPermissionCard(
-                                title = "Local Videos",
-                                onGrantPermission = onRequestVideoPermission,
-                                onPickWithSaf = onPickSafVideo
-                            )
+        PullToRefreshBox(
+            isRefreshing = isScanning,
+            onRefresh = { if (hasVideoPermission) onRefreshVideos() else onRequestVideoPermission() },
+            state = pullState,
+            indicator = {
+                PullToRefreshDefaults.Indicator(
+                    state = pullState,
+                    isRefreshing = isScanning,
+                    containerColor = palette.glassSurfaceElevated,
+                    color = palette.accent,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+            },
+            modifier = Modifier.fillMaxSize()
+        ) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val isWide = maxWidth >= 600.dp
+
+                if (selectedTab == VideoSubTab.FOLDERS && selectedFolder == null) {
+                    val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .nestedScroll(boundaryNestedScroll),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 6.dp,
+                            bottom = contentBottomPadding
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (!hasVideoPermission && videos.isEmpty()) {
+                            item {
+                                MediaPermissionCard(
+                                    title = "Local Videos",
+                                    onGrantPermission = onRequestVideoPermission,
+                                    onPickWithSaf = onPickSafVideo
+                                )
+                            }
                         }
-                    }
-                    if (folders.isEmpty()) {
-                        item {
-                            EmptyStateGlassCard(
-                                icon = AbirIcons.Folder,
-                                title = "No Folders",
-                                actionLabel = "Pick Video",
-                                onAction = onPickSafVideo
-                            )
-                        }
-                    } else {
-                        items(folders, key = { it.bucketId }) { folder ->
-                            LiquidGlassCard(
-                                cornerRadius = 20.dp,
-                                onClick = { selectedFolder = folder }
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(16.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                        if (folders.isEmpty()) {
+                            item {
+                                EmptyStateGlassCard(
+                                    icon = AbirIcons.Folder,
+                                    title = "No Folders",
+                                    actionLabel = "Pick Video",
+                                    onAction = onPickSafVideo
+                                )
+                            }
+                        } else {
+                            items(folders, key = { it.bucketId }) { folder ->
+                                LiquidGlassCard(
+                                    cornerRadius = 20.dp,
+                                    gradientColors = folderTint.gradientColors,
+                                    borderAccentColor = folderTint.accent,
+                                    onClick = { selectedFolder = folder }
                                 ) {
-                                    Box(
+                                    Row(
                                         modifier = Modifier
-                                            .size(44.dp)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(palette.accentGlow),
-                                        contentAlignment = Alignment.Center
+                                            .fillMaxWidth()
+                                            .padding(16.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(
-                                            imageVector = AbirIcons.Folder,
-                                            contentDescription = null,
-                                            tint = palette.accent
+                                        Box(
+                                            modifier = Modifier
+                                                .size(44.dp)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(
+                                                    Brush.linearGradient(
+                                                        listOf(AbirOptionColors.VideoFileAmber, AbirOptionColors.VideoFileCoral)
+                                                    )
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = AbirIcons.Folder,
+                                                contentDescription = null,
+                                                tint = Color.White
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(14.dp))
+                                        Text(
+                                            text = folder.name,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = palette.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            text = "${folder.videoCount}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = folderTint.accent
                                         )
                                     }
-                                    Spacer(modifier = Modifier.width(14.dp))
-                                    Text(
-                                        text = folder.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = palette.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = "${folder.videoCount}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = palette.accent
-                                    )
                                 }
                             }
                         }
                     }
-                }
-            } else {
-                val (gridState, boundaryNestedScroll) = rememberBoundaryGridVibrationState()
-                LazyVerticalGrid(
-                    state = gridState,
-                    columns = GridCells.Fixed(if (isWide) 2 else 1),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .nestedScroll(boundaryNestedScroll),
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 6.dp,
-                        bottom = contentBottomPadding
-                    ),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    if (!hasVideoPermission && videos.isEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
-                            MediaPermissionCard(
-                                title = "Local Videos",
-                                onGrantPermission = onRequestVideoPermission,
-                                onPickWithSaf = onPickSafVideo
-                            )
+                } else {
+                    val (gridState, boundaryNestedScroll) = rememberBoundaryGridVibrationState()
+                    LazyVerticalGrid(
+                        state = gridState,
+                        columns = GridCells.Fixed(if (isWide) 2 else 1),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .nestedScroll(boundaryNestedScroll),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 6.dp,
+                            bottom = contentBottomPadding
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (!hasVideoPermission && videos.isEmpty()) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                MediaPermissionCard(
+                                    title = "Local Videos",
+                                    onGrantPermission = onRequestVideoPermission,
+                                    onPickWithSaf = onPickSafVideo
+                                )
+                            }
                         }
-                    }
 
-                    if (visibleVideos.isEmpty() && hasVideoPermission) {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
-                            EmptyStateGlassCard(
-                                icon = AbirIcons.VideoLibrary,
-                                title = "No Videos Found",
-                                actionLabel = "Open Video",
-                                onAction = onPickSafVideo
-                            )
-                        }
-                    } else {
-                        items(visibleVideos, key = { it.uri }) { video ->
-                            VideoItemCard(
-                                video = video,
-                                onClick = { onOpenVideo(video) },
-                                onShare = { onShareVideo(video) },
-                                onHideToPrivate = { onHideVideoToPrivate(video) }
-                            )
+                        if (visibleVideos.isEmpty() && hasVideoPermission) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                EmptyStateGlassCard(
+                                    icon = AbirIcons.VideoLibrary,
+                                    title = "No Videos Found",
+                                    actionLabel = "Open Video",
+                                    onAction = onPickSafVideo
+                                )
+                            }
+                        } else {
+                            items(visibleVideos, key = { it.uri }) { video ->
+                                VideoItemCard(
+                                    video = video,
+                                    onClick = { onOpenVideo(video) },
+                                    onShare = { onShareVideo(video) },
+                                    onHideToPrivate = { onHideVideoToPrivate(video) }
+                                )
+                            }
                         }
                     }
                 }
@@ -366,8 +399,11 @@ private fun VideoItemCard(
         (video.resumePositionMs.toFloat() / video.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
 
+    val videoTint = palette.optionTint(AbirOptionColors.VideoBlue, AbirOptionColors.VideoCyan)
     LiquidGlassCard(
         cornerRadius = 22.dp,
+        gradientColors = videoTint.gradientColors,
+        borderAccentColor = videoTint.accent,
         onClick = onClick
     ) {
         Column {
@@ -459,7 +495,7 @@ private fun VideoItemCard(
                 Text(
                     text = video.title,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.ExtraBold,
                     color = palette.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

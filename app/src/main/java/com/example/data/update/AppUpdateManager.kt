@@ -71,7 +71,7 @@ sealed interface UpdateCheckOutcome {
 
 object AppUpdateManager {
 
-    const val DEFAULT_UPDATE_SOURCE_URL = "https://github.com/asabirsarker12777-ai/Abir-player"
+    const val DEFAULT_UPDATE_SOURCE_URL = "https://github.com/asabirsarker12777-ai/Abir-player-1277"
 
     suspend fun checkForUpdate(
         rawManifestUrl: String,
@@ -449,10 +449,10 @@ object AppUpdateManager {
 
     val SAMPLE_VERSION_JSON: String = """
         {
-          "versionCode": 2,
-          "versionName": "1.1.0",
-          "apkUrl": "https://your-site.com/abir-player-v1.1.apk",
-          "changelog": "- Faster Xtreme playback\n- Bug fixes"
+          "versionCode": 4,
+          "versionName": "1.2.0",
+          "apkUrl": "https://github.com/asabirsarker12777-ai/Abir-player-1277/releases/download/v1.2.0/app-debug.apk",
+          "changelog": "- Faster IPTV auto-sync\n- Bug fixes"
         }
     """.trimIndent()
 }

@@ -74,12 +74,14 @@ import com.example.data.update.AppUpdateManager
 import com.example.data.update.AppUpdateUiState
 import com.example.model.AccentPreset
 import com.example.model.AppThemeMode
+import com.example.model.BackgroundPreset
 import com.example.model.PlaybackEngine
 import com.example.ui.components.AbirIcons
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.UpdateGuideDialog
 import com.example.ui.components.rememberBoundaryVibrationState
+import com.example.ui.theme.AbirOptionColors
 import com.example.ui.theme.LocalAbirPalette
 import java.io.File
 import kotlin.math.PI
@@ -93,6 +95,7 @@ fun SettingsScreen(
     settings: PlayerSettings,
     onBack: () -> Unit,
     onChangeThemeMode: (AppThemeMode) -> Unit,
+    onChangeBackgroundPreset: (BackgroundPreset) -> Unit,
     onChangeAccentPreset: (AccentPreset) -> Unit,
     onChangeCustomAccentHex: (Long?) -> Unit,
     onPickBackgroundPhoto: () -> Unit,
@@ -164,12 +167,17 @@ fun SettingsScreen(
         ) {
             // Theme Mode (Dark / White / System)
             item {
-                LiquidGlassCard(cornerRadius = 22.dp) {
+                val themeTint = palette.optionTint(AbirOptionColors.NetworkIndigo, AbirOptionColors.NetworkSky)
+                LiquidGlassCard(
+                    cornerRadius = 22.dp,
+                    gradientColors = themeTint.gradientColors,
+                    borderAccentColor = themeTint.accent
+                ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
                             text = "Theme Mode",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.ExtraBold,
                             color = palette.textPrimary
                         )
                         Spacer(modifier = Modifier.height(12.dp))
@@ -180,6 +188,100 @@ fun SettingsScreen(
                                     selected = mode == settings.themeMode,
                                     onClick = { onChangeThemeMode(mode) }
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Background Style Gradient Presets (syncs with Dark & White themes)
+            item {
+                val bgTint = palette.optionTint(AbirOptionColors.VideoBlue, AbirOptionColors.NetworkIndigo)
+                LiquidGlassCard(
+                    cornerRadius = 22.dp,
+                    gradientColors = bgTint.gradientColors,
+                    borderAccentColor = bgTint.accent
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = AbirIcons.Wallpaper,
+                                contentDescription = null,
+                                tint = bgTint.accent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Background Colors",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = palette.textPrimary
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(BackgroundPreset.entries) { preset ->
+                                val selected = preset == settings.backgroundPreset
+                                val previewColors = if (palette.isDark) {
+                                    listOf(
+                                        Color(preset.darkStartHex),
+                                        Color(preset.darkMidHex),
+                                        Color(preset.darkEndHex)
+                                    )
+                                } else {
+                                    listOf(
+                                        Color(preset.lightStartHex),
+                                        Color(preset.lightMidHex),
+                                        Color(preset.lightEndHex)
+                                    )
+                                }
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = 68.dp, minHeight = 48.dp)
+                                        .clickable { onChangeBackgroundPreset(preset) }
+                                        .testTag("settings_bg_preset_${preset.name.lowercase()}")
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(74.dp)
+                                            .height(52.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(Brush.linearGradient(previewColors))
+                                            .border(
+                                                BorderStroke(
+                                                    if (selected) 2.5.dp else 1.dp,
+                                                    if (selected) palette.accent else palette.glassBorder
+                                                ),
+                                                RoundedCornerShape(16.dp)
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (selected) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(24.dp)
+                                                    .clip(CircleShape)
+                                                    .background(palette.accent),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = AbirIcons.Check,
+                                                    contentDescription = preset.label,
+                                                    tint = palette.onAccent,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = preset.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = if (selected) palette.accent else palette.textPrimary
+                                    )
+                                }
                             }
                         }
                     }
@@ -441,7 +543,12 @@ fun SettingsScreen(
             }
 
             item {
-                LiquidGlassCard(cornerRadius = 22.dp) {
+                val toolsTint = palette.optionTint(AbirOptionColors.VaultTeal, AbirOptionColors.VaultBlue)
+                LiquidGlassCard(
+                    cornerRadius = 22.dp,
+                    gradientColors = toolsTint.gradientColors,
+                    borderAccentColor = toolsTint.accent
+                ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -449,16 +556,19 @@ fun SettingsScreen(
                         SettingsActionRow(
                             icon = AbirIcons.Lock,
                             title = "Private Folder",
+                            badgeGradient = listOf(AbirOptionColors.VaultTeal, AbirOptionColors.VaultBlue),
                             onClick = onOpenPrivateFolder
                         )
                         SettingsActionRow(
                             icon = AbirIcons.Headphones,
                             title = "Audio Output",
+                            badgeGradient = listOf(AbirOptionColors.OutputMagenta, AbirOptionColors.OutputViolet),
                             onClick = onOpenAudioOutput
                         )
                         SettingsActionRow(
                             icon = AbirIcons.Timer,
                             title = "Sleep Timer",
+                            badgeGradient = listOf(AbirOptionColors.TimerGold, AbirOptionColors.TimerOrange),
                             onClick = onOpenSleepTimer
                         )
                     }
@@ -776,7 +886,7 @@ private fun SettingsSwitchRow(
         Text(
             text = title,
             style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.ExtraBold,
             color = palette.textPrimary,
             modifier = Modifier.weight(1f)
         )
@@ -795,6 +905,7 @@ private fun SettingsSwitchRow(
 private fun SettingsActionRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
+    badgeGradient: List<Color>,
     onClick: () -> Unit
 ) {
     val palette = LocalAbirPalette.current
@@ -806,17 +917,25 @@ private fun SettingsActionRow(
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = title,
-            tint = palette.accent,
-            modifier = Modifier.size(20.dp)
-        )
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(Brush.linearGradient(badgeGradient)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = Color.White,
+                modifier = Modifier.size(18.dp)
+            )
+        }
         Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = title,
             style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.ExtraBold,
             color = palette.textPrimary,
             modifier = Modifier.weight(1f)
         )

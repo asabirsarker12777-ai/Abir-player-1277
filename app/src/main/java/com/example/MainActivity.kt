@@ -6,13 +6,15 @@ import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -62,6 +64,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -118,7 +121,7 @@ import kotlinx.serialization.Serializable
 @Serializable object DownloadsRoute
 @Serializable object PrivateFolderRoute
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -154,7 +157,8 @@ class MainActivity : ComponentActivity() {
                 themeMode = settings.themeMode,
                 accentPreset = settings.accentPreset,
                 customAccentHex = settings.customAccentHex,
-                hasCustomBackground = hasCustomBg
+                hasCustomBackground = hasCustomBg,
+                backgroundPreset = settings.backgroundPreset
             ) {
                 AbirPlayerRoot(viewModel = viewModel)
             }
@@ -191,11 +195,14 @@ private fun AbirPlayerRoot(
     val inspectedMedia by viewModel.inspectedMedia.collectAsStateWithLifecycle()
     val isInspectingDownload by viewModel.isInspectingDownload.collectAsStateWithLifecycle()
     val inspectError by viewModel.inspectError.collectAsStateWithLifecycle()
+    val isStartingDownload by viewModel.isStartingDownload.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val audioState by viewModel.audioPlaybackState.collectAsStateWithLifecycle()
     val activeVideoRequest by viewModel.activeVideoRequest.collectAsStateWithLifecycle()
     val isScanningAudio by viewModel.isScanningAudio.collectAsStateWithLifecycle()
     val isScanningVideos by viewModel.isScanningVideos.collectAsStateWithLifecycle()
+    val isRefreshingHome by viewModel.isRefreshingHome.collectAsStateWithLifecycle()
+    val isRefreshingNetwork by viewModel.isRefreshingNetwork.collectAsStateWithLifecycle()
     val privateMedia by viewModel.privateMedia.collectAsStateWithLifecycle()
     val isPrivateUnlocked by viewModel.isPrivateUnlocked.collectAsStateWithLifecycle()
     val audioOutputDevices by viewModel.audioOutputDevices.collectAsStateWithLifecycle()
@@ -380,6 +387,57 @@ private fun AbirPlayerRoot(
         }
     }
 
+    fun triggerPrivateBiometricUnlock() {
+        val activity = context as? FragmentActivity
+        if (activity == null) {
+            viewModel.showMessage("Touch Lock is unavailable in this window.")
+            return
+        }
+        val manager = BiometricManager.from(activity)
+        val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
+            BiometricManager.Authenticators.BIOMETRIC_WEAK or
+            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        val canAuth = manager.canAuthenticate(authenticators)
+        if (canAuth != BiometricManager.BIOMETRIC_SUCCESS) {
+            val reason = when (canAuth) {
+                BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED ->
+                    "No fingerprint or device screen lock enrolled yet."
+                BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE ->
+                    "Biometric hardware not available on this device."
+                else -> "Touch Lock unavailable on this device."
+            }
+            viewModel.showMessage(reason)
+            return
+        }
+        val executor = ContextCompat.getMainExecutor(activity)
+        val prompt = BiometricPrompt(
+            activity,
+            executor,
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    super.onAuthenticationSucceeded(result)
+                    viewModel.unlockPrivateFolderWithBiometric()
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    super.onAuthenticationError(errorCode, errString)
+                    if (errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
+                        errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON &&
+                        errorCode != BiometricPrompt.ERROR_CANCELED
+                    ) {
+                        viewModel.showMessage(errString.toString())
+                    }
+                }
+            }
+        )
+        val promptInfo = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Unlock Private Folder")
+            .setSubtitle("Use fingerprint or device lock")
+            .setAllowedAuthenticators(authenticators)
+            .build()
+        prompt.authenticate(promptInfo)
+    }
+
     fun navigateToTab(tab: MainTab) {
         val target: Any = when (tab) {
             MainTab.HOME -> HomeRoute
@@ -419,7 +477,7 @@ private fun AbirPlayerRoot(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(palette.background)
+            .background(Brush.linearGradient(palette.backgroundGradient))
     ) {
         if (customBgFile != null) {
             AsyncImage(
@@ -459,6 +517,7 @@ private fun AbirPlayerRoot(
                             musicCount = audioTracks.size,
                             videoCount = videos.size,
                             streamCount = savedStreams.size,
+                            isRefreshing = isRefreshingHome,
                             recentVideos = recentVideoProgress,
                             favoriteTracks = favoriteTracks,
                             recentStreams = recentStreams,
@@ -474,14 +533,8 @@ private fun AbirPlayerRoot(
                             },
                             onOpenSleepTimer = { showSleepTimerDialog = true },
                             onNavigateTab = ::navigateToTab,
-                            onRequestMediaScan = {
-                                if (hasAudioPermission && hasVideoPermission) {
-                                    viewModel.scanAudio()
-                                    viewModel.scanVideos()
-                                } else {
-                                    val perms = arrayOf(audioPermissionName, videoPermissionName).distinct().toTypedArray()
-                                    allMediaPermissionLauncher.launch(perms)
-                                }
+                            onRefresh = {
+                                viewModel.refreshHomeAndLibraries(hasAudioPermission, hasVideoPermission)
                             },
                             onPickAudioSaf = { safAudioPicker.launch(arrayOf("audio/*")) },
                             onPickVideoSaf = { safVideoPicker.launch(arrayOf("video/*")) },
@@ -573,6 +626,8 @@ private fun AbirPlayerRoot(
                             xtreamState = xtreamState,
                             defaultEngine = settings.defaultNetworkEngine,
                             isImportingM3u = isImportingM3u,
+                            isRefreshing = isRefreshingNetwork,
+                            onRefreshAll = { viewModel.refreshNetworkPlaylistsAndStreams() },
                             onPlayStreamUrl = { url, name, engine, save, ua, ref ->
                                 viewModel.playNetworkStream(url, name, engine, save, ua, ref)
                             },
@@ -629,12 +684,15 @@ private fun AbirPlayerRoot(
                             downloads = downloads,
                             inspectedMedia = inspectedMedia,
                             isInspecting = isInspectingDownload,
+                            isStartingDownload = isStartingDownload,
                             inspectError = inspectError,
+                            serverBaseUrl = settings.downloaderServerUrl,
                             onBack = { navController.popBackStack() },
-                            onInspectUrl = { viewModel.inspectDownloadUrl(it) },
+                            onFetchMedia = { viewModel.fetchMediaInfo(it) },
                             onClearInspected = { viewModel.clearInspectedMedia() },
-                            onStartDownload = { info, opt, overrideUrl ->
-                                viewModel.startDownloadFromInspected(info, opt, overrideUrl)
+                            onSaveServerUrl = { viewModel.saveDownloaderServerUrl(it) },
+                            onStartDownload = { info, opt ->
+                                viewModel.startDownload(info, opt)
                             },
                             onPauseDownload = { viewModel.pauseDownload(it) },
                             onResumeDownload = { viewModel.resumeDownload(it) },
@@ -652,15 +710,21 @@ private fun AbirPlayerRoot(
 
                     composable<PrivateFolderRoute> {
                         PrivateFolderScreen(
-                            hasPinConfigured = !settings.privatePinHash.isNullOrBlank(),
+                            hasLockConfigured = !settings.privatePinHash.isNullOrBlank(),
+                            lockType = settings.privateLockType,
+                            touchLockEnabled = settings.privateTouchLockEnabled,
                             securityQuestion = settings.privateSecurityQuestion,
                             isUnlocked = isPrivateUnlocked,
                             items = privateMedia,
                             onBack = { navController.popBackStack() },
-                            onSetupPin = { pin, q, a -> viewModel.setupPrivatePin(pin, q, a) },
-                            onUnlockWithPin = { viewModel.unlockPrivateFolder(it) },
-                            onResetPinWithAnswer = { ans, newPin ->
-                                viewModel.resetPrivatePinWithSecurityAnswer(ans, newPin)
+                            onSetupLock = { type, secret, q, a ->
+                                viewModel.setupPrivateLock(type, secret, q, a)
+                            },
+                            onUnlockWithSecret = { viewModel.unlockPrivateFolder(it) },
+                            onUnlockWithBiometric = { triggerPrivateBiometricUnlock() },
+                            onToggleTouchLock = { viewModel.setPrivateTouchLockEnabled(it) },
+                            onResetLockWithAnswer = { ans, newType, newSecret ->
+                                viewModel.resetPrivatePinWithSecurityAnswer(ans, newSecret, newType)
                             },
                             onLockFolder = { viewModel.lockPrivateFolder() },
                             onImportAudio = { safPrivateAudioPicker.launch(arrayOf("audio/*")) },
@@ -683,6 +747,7 @@ private fun AbirPlayerRoot(
                             settings = settings,
                             onBack = { navController.popBackStack() },
                             onChangeThemeMode = { viewModel.setThemeMode(it) },
+                            onChangeBackgroundPreset = { viewModel.setBackgroundPreset(it) },
                             onChangeAccentPreset = { viewModel.setAccentPreset(it) },
                             onChangeCustomAccentHex = { viewModel.setCustomAccentHex(it) },
                             onPickBackgroundPhoto = {
@@ -918,7 +983,7 @@ private fun AbirYouTubeSplashOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(palette.background)
+            .background(Brush.linearGradient(palette.backgroundGradient))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

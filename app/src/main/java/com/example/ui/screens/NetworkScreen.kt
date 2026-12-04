@@ -25,6 +25,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +35,9 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,14 +49,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.data.local.NetworkStreamEntity
 import com.example.data.local.StreamPlaylistWithItems
 import com.example.data.local.XtreamServerEntity
@@ -67,6 +68,7 @@ import com.example.ui.components.EmptyStateGlassCard
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.rememberBoundaryVibrationState
+import com.example.ui.theme.AbirOptionColors
 import com.example.ui.theme.ErrorCoral
 import com.example.ui.theme.LocalAbirPalette
 
@@ -76,6 +78,7 @@ private enum class NetworkSubTab(val label: String) {
     XTREME("Xtreme")
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NetworkScreen(
     savedStreams: List<NetworkStreamEntity>,
@@ -85,6 +88,8 @@ fun NetworkScreen(
     xtreamState: XtreamBrowserState,
     defaultEngine: PlaybackEngine,
     isImportingM3u: Boolean,
+    isRefreshing: Boolean,
+    onRefreshAll: () -> Unit,
     onPlayStreamUrl: (url: String, name: String, engine: PlaybackEngine, save: Boolean, userAgent: String?, referrer: String?) -> String?,
     onSaveStreamOnly: (url: String, name: String, engine: PlaybackEngine) -> String?,
     onDeleteStream: (Long) -> Unit,
@@ -258,19 +263,39 @@ fun NetworkScreen(
             Spacer(modifier = Modifier.height(10.dp))
         }
 
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .nestedScroll(boundaryNestedScroll),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 4.dp,
-                bottom = contentBottomPadding
-            ),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+        val pullState = rememberPullToRefreshState()
+        val channelTint = palette.optionTint(AbirOptionColors.AudioFileEmerald, AbirOptionColors.VideoBlue)
+        val playlistTint = palette.optionTint(AbirOptionColors.DownloadCyan, AbirOptionColors.DownloadIndigo)
+        val streamFormTint = palette.optionTint(AbirOptionColors.NetworkIndigo, AbirOptionColors.NetworkSky)
+
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = onRefreshAll,
+            state = pullState,
+            indicator = {
+                PullToRefreshDefaults.Indicator(
+                    state = pullState,
+                    isRefreshing = isRefreshing,
+                    containerColor = palette.glassSurfaceElevated,
+                    color = palette.accent,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+            },
+            modifier = Modifier.fillMaxSize()
         ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .nestedScroll(boundaryNestedScroll),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 4.dp,
+                    bottom = contentBottomPadding
+                ),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
             when {
                 selectedPlaylist != null -> {
                     val playlistCategories = selectedPlaylist.items
@@ -346,6 +371,8 @@ fun NetworkScreen(
                                 .getOrDefault(StreamProtocol.detect(channel.url))
                             LiquidGlassCard(
                                 cornerRadius = 20.dp,
+                                gradientColors = channelTint.gradientColors,
+                                borderAccentColor = channelTint.accent,
                                 onClick = {
                                     val engine = runCatching { PlaybackEngine.valueOf(channel.preferredEngine) }
                                         .getOrDefault(defaultEngine)
@@ -482,6 +509,8 @@ fun NetworkScreen(
                         items(streamPlaylists, key = { it.playlist.id }) { pl ->
                             LiquidGlassCard(
                                 cornerRadius = 20.dp,
+                                gradientColors = playlistTint.gradientColors,
+                                borderAccentColor = playlistTint.accent,
                                 onClick = { selectedPlaylistId = pl.playlist.id }
                             ) {
                                 Row(
@@ -494,20 +523,24 @@ fun NetworkScreen(
                                         modifier = Modifier
                                             .size(44.dp)
                                             .clip(RoundedCornerShape(12.dp))
-                                            .background(palette.accentGlow),
+                                            .background(
+                                                Brush.linearGradient(
+                                                    listOf(AbirOptionColors.DownloadCyan, AbirOptionColors.DownloadIndigo)
+                                                )
+                                            ),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             imageVector = AbirIcons.QueueMusic,
                                             contentDescription = null,
-                                            tint = palette.accent
+                                            tint = Color.White
                                         )
                                     }
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Text(
                                         text = pl.playlist.name,
                                         style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.ExtraBold,
                                         color = palette.textPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -516,7 +549,8 @@ fun NetworkScreen(
                                     Text(
                                         text = "${pl.items.size}",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = palette.accent
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = playlistTint.accent
                                     )
                                     if (!pl.playlist.sourceUrl.isNullOrBlank()) {
                                         IconButton(
@@ -585,28 +619,23 @@ fun NetworkScreen(
                     item {
                         LiquidGlassCard(
                             cornerRadius = 24.dp,
-                            highlighted = true
+                            gradientColors = streamFormTint.gradientColors,
+                            borderAccentColor = streamFormTint.accent
                         ) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(78.dp)
-                            ) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.img_red_banner_1796217277632),
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(
-                                            Brush.verticalGradient(
-                                                listOf(Color.Black.copy(alpha = 0.25f), Color.Black.copy(alpha = 0.85f))
+                                    .height(74.dp)
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(
+                                                AbirOptionColors.NetworkIndigo,
+                                                AbirOptionColors.NetworkSky,
+                                                AbirOptionColors.OutputMagenta.copy(alpha = 0.85f)
                                             )
                                         )
-                                )
+                                    )
+                            ) {
                                 Text(
                                     text = "Open Stream URL",
                                     style = MaterialTheme.typography.titleLarge,
@@ -614,7 +643,7 @@ fun NetworkScreen(
                                     color = Color.White,
                                     modifier = Modifier
                                         .align(Alignment.BottomStart)
-                                        .padding(horizontal = 18.dp, vertical = 12.dp)
+                                        .padding(horizontal = 18.dp, vertical = 14.dp)
                                 )
                             }
 
@@ -813,6 +842,7 @@ fun NetworkScreen(
                     }
                 }
             }
+        }
         }
     }
 
@@ -1022,9 +1052,12 @@ private fun StreamRowCard(
     val palette = LocalAbirPalette.current
     val protocol = runCatching { StreamProtocol.valueOf(stream.protocol) }
         .getOrDefault(StreamProtocol.detect(stream.url))
+    val streamTint = palette.optionTint(AbirOptionColors.NetworkIndigo, AbirOptionColors.NetworkSky)
 
     LiquidGlassCard(
         cornerRadius = 20.dp,
+        gradientColors = streamTint.gradientColors,
+        borderAccentColor = streamTint.accent,
         onClick = onPlay
     ) {
         Row(
@@ -1037,13 +1070,17 @@ private fun StreamRowCard(
                 modifier = Modifier
                     .size(42.dp)
                     .clip(CircleShape)
-                    .background(palette.accentGlow),
+                    .background(
+                        Brush.linearGradient(
+                            listOf(AbirOptionColors.NetworkIndigo, AbirOptionColors.NetworkSky)
+                        )
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = AbirIcons.PlayArrow,
                     contentDescription = "Play Stream",
-                    tint = palette.accent
+                    tint = Color.White
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))
@@ -1052,7 +1089,7 @@ private fun StreamRowCard(
                     Text(
                         text = stream.name,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.ExtraBold,
                         color = palette.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

@@ -23,15 +23,28 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.File
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
+import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
 import java.net.URI
-import java.net.URL
-import java.net.URLDecoder
-import java.net.URLEncoder
+import java.net.UnknownHostException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 class MediaDownloadManager(
     private val context: Context,
@@ -42,14 +55,32 @@ class MediaDownloadManager(
     private val pausedIds = ConcurrentHashMap.newKeySet<Long>()
     private val canceledIds = ConcurrentHashMap.newKeySet<Long>()
 
+    private val apiClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(75, TimeUnit.SECONDS)
+            .writeTimeout(25, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
+
+    private val streamClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
+
     private val partDir: File by lazy {
         File(context.filesDir, "downloads_part").apply { mkdirs() }
     }
 
     init {
         scope.launch {
-            // Reconcile any interrupted downloads once on cold start
-            // Paused status preserves existing partial bytes on disk
             val list = dao.observeDownloads().firstOrNull().orEmpty()
             list.filter {
                 (it.status == DownloadStatus.DOWNLOADING.name || it.status == DownloadStatus.QUEUED.name) &&
@@ -60,254 +91,155 @@ class MediaDownloadManager(
         }
     }
 
-    suspend fun inspectUrl(rawUrl: String): Result<InspectedMediaInfo> = withContext(Dispatchers.IO) {
+    suspend fun fetchMediaInfo(
+        rawUrl: String,
+        serverBaseUrl: String = API_BASE_URL
+    ): Result<InspectedMediaInfo> = withContext(Dispatchers.IO) {
         runCatching {
             val cleanUrl = normalizeHttpUrl(rawUrl)
-                ?: error("Enter a valid http:// or https:// link.")
+                ?: error("Enter a valid http:// or https:// media URL.")
+            val resolvedBase = normalizeServerBaseUrl(serverBaseUrl) ?: API_BASE_URL
 
-            val youtubeId = extractYouTubeVideoId(cleanUrl)
-            if (youtubeId != null) {
-                return@runCatching inspectYouTubeUrl(cleanUrl, youtubeId)
-            }
+            val payload = buildJsonObject {
+                put("url", cleanUrl)
+            }.toString().toRequestBody(JSON_MEDIA_TYPE)
 
-            inspectDirectMediaUrl(cleanUrl)
-        }
-    }
+            val request = Request.Builder()
+                .url("$resolvedBase/api/info")
+                .post(payload)
+                .header("Accept", "application/json")
+                .build()
 
-    private fun inspectYouTubeUrl(cleanUrl: String, videoId: String): InspectedMediaInfo {
-        val canonicalWatchUrl = "https://www.youtube.com/watch?v=$videoId"
-        val oembedUrl = "https://www.youtube.com/oembed?url=${URLEncoder.encode(canonicalWatchUrl, "UTF-8")}&format=json"
-
-        var title = "YouTube Video ($videoId)"
-        var author = "YouTube Channel"
-        var thumbnailUrl: String? = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
-        var resolutionLabel: String? = null
-
-        runCatching {
-            val conn = openConnection(oembedUrl, method = "GET")
-            val code = conn.responseCode
-            if (code in 200..299) {
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
-                val json = JSONObject(body)
-                title = json.optString("title").takeIf { it.isNotBlank() } ?: title
-                author = json.optString("author_name").takeIf { it.isNotBlank() } ?: author
-                thumbnailUrl = json.optString("thumbnail_url").takeIf { it.isNotBlank() } ?: thumbnailUrl
-                val w = json.optInt("width", 0)
-                val h = json.optInt("height", 0)
-                if (w > 0 && h > 0) {
-                    resolutionLabel = "${w}x${h}"
-                }
-            }
-            conn.disconnect()
-        }
-
-        val options = listOf(
-            DownloadOption(
-                id = "yt_1080",
-                label = "1080p MP4",
-                mediaType = DownloadMediaType.MP4,
-                downloadUrl = null,
-                mimeType = "video/mp4",
-                isAuthorized = false
-            ),
-            DownloadOption(
-                id = "yt_720",
-                label = "720p MP4",
-                mediaType = DownloadMediaType.MP4,
-                downloadUrl = null,
-                mimeType = "video/mp4",
-                isAuthorized = false
-            ),
-            DownloadOption(
-                id = "yt_audio",
-                label = "Audio M4A",
-                mediaType = DownloadMediaType.AUDIO,
-                downloadUrl = null,
-                mimeType = "audio/mp4",
-                isAuthorized = false
-            )
-        )
-
-        return InspectedMediaInfo(
-            originalUrl = canonicalWatchUrl,
-            isYouTubeLink = true,
-            videoId = videoId,
-            title = title,
-            author = author,
-            thumbnailUrl = thumbnailUrl,
-            resolutionLabel = resolutionLabel,
-            isAuthorizedForDownload = false,
-            authorizationNote = "YouTube restricts direct third-party MP4/audio downloads. Open in YouTube for official offline saving, or provide an authorized direct media URL below.",
-            options = options
-        )
-    }
-
-    private fun inspectDirectMediaUrl(cleanUrl: String): InspectedMediaInfo {
-        val uri = Uri.parse(cleanUrl)
-        val lower = cleanUrl.lowercase()
-        val host = uri.host ?: "Direct Media"
-
-        var contentType = ""
-        var contentLength = -1L
-        var filename = uri.lastPathSegment?.takeIf { it.isNotBlank() } ?: "media_file"
-
-        // Probe HTTP headers with HEAD, fallback to 1-byte GET if server rejects HEAD
-        var probed = false
-        runCatching {
-            val conn = openConnection(cleanUrl, method = "HEAD")
-            val code = conn.responseCode
-            if (code in 200..299) {
-                contentType = conn.contentType?.substringBefore(';')?.trim()?.lowercase().orEmpty()
-                contentLength = conn.contentLengthLong
-                parseDispositionFilename(conn.getHeaderField("Content-Disposition"))?.let { filename = it }
-                probed = true
-            }
-            conn.disconnect()
-        }
-
-        if (!probed) {
-            runCatching {
-                val conn = openConnection(cleanUrl, method = "GET")
-                conn.setRequestProperty("Range", "bytes=0-0")
-                val code = conn.responseCode
-                if (code in 200..299 || code == 206) {
-                    contentType = conn.contentType?.substringBefore(';')?.trim()?.lowercase().orEmpty()
-                    val cr = conn.getHeaderField("Content-Range")
-                    contentLength = cr?.substringAfterLast('/')?.toLongOrNull() ?: conn.contentLengthLong
-                    parseDispositionFilename(conn.getHeaderField("Content-Disposition"))?.let { filename = it }
-                }
-                conn.disconnect()
-            }
-        }
-
-        val isHls = lower.contains(".m3u8") ||
-            contentType == "application/vnd.apple.mpegurl" ||
-            contentType == "application/x-mpegurl"
-
-        if (isHls) {
-            val hlsOptions = parseHlsVariants(cleanUrl)
-            return InspectedMediaInfo(
-                originalUrl = cleanUrl,
-                isYouTubeLink = false,
-                videoId = null,
-                title = filename.substringBeforeLast('.').ifBlank { "HLS Stream" },
-                author = host,
-                thumbnailUrl = null,
-                resolutionLabel = "HLS",
-                isAuthorizedForDownload = false,
-                authorizationNote = "HLS (.m3u8) playlists stream live segments rather than a single MP4 file. Play via Network tab or use a direct MP4/audio URL to download.",
-                options = hlsOptions
-            )
-        }
-
-        val isAudio = contentType.startsWith("audio/") ||
-            lower.endsWith(".mp3") || lower.endsWith(".m4a") || lower.endsWith(".aac") ||
-            lower.endsWith(".flac") || lower.endsWith(".wav") || lower.endsWith(".ogg")
-
-        val resolvedMime = when {
-            contentType.startsWith("video/") || contentType.startsWith("audio/") -> contentType
-            isAudio -> {
-                val ext = filename.substringAfterLast('.', "m4a").lowercase()
-                MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "audio/mp4"
-            }
-            else -> "video/mp4"
-        }
-
-        val mediaType = if (isAudio) DownloadMediaType.AUDIO else DownloadMediaType.MP4
-        val cleanTitle = filename.substringBeforeLast('.').ifBlank { "Downloaded Media" }
-
-        val options = listOf(
-            DownloadOption(
-                id = "direct_primary",
-                label = if (isAudio) "Audio (${filename.substringAfterLast('.', "M4A").uppercase()})" else "MP4 Video",
-                mediaType = mediaType,
-                downloadUrl = cleanUrl,
-                mimeType = resolvedMime,
-                sizeBytes = contentLength,
-                isAuthorized = true
-            )
-        )
-
-        return InspectedMediaInfo(
-            originalUrl = cleanUrl,
-            isYouTubeLink = false,
-            videoId = null,
-            title = cleanTitle,
-            author = host,
-            thumbnailUrl = null,
-            resolutionLabel = if (isAudio) "Audio" else "MP4",
-            isAuthorizedForDownload = true,
-            authorizationNote = null,
-            options = options
-        )
-    }
-
-    private fun parseHlsVariants(masterUrl: String): List<DownloadOption> {
-        val list = mutableListOf<DownloadOption>()
-        runCatching {
-            val conn = openConnection(masterUrl, method = "GET")
-            if (conn.responseCode in 200..299) {
-                val text = conn.inputStream.bufferedReader().use { it.readText() }
-                val lines = text.lines()
-                lines.forEachIndexed { idx, line ->
-                    if (line.startsWith("#EXT-X-STREAM-INF", ignoreCase = true)) {
-                        val res = Regex("RESOLUTION=([0-9]+x[0-9]+)").find(line)?.groupValues?.get(1)
-                        val bw = Regex("BANDWIDTH=([0-9]+)").find(line)?.groupValues?.get(1)?.toLongOrNull()
-                        val label = res ?: bw?.let { "${it / 1000} kbps" } ?: "Stream ${list.size + 1}"
-                        list.add(
-                            DownloadOption(
-                                id = "hls_$idx",
-                                label = label,
-                                mediaType = DownloadMediaType.MP4,
-                                downloadUrl = null,
-                                mimeType = "application/vnd.apple.mpegurl",
-                                isAuthorized = false
-                            )
-                        )
+            try {
+                apiClient.newCall(request).execute().use { response ->
+                    val bodyText = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        val serverErr = extractServerError(bodyText)
+                        error(serverErr ?: "Server returned HTTP ${response.code} from /api/info")
                     }
+                    parseMediaInfoResponse(cleanUrl, bodyText).getOrThrow()
                 }
+            } catch (e: Throwable) {
+                throw IllegalStateException(mapBackendFailureMessage(e, "/api/info", resolvedBase), e)
             }
-            conn.disconnect()
         }
-        if (list.isEmpty()) {
-            list.add(
-                DownloadOption(
-                    id = "hls_auto",
-                    label = "HLS Auto",
-                    mediaType = DownloadMediaType.MP4,
-                    downloadUrl = null,
-                    mimeType = "application/vnd.apple.mpegurl",
-                    isAuthorized = false
-                )
-            )
-        }
-        return list
     }
 
-    suspend fun enqueueDownload(
+    suspend fun startBackendDownload(
+        info: InspectedMediaInfo,
+        option: DownloadOption,
+        serverBaseUrl: String = API_BASE_URL
+    ): Result<Long> = withContext(Dispatchers.IO) {
+        runCatching {
+            val resolvedBase = normalizeServerBaseUrl(serverBaseUrl) ?: API_BASE_URL
+            val payload = buildJsonObject {
+                put("url", info.originalUrl)
+                put("format", option.formatId)
+                put("formatId", option.formatId)
+                put("quality", option.label)
+                put("ext", option.ext)
+            }.toString().toRequestBody(JSON_MEDIA_TYPE)
+
+            val request = Request.Builder()
+                .url("$resolvedBase/api/download")
+                .post(payload)
+                .build()
+
+            val response = try {
+                streamClient.newCall(request).execute()
+            } catch (e: Throwable) {
+                throw IllegalStateException(mapBackendFailureMessage(e, "/api/download", resolvedBase), e)
+            }
+
+            if (!response.isSuccessful) {
+                val errBody = response.body?.string().orEmpty()
+                response.close()
+                val serverErr = extractServerError(errBody)
+                error(serverErr ?: "Server returned HTTP ${response.code} from /api/download")
+            }
+
+            val contentType = response.header("Content-Type")?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+            if (contentType.contains("application/json")) {
+                val jsonText = response.body?.string().orEmpty()
+                response.close()
+                val resolvedUrl = parseDownloadLinkResponse(jsonText, resolvedBase).getOrThrow()
+                return@runCatching enqueueDirectUrlDownload(
+                    sourceUrl = info.originalUrl,
+                    downloadUrl = resolvedUrl,
+                    title = info.title,
+                    author = info.author,
+                    thumbnailUrl = info.thumbnailUrl,
+                    option = option
+                )
+            }
+
+            // Response is a direct binary media stream from POST /api/download
+            val dispositionName = parseDispositionFilename(response.header("Content-Disposition"))
+            val effectiveTitle = dispositionName?.substringBeforeLast('.')?.takeIf { it.isNotBlank() } ?: info.title
+            val resolvedMime = when {
+                contentType.startsWith("video/") || contentType.startsWith("audio/") -> contentType
+                else -> option.mimeType
+            }
+
+            val now = System.currentTimeMillis()
+            val entity = DownloadItemEntity(
+                sourceUrl = info.originalUrl,
+                downloadUrl = "$resolvedBase/api/download",
+                title = effectiveTitle.ifBlank { "Media Download" },
+                author = info.author.ifBlank { "Media Archive" },
+                thumbnailUrl = info.thumbnailUrl,
+                mediaType = option.mediaType.name,
+                qualityLabel = option.label,
+                mimeType = resolvedMime,
+                status = DownloadStatus.DOWNLOADING.name,
+                downloadedBytes = 0L,
+                totalBytes = option.sizeBytes,
+                supportsResume = false,
+                partFilePath = "",
+                createdAt = now,
+                updatedAt = now
+            )
+            val id = dao.insertDownload(entity)
+            val partFile = File(partDir, "download_$id.part")
+            dao.updateDownloadPartPath(id, partFile.absolutePath)
+
+            val job = scope.launch {
+                streamOpenResponseToFile(
+                    id = id,
+                    response = response,
+                    partFile = partFile,
+                    title = effectiveTitle,
+                    mediaType = option.mediaType.name,
+                    mimeType = resolvedMime,
+                    fallbackTotalBytes = option.sizeBytes
+                )
+            }
+            activeJobs[id] = job
+            id
+        }
+    }
+
+    private suspend fun enqueueDirectUrlDownload(
         sourceUrl: String,
         downloadUrl: String,
         title: String,
         author: String,
         thumbnailUrl: String?,
-        mediaType: DownloadMediaType,
-        qualityLabel: String,
-        mimeType: String,
-        expectedBytes: Long
+        option: DownloadOption
     ): Long {
         val now = System.currentTimeMillis()
         val entity = DownloadItemEntity(
             sourceUrl = sourceUrl,
             downloadUrl = downloadUrl,
             title = title.ifBlank { "Media Download" },
-            author = author.ifBlank { "ABIR PLAYER" },
+            author = author.ifBlank { "Media Archive" },
             thumbnailUrl = thumbnailUrl,
-            mediaType = mediaType.name,
-            qualityLabel = qualityLabel,
-            mimeType = mimeType,
+            mediaType = option.mediaType.name,
+            qualityLabel = option.label,
+            mimeType = option.mimeType,
             status = DownloadStatus.QUEUED.name,
             downloadedBytes = 0L,
-            totalBytes = expectedBytes,
+            totalBytes = option.sizeBytes,
             supportsResume = false,
             partFilePath = "",
             createdAt = now,
@@ -344,7 +276,14 @@ class MediaDownloadManager(
             if (item != null && item.partFilePath.isNotBlank()) {
                 runCatching { File(item.partFilePath).delete() }
             }
-            dao.updateDownloadProgress(id, 0L, item?.totalBytes ?: -1L, false, DownloadStatus.CANCELED.name, System.currentTimeMillis())
+            dao.updateDownloadProgress(
+                id,
+                0L,
+                item?.totalBytes ?: -1L,
+                false,
+                DownloadStatus.CANCELED.name,
+                System.currentTimeMillis()
+            )
         }
     }
 
@@ -368,15 +307,107 @@ class MediaDownloadManager(
 
     private fun launchDownloadJob(id: Long) {
         val job = scope.launch {
-            executeDownload(id)
+            executeGetDownload(id)
         }
         activeJobs[id] = job
     }
 
-    private suspend fun executeDownload(id: Long) {
-        var conn: HttpURLConnection? = null
+    private suspend fun streamOpenResponseToFile(
+        id: Long,
+        response: Response,
+        partFile: File,
+        title: String,
+        mediaType: String,
+        mimeType: String,
+        fallbackTotalBytes: Long
+    ) {
+        try {
+            response.use { res ->
+                val body = res.body ?: error("Empty response stream from server")
+                val contentLength = body.contentLength()
+                val totalBytes = if (contentLength > 0L) contentLength else fallbackTotalBytes
+                var downloaded = 0L
+                var lastDbUpdate = 0L
+                val buffer = ByteArray(32 * 1024)
+                partFile.parentFile?.mkdirs()
+
+                body.byteStream().use { input ->
+                    FileOutputStream(partFile, false).use { output ->
+                        while (currentCoroutineContext().isActive) {
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            output.write(buffer, 0, read)
+                            downloaded += read
+                            val now = System.currentTimeMillis()
+                            if (now - lastDbUpdate >= 350L) {
+                                lastDbUpdate = now
+                                dao.updateDownloadProgress(
+                                    id = id,
+                                    downloadedBytes = downloaded,
+                                    totalBytes = totalBytes,
+                                    supportsResume = false,
+                                    status = DownloadStatus.DOWNLOADING.name,
+                                    updatedAt = now
+                                )
+                            }
+                        }
+                        output.flush()
+                    }
+                }
+
+                if (!currentCoroutineContext().isActive || pausedIds.contains(id) || canceledIds.contains(id)) {
+                    return
+                }
+
+                val finalUri = exportCompletedFile(
+                    partFile = partFile,
+                    title = title,
+                    mediaType = mediaType,
+                    mimeType = mimeType
+                )
+                val finalSize = partFile.length().coerceAtLeast(downloaded)
+                runCatching { partFile.delete() }
+                dao.markDownloadCompleted(
+                    id = id,
+                    totalBytes = finalSize,
+                    localUri = finalUri,
+                    updatedAt = System.currentTimeMillis()
+                )
+            }
+        } catch (_: CancellationException) {
+            when {
+                canceledIds.remove(id) ->
+                    dao.updateDownloadStatus(id, DownloadStatus.CANCELED.name, null, System.currentTimeMillis())
+                else ->
+                    dao.updateDownloadStatus(id, DownloadStatus.PAUSED.name, null, System.currentTimeMillis())
+            }
+        } catch (t: Throwable) {
+            if (!pausedIds.remove(id) && !canceledIds.remove(id)) {
+                dao.updateDownloadStatus(
+                    id = id,
+                    status = DownloadStatus.FAILED.name,
+                    errorMessage = mapBackendFailureMessage(t, "/api/download"),
+                    updatedAt = System.currentTimeMillis()
+                )
+            }
+        } finally {
+            activeJobs.remove(id)
+        }
+    }
+
+    private suspend fun executeGetDownload(id: Long) {
         try {
             val item = dao.getDownloadById(id) ?: return
+            if (item.downloadUrl.endsWith("/api/download")) {
+                dao.updateDownloadStatus(
+                    id = id,
+                    status = DownloadStatus.FAILED.name,
+                    errorMessage = "Tap Fetch Media and start a fresh download from /api/download.",
+                    updatedAt = System.currentTimeMillis()
+                )
+                return
+            }
+
             val partFile = if (item.partFilePath.isNotBlank()) {
                 File(item.partFilePath)
             } else {
@@ -394,101 +425,96 @@ class MediaDownloadManager(
                 updatedAt = System.currentTimeMillis()
             )
 
-            conn = openConnection(item.downloadUrl, method = "GET")
-            if (existingBytes > 0L) {
-                conn.setRequestProperty("Range", "bytes=$existingBytes-")
+            fun buildGetRequest(offset: Long): Request {
+                val rb = Request.Builder().url(item.downloadUrl)
+                if (offset > 0L) rb.header("Range", "bytes=$offset-")
+                return rb.build()
             }
 
-            var responseCode = conn.responseCode
-            if (responseCode == 416) {
-                // Range not satisfiable; restart cleanly from 0
-                conn.disconnect()
+            var response = streamClient.newCall(buildGetRequest(existingBytes)).execute()
+            if (response.code == 416) {
+                response.close()
                 partFile.delete()
                 existingBytes = 0L
-                conn = openConnection(item.downloadUrl, method = "GET")
-                responseCode = conn.responseCode
+                response = streamClient.newCall(buildGetRequest(0L)).execute()
             }
 
-            if (responseCode !in 200..299 && responseCode != 206) {
-                error("HTTP $responseCode while downloading")
-            }
-
-            val isPartial = responseCode == 206
-            val append = isPartial && existingBytes > 0L
-            if (!append) {
-                existingBytes = 0L
-            }
-
-            val acceptRangesHeader = conn.getHeaderField("Accept-Ranges")?.lowercase().orEmpty()
-            val supportsResume = isPartial || acceptRangesHeader.contains("bytes")
-            val contentLength = conn.contentLengthLong
-            val totalBytes = when {
-                isPartial -> {
-                    val cr = conn.getHeaderField("Content-Range")
-                    cr?.substringAfterLast('/')?.toLongOrNull()
-                        ?: if (contentLength > 0) existingBytes + contentLength else item.totalBytes
+            response.use { res ->
+                if (!res.isSuccessful && res.code != 206) {
+                    error("HTTP ${res.code} while downloading")
                 }
-                contentLength > 0 -> contentLength
-                else -> item.totalBytes
-            }
 
-            var downloaded = existingBytes
-            var lastDbUpdate = 0L
-            val buffer = ByteArray(32 * 1024)
+                val isPartial = res.code == 206
+                val append = isPartial && existingBytes > 0L
+                if (!append) existingBytes = 0L
 
-            conn.inputStream.use { input ->
-                FileOutputStream(partFile, append).use { output ->
-                    while (currentCoroutineContext().isActive) {
-                        val read = input.read(buffer)
-                        if (read == -1) break
-                        output.write(buffer, 0, read)
-                        downloaded += read
-                        val now = System.currentTimeMillis()
-                        if (now - lastDbUpdate >= 350L) {
-                            lastDbUpdate = now
-                            dao.updateDownloadProgress(
-                                id = id,
-                                downloadedBytes = downloaded,
-                                totalBytes = totalBytes,
-                                supportsResume = supportsResume,
-                                status = DownloadStatus.DOWNLOADING.name,
-                                updatedAt = now
-                            )
-                        }
+                val acceptRangesHeader = res.header("Accept-Ranges")?.lowercase().orEmpty()
+                val supportsResume = isPartial || acceptRangesHeader.contains("bytes")
+                val body = res.body ?: error("Empty download body")
+                val contentLength = body.contentLength()
+                val totalBytes = when {
+                    isPartial -> {
+                        val cr = res.header("Content-Range")
+                        cr?.substringAfterLast('/')?.toLongOrNull()
+                            ?: if (contentLength > 0L) existingBytes + contentLength else item.totalBytes
                     }
-                    output.flush()
+                    contentLength > 0L -> contentLength
+                    else -> item.totalBytes
                 }
-            }
 
-            if (!currentCoroutineContext().isActive || pausedIds.contains(id) || canceledIds.contains(id)) {
-                return
-            }
+                var downloaded = existingBytes
+                var lastDbUpdate = 0L
+                val buffer = ByteArray(32 * 1024)
 
-            val finalUri = exportCompletedFile(
-                partFile = partFile,
-                title = item.title,
-                mediaType = item.mediaType,
-                mimeType = item.mimeType
-            )
-            val finalSize = partFile.length().coerceAtLeast(downloaded)
-            runCatching { partFile.delete() }
-            dao.markDownloadCompleted(
-                id = id,
-                totalBytes = finalSize,
-                localUri = finalUri,
-                updatedAt = System.currentTimeMillis()
-            )
+                body.byteStream().use { input ->
+                    FileOutputStream(partFile, append).use { output ->
+                        while (currentCoroutineContext().isActive) {
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            output.write(buffer, 0, read)
+                            downloaded += read
+                            val now = System.currentTimeMillis()
+                            if (now - lastDbUpdate >= 350L) {
+                                lastDbUpdate = now
+                                dao.updateDownloadProgress(
+                                    id = id,
+                                    downloadedBytes = downloaded,
+                                    totalBytes = totalBytes,
+                                    supportsResume = supportsResume,
+                                    status = DownloadStatus.DOWNLOADING.name,
+                                    updatedAt = now
+                                )
+                            }
+                        }
+                        output.flush()
+                    }
+                }
+
+                if (!currentCoroutineContext().isActive || pausedIds.contains(id) || canceledIds.contains(id)) {
+                    return
+                }
+
+                val finalUri = exportCompletedFile(
+                    partFile = partFile,
+                    title = item.title,
+                    mediaType = item.mediaType,
+                    mimeType = item.mimeType
+                )
+                val finalSize = partFile.length().coerceAtLeast(downloaded)
+                runCatching { partFile.delete() }
+                dao.markDownloadCompleted(
+                    id = id,
+                    totalBytes = finalSize,
+                    localUri = finalUri,
+                    updatedAt = System.currentTimeMillis()
+                )
+            }
         } catch (_: CancellationException) {
             when {
-                canceledIds.remove(id) -> {
+                canceledIds.remove(id) ->
                     dao.updateDownloadStatus(id, DownloadStatus.CANCELED.name, null, System.currentTimeMillis())
-                }
-                pausedIds.remove(id) -> {
+                else ->
                     dao.updateDownloadStatus(id, DownloadStatus.PAUSED.name, null, System.currentTimeMillis())
-                }
-                else -> {
-                    dao.updateDownloadStatus(id, DownloadStatus.PAUSED.name, null, System.currentTimeMillis())
-                }
             }
         } catch (t: Throwable) {
             if (!pausedIds.remove(id) && !canceledIds.remove(id)) {
@@ -500,7 +526,6 @@ class MediaDownloadManager(
                 )
             }
         } finally {
-            runCatching { conn?.disconnect() }
             activeJobs.remove(id)
         }
     }
@@ -512,12 +537,13 @@ class MediaDownloadManager(
         mimeType: String
     ): String {
         val ext = when {
-            mimeType.contains("mpeg") -> "mp3"
+            mimeType.contains("mpeg") || mimeType.contains("mp3") -> "mp3"
             mimeType.contains("flac") -> "flac"
             mimeType.contains("wav") -> "wav"
             mimeType.contains("ogg") -> "ogg"
+            mimeType.contains("webm") -> "webm"
             mediaType == DownloadMediaType.AUDIO.name -> "m4a"
-            else -> "mp4"
+            else -> MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType)?.takeIf { it.isNotBlank() } ?: "mp4"
         }
         val safeTitle = title.replace(Regex("[^A-Za-z0-9._ -]"), "_").trim().ifEmpty { "abir_media" }
         val fileName = "${safeTitle}_${System.currentTimeMillis() % 10000}.$ext"
@@ -550,16 +576,6 @@ class MediaDownloadManager(
         return Uri.fromFile(destFile).toString()
     }
 
-    private fun openConnection(rawUrl: String, method: String): HttpURLConnection {
-        return (URL(rawUrl).openConnection() as HttpURLConnection).apply {
-            requestMethod = method
-            connectTimeout = 15_000
-            readTimeout = 20_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 ABIRPlayer/1.0")
-        }
-    }
-
     private fun parseDispositionFilename(disposition: String?): String? {
         if (disposition.isNullOrBlank()) return null
         val match = Regex("filename\\*?=(?:UTF-8'')?\"?([^\";]+)\"?", RegexOption.IGNORE_CASE)
@@ -568,6 +584,10 @@ class MediaDownloadManager(
     }
 
     companion object {
+        const val API_BASE_URL = "https://abir-media-server.onrender.com"
+        private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+        private val jsonParser = Json { ignoreUnknownKeys = true }
+
         fun normalizeHttpUrl(raw: String): String? {
             val trimmed = raw.trim()
             if (trimmed.isEmpty()) return null
@@ -576,30 +596,158 @@ class MediaDownloadManager(
             return "$scheme://${match.groupValues[2]}"
         }
 
-        fun extractYouTubeVideoId(url: String): String? {
-            val uri = runCatching { URI(url.trim()) }.getOrNull() ?: return null
-            val host = uri.host?.lowercase()?.removePrefix("www.")?.removePrefix("m.") ?: return null
-            val segments = uri.rawPath.orEmpty().split('/').filter { it.isNotBlank() }
-            if (host == "youtu.be") {
-                return segments.firstOrNull()?.takeIf { it.isNotBlank() }
+        fun normalizeServerBaseUrl(raw: String): String? {
+            val trimmed = raw.trim().trimEnd('/')
+            if (trimmed.isEmpty()) return null
+            val withScheme = when {
+                trimmed.startsWith("http://", ignoreCase = true) -> "http://${trimmed.substring(7)}"
+                trimmed.startsWith("https://", ignoreCase = true) -> "https://${trimmed.substring(8)}"
+                trimmed.contains("://") -> return null
+                trimmed.startsWith("localhost", ignoreCase = true) ||
+                    trimmed.matches(Regex("^\\d+\\.\\d+\\.\\d+\\.\\d+(:\\d+)?(/.*)?$")) -> "http://$trimmed"
+                else -> "https://$trimmed"
             }
-            if (host == "youtube.com" || host == "music.youtube.com") {
-                val queryPairs = uri.rawQuery.orEmpty().split('&')
-                for (pair in queryPairs) {
-                    val eqIdx = pair.indexOf('=')
-                    if (eqIdx > 0) {
-                        val key = runCatching { URLDecoder.decode(pair.substring(0, eqIdx), "UTF-8") }.getOrNull()
-                        if (key == "v") {
-                            val value = runCatching { URLDecoder.decode(pair.substring(eqIdx + 1), "UTF-8") }.getOrNull()
-                            if (!value.isNullOrBlank()) return value
-                        }
+            val parsed = runCatching { URI(withScheme) }.getOrNull() ?: return null
+            val scheme = parsed.scheme?.lowercase() ?: return null
+            val host = parsed.host?.takeIf { it.isNotBlank() } ?: return null
+            val portPart = if (parsed.port != -1) ":${parsed.port}" else ""
+            val pathPart = parsed.rawPath?.trimEnd('/').orEmpty()
+            return "$scheme://$host$portPart$pathPart"
+        }
+
+        private fun JsonObject.str(key: String): String =
+            (this[key] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+
+        private fun JsonObject.longVal(key: String): Long? =
+            (this[key] as? JsonPrimitive)?.longOrNull
+
+        fun extractServerError(rawBody: String): String? {
+            val trimmed = rawBody.trim()
+            if (trimmed.isEmpty()) return null
+            return runCatching {
+                val obj = jsonParser.parseToJsonElement(trimmed) as? JsonObject ?: return@runCatching null
+                listOf("error", "message", "detail")
+                    .firstNotNullOfOrNull { obj.str(it).takeIf { s -> s.isNotEmpty() } }
+            }.getOrNull()
+        }
+
+        fun mapBackendFailureMessage(
+            err: Throwable,
+            endpoint: String,
+            serverBaseUrl: String = API_BASE_URL
+        ): String {
+            return when (err) {
+                is ConnectException, is UnknownHostException ->
+                    "Backend server unreachable at $serverBaseUrl ($endpoint). Ensure your media server is running."
+                is SocketTimeoutException ->
+                    "Request to $serverBaseUrl$endpoint timed out. Check your server and try again."
+                is IOException ->
+                    "Network error connecting to $serverBaseUrl$endpoint: ${err.localizedMessage ?: "I/O error"}"
+                else -> err.localizedMessage ?: "Failed to communicate with $serverBaseUrl$endpoint"
+            }
+        }
+
+        fun parseMediaInfoResponse(requestedUrl: String, rawJson: String): Result<InspectedMediaInfo> = runCatching {
+            val trimmed = rawJson.trim()
+            if (trimmed.isEmpty()) error("Empty response from /api/info")
+            val obj = jsonParser.parseToJsonElement(trimmed) as? JsonObject
+                ?: error("Invalid JSON response from /api/info")
+
+            extractServerError(trimmed)?.let { err -> error(err) }
+
+            val title = listOf("title", "name")
+                .firstNotNullOfOrNull { obj.str(it).takeIf { s -> s.isNotEmpty() } }
+                ?: "Media Stream"
+            val author = listOf("author", "uploader", "channel", "artist")
+                .firstNotNullOfOrNull { obj.str(it).takeIf { s -> s.isNotEmpty() } }
+                ?: runCatching { URI(requestedUrl).host }.getOrNull().orEmpty().ifEmpty { "Media Server" }
+            val thumbnailUrl = listOf("thumbnail", "thumbnailUrl", "thumb", "artwork")
+                .firstNotNullOfOrNull { obj.str(it).takeIf { s -> s.startsWith("http", ignoreCase = true) } }
+            val durationLabel = listOf("durationLabel", "duration_string", "duration")
+                .firstNotNullOfOrNull { obj.str(it).takeIf { s -> s.isNotEmpty() } }
+
+            val rawFormats = (obj["formats"] as? JsonArray)
+                ?: (obj["qualities"] as? JsonArray)
+                ?: (obj["options"] as? JsonArray)
+                ?: error("Server did not return any quality formats.")
+
+            val parsedOptions = rawFormats.mapIndexedNotNull { idx, el ->
+                val fmt = el as? JsonObject ?: return@mapIndexedNotNull null
+                val formatId = listOf("formatId", "format_id", "id", "format")
+                    .firstNotNullOfOrNull { fmt.str(it).takeIf { s -> s.isNotEmpty() } }
+                    ?: "fmt_$idx"
+                val label = listOf("label", "quality", "resolution", "name")
+                    .firstNotNullOfOrNull { fmt.str(it).takeIf { s -> s.isNotEmpty() } }
+                    ?: formatId
+                val ext = listOf("ext", "container")
+                    .firstNotNullOfOrNull { fmt.str(it).takeIf { s -> s.isNotEmpty() } }
+                    ?.lowercase()
+                    ?: if (label.contains("mp3", ignoreCase = true)) "mp3" else "mp4"
+                val typeStr = listOf("mediaType", "media_type", "type")
+                    .firstNotNullOfOrNull { fmt.str(it).takeIf { s -> s.isNotEmpty() } }
+                    .orEmpty()
+                val isAudio = typeStr.equals("audio", ignoreCase = true) ||
+                    ext in setOf("mp3", "m4a", "aac", "flac", "wav", "ogg", "opus") ||
+                    label.contains("audio", ignoreCase = true) ||
+                    label.contains("mp3", ignoreCase = true)
+                val mimeType = listOf("mimeType", "mime_type")
+                    .firstNotNullOfOrNull { fmt.str(it).takeIf { s -> s.isNotEmpty() } }
+                    ?: when (ext) {
+                        "mp3" -> "audio/mpeg"
+                        "m4a", "aac" -> "audio/mp4"
+                        "flac" -> "audio/flac"
+                        "wav" -> "audio/wav"
+                        "ogg" -> "audio/ogg"
+                        "webm" -> if (isAudio) "audio/webm" else "video/webm"
+                        else -> if (isAudio) "audio/mp4" else "video/mp4"
                     }
-                }
-                if (segments.size >= 2 && segments[0] in setOf("shorts", "live", "embed", "v")) {
-                    return segments[1].takeIf { it.isNotBlank() }
-                }
+                val directUrl = listOf("downloadUrl", "download_url", "url")
+                    .firstNotNullOfOrNull { fmt.str(it).takeIf { s -> s.isNotEmpty() } }
+                val sizeBytes = fmt.longVal("sizeBytes") ?: fmt.longVal("filesize") ?: fmt.longVal("size") ?: -1L
+
+                DownloadOption(
+                    id = "${formatId}_$idx",
+                    label = label,
+                    mediaType = if (isAudio) DownloadMediaType.AUDIO else DownloadMediaType.MP4,
+                    formatId = formatId,
+                    ext = ext,
+                    mimeType = mimeType,
+                    downloadUrl = directUrl,
+                    sizeBytes = sizeBytes
+                )
             }
-            return null
+
+            if (parsedOptions.isEmpty()) {
+                error("No downloadable quality options available for this URL.")
+            }
+
+            InspectedMediaInfo(
+                originalUrl = requestedUrl,
+                title = title,
+                author = author,
+                thumbnailUrl = thumbnailUrl,
+                durationLabel = durationLabel,
+                options = parsedOptions
+            )
+        }
+
+        fun parseDownloadLinkResponse(rawJson: String, baseUrl: String = API_BASE_URL): Result<String> = runCatching {
+            val trimmed = rawJson.trim()
+            if (trimmed.isEmpty()) error("Empty response from /api/download")
+            val obj = jsonParser.parseToJsonElement(trimmed) as? JsonObject
+                ?: error("Invalid JSON response from /api/download")
+            extractServerError(trimmed)?.let { err -> error(err) }
+
+            val rawLink = listOf("downloadUrl", "download_url", "url", "link")
+                .firstNotNullOfOrNull { obj.str(it).takeIf { s -> s.isNotEmpty() } }
+                ?: error("Server response did not include a download URL.")
+
+            val resolved = if (rawLink.startsWith("/")) {
+                "${baseUrl.trimEnd('/')}$rawLink"
+            } else {
+                rawLink
+            }
+            normalizeHttpUrl(resolved) ?: error("Invalid download URL returned by server.")
         }
     }
 }

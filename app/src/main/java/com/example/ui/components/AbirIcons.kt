@@ -1097,4 +1097,136 @@ object AbirIcons {
             curveTo(16f, 7.79f, 14.21f, 6f, 12f, 6f); close()
         }
     }
+
+    val Fingerprint by lazy {
+        vec("Fingerprint") {
+            moveTo(17.81f, 4.47f); curveTo(17.6f, 4.47f, 17.4f, 4.4f, 17.24f, 4.29f)
+            curveTo(15.63f, 3.22f, 13.86f, 2.68f, 12f, 2.68f)
+            curveTo(10.14f, 2.68f, 8.37f, 3.22f, 6.76f, 4.29f)
+            curveTo(6.3f, 4.6f, 5.68f, 4.47f, 5.38f, 4.01f)
+            curveTo(5.07f, 3.55f, 5.2f, 2.93f, 5.66f, 2.63f)
+            curveTo(7.58f, 1.35f, 9.72f, 0.7f, 12f, 0.7f)
+            curveTo(14.28f, 0.7f, 16.42f, 1.35f, 18.34f, 2.63f)
+            curveTo(18.8f, 2.93f, 18.93f, 3.55f, 18.62f, 4.01f)
+            curveTo(18.43f, 4.3f, 18.12f, 4.47f, 17.81f, 4.47f); close()
+            moveTo(3.5f, 9.72f); curveTo(3.31f, 9.72f, 3.12f, 9.66f, 2.96f, 9.54f)
+            curveTo(2.53f, 9.21f, 2.45f, 8.59f, 2.78f, 8.16f)
+            curveTo(4.92f, 5.36f, 8.35f, 3.74f, 12f, 3.74f)
+            curveTo(15.65f, 3.74f, 19.08f, 5.36f, 21.22f, 8.16f)
+            curveTo(21.55f, 8.59f, 21.47f, 9.21f, 21.04f, 9.54f)
+            curveTo(20.61f, 9.87f, 19.99f, 9.79f, 19.66f, 9.36f)
+            curveTo(17.91f, 7.06f, 15.05f, 5.71f, 12f, 5.71f)
+            curveTo(8.95f, 5.71f, 6.09f, 7.06f, 4.34f, 9.36f)
+            curveTo(4.14f, 9.6f, 3.82f, 9.72f, 3.5f, 9.72f); close()
+            moveTo(9.75f, 21.79f); curveTo(9.49f, 21.79f, 9.23f, 21.69f, 9.03f, 21.49f)
+            curveTo(7.49f, 19.94f, 6.64f, 17.87f, 6.64f, 15.67f)
+            curveTo(6.64f, 12.71f, 9.04f, 10.3f, 12f, 10.3f)
+            curveTo(14.96f, 10.3f, 17.36f, 12.71f, 17.36f, 15.67f)
+            curveTo(17.36f, 16.22f, 16.92f, 16.66f, 16.37f, 16.66f)
+            curveTo(15.82f, 16.66f, 15.38f, 16.22f, 15.38f, 15.67f)
+            curveTo(15.38f, 13.8f, 13.86f, 12.28f, 12f, 12.28f)
+            curveTo(10.14f, 12.28f, 8.62f, 13.8f, 8.62f, 15.67f)
+            curveTo(8.62f, 17.34f, 9.27f, 18.91f, 10.45f, 20.09f)
+            curveTo(10.84f, 20.48f, 10.84f, 21.11f, 10.45f, 21.49f)
+            curveTo(10.26f, 21.69f, 10f, 21.79f, 9.75f, 21.79f); close()
+            moveTo(14.21f, 20.98f); curveTo(11.9f, 20.98f, 10.02f, 19.1f, 10.02f, 16.79f)
+            curveTo(10.02f, 15.7f, 10.91f, 14.81f, 12f, 14.81f)
+            curveTo(13.09f, 14.81f, 13.98f, 15.7f, 13.98f, 16.79f)
+            curveTo(13.98f, 17.6f, 14.64f, 18.26f, 15.45f, 18.26f)
+            curveTo(16.26f, 18.26f, 16.92f, 17.6f, 16.92f, 16.79f)
+            curveTo(16.92f, 14.08f, 14.71f, 11.87f, 12f, 11.87f)
+            curveTo(9.29f, 11.87f, 7.08f, 14.08f, 7.08f, 16.79f)
+            curveTo(7.08f, 17.34f, 6.64f, 17.78f, 6.09f, 17.78f)
+            curveTo(5.54f, 17.78f, 5.1f, 17.34f, 5.1f, 16.79f)
+            curveTo(5.1f, 12.99f, 8.2f, 9.89f, 12f, 9.89f)
+            curveTo(15.8f, 9.89f, 18.9f, 12.99f, 18.9f, 16.79f)
+            curveTo(18.9f, 18.69f, 17.35f, 20.24f, 15.45f, 20.24f)
+            curveTo(15.04f, 20.24f, 14.62f, 20.98f, 14.21f, 20.98f); close()
+        }
+    }
+
+    val PatternGrid by lazy {
+        vec("PatternGrid") {
+            // 3x3 circles representing a pattern lock pad
+            val coords = listOf(5.5f, 12f, 18.5f)
+            for (y in coords) {
+                for (x in coords) {
+                    moveTo(x - 1.7f, y)
+                    curveTo(x - 1.7f, y - 0.94f, x - 0.94f, y - 1.7f, x, y - 1.7f)
+                    curveTo(x + 0.94f, y - 1.7f, x + 1.7f, y - 0.94f, x + 1.7f, y)
+                    curveTo(x + 1.7f, y + 0.94f, x + 0.94f, y + 1.7f, x, y + 1.7f)
+                    curveTo(x - 0.94f, y + 1.7f, x - 1.7f, y + 0.94f, x - 1.7f, y)
+                    close()
+                }
+            }
+        }
+    }
+
+    val Key by lazy {
+        vec("Key") {
+            moveTo(12.65f, 10f); curveTo(11.83f, 7.67f, 9.61f, 6f, 7f, 6f)
+            curveTo(3.69f, 6f, 1f, 8.69f, 1f, 12f)
+            curveTo(1f, 15.31f, 3.69f, 18f, 7f, 18f)
+            curveTo(9.61f, 18f, 11.83f, 16.33f, 12.65f, 14f)
+            lineTo(17f, 14f); lineTo(17f, 18f); lineTo(21f, 18f)
+            lineTo(21f, 14f); lineTo(23f, 14f); lineTo(23f, 10f)
+            lineTo(12.65f, 10f); close()
+            moveTo(7f, 14f); curveTo(5.9f, 14f, 5f, 13.1f, 5f, 12f)
+            curveTo(5f, 10.9f, 5.9f, 10f, 7f, 10f)
+            curveTo(8.1f, 10f, 9f, 10.9f, 9f, 12f)
+            curveTo(9f, 13.1f, 8.1f, 14f, 7f, 14f); close()
+        }
+    }
+
+    val Visibility by lazy {
+        vec("Visibility") {
+            moveTo(12f, 4.5f); curveTo(7f, 4.5f, 2.73f, 7.61f, 1f, 12f)
+            curveTo(2.73f, 16.39f, 7f, 19.5f, 12f, 19.5f)
+            curveTo(17f, 19.5f, 21.27f, 16.39f, 23f, 12f)
+            curveTo(21.27f, 7.61f, 17f, 4.5f, 12f, 4.5f); close()
+            moveTo(12f, 17f); curveTo(9.24f, 17f, 7f, 14.76f, 7f, 12f)
+            curveTo(7f, 9.24f, 9.24f, 7f, 12f, 7f)
+            curveTo(14.76f, 7f, 17f, 9.24f, 17f, 12f)
+            curveTo(17f, 14.76f, 14.76f, 17f, 12f, 17f); close()
+            moveTo(12f, 9f); curveTo(10.34f, 9f, 9f, 10.34f, 9f, 12f)
+            curveTo(9f, 13.66f, 10.34f, 15f, 12f, 15f)
+            curveTo(13.66f, 15f, 15f, 13.66f, 15f, 12f)
+            curveTo(15f, 10.34f, 13.66f, 9f, 12f, 9f); close()
+        }
+    }
+
+    val VisibilityOff by lazy {
+        vec("VisibilityOff") {
+            moveTo(12f, 7f); curveTo(14.76f, 7f, 17f, 9.24f, 17f, 12f)
+            curveTo(17f, 12.65f, 16.87f, 13.26f, 16.64f, 13.83f)
+            lineTo(19.56f, 16.75f); curveTo(21.07f, 15.49f, 22.26f, 13.86f, 22.99f, 12f)
+            curveTo(21.26f, 7.61f, 16.99f, 4.5f, 11.99f, 4.5f)
+            curveTo(10.59f, 4.5f, 9.25f, 4.75f, 8.01f, 5.2f)
+            lineTo(10.17f, 7.36f); curveTo(10.74f, 7.13f, 11.35f, 7f, 12f, 7f); close()
+            moveTo(2f, 4.27f); lineTo(4.28f, 6.55f); lineTo(4.74f, 7.01f)
+            curveTo(3.08f, 8.3f, 1.78f, 10.02f, 1f, 12f)
+            curveTo(2.73f, 16.39f, 7f, 19.5f, 12f, 19.5f)
+            curveTo(13.55f, 19.5f, 15.03f, 19.2f, 16.38f, 18.66f)
+            lineTo(16.8f, 19.08f); lineTo(19.73f, 22f); lineTo(21f, 20.73f)
+            lineTo(3.27f, 3f); lineTo(2f, 4.27f); close()
+        }
+    }
+
+    val TouchLock by lazy {
+        vec("TouchLock") {
+            moveTo(18f, 8f); lineTo(17f, 8f); lineTo(17f, 6f)
+            curveTo(17f, 3.24f, 14.76f, 1f, 12f, 1f)
+            curveTo(9.24f, 1f, 7f, 3.24f, 7f, 6f); lineTo(7f, 8f); lineTo(6f, 8f)
+            curveTo(4.9f, 8f, 4f, 8.9f, 4f, 10f); lineTo(4f, 20f)
+            curveTo(4f, 21.1f, 4.9f, 22f, 6f, 22f); lineTo(18f, 22f)
+            curveTo(19.1f, 22f, 20f, 21.1f, 20f, 20f); lineTo(20f, 10f)
+            curveTo(20f, 8.9f, 19.1f, 8f, 18f, 8f); close()
+            moveTo(9f, 6f); curveTo(9f, 4.34f, 10.34f, 3f, 12f, 3f)
+            curveTo(13.66f, 3f, 15f, 4.34f, 15f, 6f); lineTo(15f, 8f); lineTo(9f, 8f); close()
+            moveTo(12f, 12f); curveTo(13.1f, 12f, 14f, 12.9f, 14f, 14f)
+            lineTo(14f, 17f); curveTo(14f, 18.1f, 13.1f, 19f, 12f, 19f)
+            curveTo(10.9f, 19f, 10f, 18.1f, 10f, 17f); lineTo(10f, 14f)
+            curveTo(10f, 12.9f, 10.9f, 12f, 12f, 12f); close()
+        }
+    }
 }

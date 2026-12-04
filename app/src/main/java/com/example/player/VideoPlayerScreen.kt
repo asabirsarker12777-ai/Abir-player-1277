@@ -220,6 +220,8 @@ fun VideoPlayerScreen(
     var zoomHudLabel by remember { mutableStateOf<String?>(null) }
     var isSystemPickerOpen by remember { mutableStateOf(false) }
     var handoffTriggered by remember(request) { mutableStateOf(false) }
+    var isTouchLocked by remember(request) { mutableStateOf(false) }
+    var showUnlockPill by remember(request) { mutableStateOf(false) }
 
     var currentBrightness by remember {
         val initial = activity?.window?.attributes?.screenBrightness?.takeIf { it in 0.05f..1f } ?: 0.5f
@@ -305,10 +307,16 @@ fun VideoPlayerScreen(
     }
 
     BackHandler {
-        if (isFullscreenLandscape) {
-            isFullscreenLandscape = false
-        } else {
-            exitPlayer()
+        when {
+            isTouchLocked -> {
+                showUnlockPill = true
+            }
+            isFullscreenLandscape -> {
+                isFullscreenLandscape = false
+            }
+            else -> {
+                exitPlayer()
+            }
         }
     }
 
@@ -322,6 +330,13 @@ fun VideoPlayerScreen(
         if (showControls && isPlaying) {
             delay(3800L)
             showControls = false
+        }
+    }
+
+    LaunchedEffect(isTouchLocked, showUnlockPill) {
+        if (isTouchLocked && showUnlockPill) {
+            delay(2800L)
+            showUnlockPill = false
         }
     }
 
@@ -488,7 +503,8 @@ fun VideoPlayerScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(Unit) {
+                .pointerInput(isTouchLocked) {
+                    if (isTouchLocked) return@pointerInput
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false)
                         do {
@@ -520,7 +536,8 @@ fun VideoPlayerScreen(
                         } while (event.changes.any { it.pressed })
                     }
                 }
-                .pointerInput(Unit) {
+                .pointerInput(isTouchLocked) {
+                    if (isTouchLocked) return@pointerInput
                     val touchSlop = viewConfiguration.touchSlop
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
@@ -604,10 +621,17 @@ fun VideoPlayerScreen(
                         }
                     }
                 }
-                .pointerInput(Unit) {
+                .pointerInput(isTouchLocked) {
                     detectTapGestures(
-                        onTap = { showControls = !showControls },
+                        onTap = {
+                            if (isTouchLocked) {
+                                showUnlockPill = !showUnlockPill
+                            } else {
+                                showControls = !showControls
+                            }
+                        },
                         onDoubleTap = { offset ->
+                            if (isTouchLocked) return@detectTapGestures
                             if (offset.x < size.width / 2f) {
                                 seekBy(-10_000L)
                             } else {
@@ -615,7 +639,7 @@ fun VideoPlayerScreen(
                             }
                         },
                         onLongPress = {
-                            if (horizontalSeekPreview == null && hudIndicator == null) {
+                            if (!isTouchLocked && horizontalSeekPreview == null && hudIndicator == null) {
                                 isLongPress2x = true
                             }
                         },
@@ -865,7 +889,48 @@ fun VideoPlayerScreen(
         }
 
         AnimatedVisibility(
-            visible = showControls && errorMessage == null,
+            visible = isTouchLocked && showUnlockPill && errorMessage == null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(bottom = 28.dp)
+        ) {
+            Surface(
+                onClick = {
+                    isTouchLocked = false
+                    showUnlockPill = false
+                    showControls = true
+                },
+                shape = RoundedCornerShape(26.dp),
+                color = hudSurface,
+                border = BorderStroke(1.5.dp, palette.accent),
+                modifier = Modifier.testTag("video_player_touch_unlock_button")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
+                ) {
+                    Icon(
+                        imageVector = AbirIcons.LockOpen,
+                        contentDescription = "Unlock Screen",
+                        tint = palette.accent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Touch Locked • Tap to Unlock",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color.White
+                    )
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = showControls && !isTouchLocked && errorMessage == null,
             enter = fadeIn(),
             exit = fadeOut()
         ) {
@@ -952,6 +1017,21 @@ fun VideoPlayerScreen(
                             )
                         }
                         Spacer(modifier = Modifier.width(4.dp))
+                    }
+
+                    IconButton(
+                        onClick = {
+                            isTouchLocked = true
+                            showControls = false
+                            showUnlockPill = true
+                        },
+                        modifier = Modifier.testTag("video_player_touch_lock_button")
+                    ) {
+                        Icon(
+                            imageVector = AbirIcons.TouchLock,
+                            contentDescription = "Touch Lock",
+                            tint = palette.accent
+                        )
                     }
 
                     IconButton(

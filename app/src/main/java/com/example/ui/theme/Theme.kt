@@ -13,9 +13,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.example.model.AccentPreset
 import com.example.model.AppThemeMode
+import com.example.model.BackgroundPreset
 
 val LocalAbirPalette = staticCompositionLocalOf {
-    buildAbirGlassPalette(isDark = true, accentPreset = AccentPreset.RED)
+    buildAbirGlassPalette(
+        isDark = true,
+        accentPreset = AccentPreset.BLUE,
+        backgroundPreset = BackgroundPreset.PREMIUM_DARK_BLUE
+    )
 }
 
 private val AbirShapes = Shapes(
@@ -27,7 +32,8 @@ private val AbirShapes = Shapes(
 @Composable
 fun AbirPlayerTheme(
     themeMode: AppThemeMode = AppThemeMode.DARK,
-    accentPreset: AccentPreset = AccentPreset.RED,
+    accentPreset: AccentPreset = AccentPreset.BLUE,
+    backgroundPreset: BackgroundPreset = BackgroundPreset.PREMIUM_DARK_BLUE,
     customAccentHex: Long? = null,
     hasCustomBackground: Boolean = false,
     content: @Composable () -> Unit
@@ -42,7 +48,8 @@ fun AbirPlayerTheme(
         isDark = isDark,
         accentPreset = accentPreset,
         customAccentHex = customAccentHex,
-        hasCustomBackground = hasCustomBackground
+        hasCustomBackground = hasCustomBackground,
+        backgroundPreset = backgroundPreset
     )
 
     val colorScheme = if (isDark) {

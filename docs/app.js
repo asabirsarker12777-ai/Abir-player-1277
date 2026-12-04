@@ -1,18 +1,18 @@
 (function () {
   const REPO_OWNER = "asabirsarker12777-ai";
-  const REPO_NAME = "Abir-player";
+  const REPO_NAME = "Abir-player-1277";
   const RELEASES_PAGE = `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases`;
   const LATEST_API = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases/latest`;
-  const CACHE_KEY = "abir_latest_release_v1";
+  const CACHE_KEY = "abir_latest_release_1277_v1_1_0";
 
   const DEFAULT_APK = {
-    version: "v1.0",
-    apkUrl: `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.0/app-debug.10.apk`,
-    apkName: "app-debug.10.apk",
-    sizeBytes: 23666973,
+    version: "v1.1.0",
+    apkUrl: `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/v1.1.0/app-debug.apk`,
+    apkName: "app-debug.apk",
+    sizeBytes: 24939817,
     publishedAt: "",
-    title: "ABIR PLAYER v1.0",
-    body: "- Built-in FFmpeg audio decoder for Dolby/DTS & multi-track Xtream streams\n- Smart CDN HTTPS & H.265 playback support\n- Liquid Glass UI with custom color wheel & photo backgrounds\n- Direct In-App Update engine via GitHub Releases"
+    title: "ABIR PLAYER v1.1.0",
+    body: "- Premium Dark Blue, Royal Indigo, Pastel Mist & multi-color gradient themes\n- Private Folder with PIN, 3x3 Pattern, Alphanumeric Password & Biometric Touch Lock\n- Video Player Touch Lock to block accidental taps during playback\n- Bolder typography, swipe down Pull-to-Refresh & auto-updating playlists on app open"
   };
 
   const versionBadge = document.getElementById("version-badge");
@@ -26,7 +26,7 @@
   const copyRepoBtn = document.getElementById("copy-repo-btn");
 
   function formatBytes(bytes) {
-    if (!bytes || bytes <= 0) return "22.6 MB";
+    if (!bytes || bytes <= 0) return "23.8 MB";
     const mb = bytes / (1024 * 1024);
     return `${mb.toFixed(1)} MB`;
   }

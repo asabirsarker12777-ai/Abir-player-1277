@@ -9,10 +9,13 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.download.MediaDownloadManager
 import com.example.data.update.AppUpdateManager
 import com.example.model.AccentPreset
 import com.example.model.AppThemeMode
+import com.example.model.BackgroundPreset
 import com.example.model.PlaybackEngine
+import com.example.model.PrivateLockType
 import com.example.model.SortField
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -21,7 +24,8 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 
 data class PlayerSettings(
     val themeMode: AppThemeMode = AppThemeMode.DARK,
-    val accentPreset: AccentPreset = AccentPreset.RED,
+    val accentPreset: AccentPreset = AccentPreset.BLUE,
+    val backgroundPreset: BackgroundPreset = BackgroundPreset.PREMIUM_DARK_BLUE,
     val customAccentHex: Long? = null,
     val customBackgroundPath: String? = null,
     val defaultNetworkEngine: PlaybackEngine = PlaybackEngine.AUTO,
@@ -34,6 +38,8 @@ data class PlayerSettings(
     val autoResumeOnLaunch: Boolean = false,
     val videoBackgroundPlay: Boolean = false,
     val privatePinHash: String? = null,
+    val privateLockType: PrivateLockType = PrivateLockType.PIN,
+    val privateTouchLockEnabled: Boolean = false,
     val privateSecurityQuestion: String? = null,
     val privateSecurityAnswerHash: String? = null,
     val musicSortField: SortField = SortField.NAME,
@@ -48,7 +54,8 @@ data class PlayerSettings(
     val lastVideoPositionMs: Long = 0L,
     val lastVideoIsStream: Boolean = false,
     val updateManifestUrl: String = AppUpdateManager.DEFAULT_UPDATE_SOURCE_URL,
-    val autoCheckUpdates: Boolean = true
+    val autoCheckUpdates: Boolean = true,
+    val downloaderServerUrl: String = MediaDownloadManager.API_BASE_URL
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -56,6 +63,7 @@ class UserPreferencesRepository(private val context: Context) {
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val ACCENT_PRESET = stringPreferencesKey("accent_preset")
+        val BACKGROUND_PRESET = stringPreferencesKey("background_preset")
         val CUSTOM_ACCENT_HEX = longPreferencesKey("custom_accent_hex")
         val CUSTOM_BACKGROUND_PATH = stringPreferencesKey("custom_background_path")
         val DEFAULT_NETWORK_ENGINE = stringPreferencesKey("default_network_engine")
@@ -68,6 +76,8 @@ class UserPreferencesRepository(private val context: Context) {
         val AUTO_RESUME_ON_LAUNCH = booleanPreferencesKey("auto_resume_on_launch")
         val VIDEO_BACKGROUND_PLAY = booleanPreferencesKey("video_background_play")
         val PRIVATE_PIN_HASH = stringPreferencesKey("private_pin_hash")
+        val PRIVATE_LOCK_TYPE = stringPreferencesKey("private_lock_type")
+        val PRIVATE_TOUCH_LOCK = booleanPreferencesKey("private_touch_lock")
         val PRIVATE_SECURITY_QUESTION = stringPreferencesKey("private_security_question")
         val PRIVATE_SECURITY_ANSWER_HASH = stringPreferencesKey("private_security_answer_hash")
         val MUSIC_SORT_FIELD = stringPreferencesKey("music_sort_field")
@@ -83,13 +93,20 @@ class UserPreferencesRepository(private val context: Context) {
         val LAST_VIDEO_IS_STREAM = booleanPreferencesKey("last_video_is_stream")
         val UPDATE_MANIFEST_URL = stringPreferencesKey("update_manifest_url")
         val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+        val DOWNLOADER_SERVER_URL = stringPreferencesKey("downloader_server_url")
     }
 
     val settingsFlow: Flow<PlayerSettings> = context.dataStore.data.map { prefs ->
         val themeName = prefs[Keys.THEME_MODE] ?: AppThemeMode.DARK.name
         val themeMode = runCatching { AppThemeMode.valueOf(themeName) }.getOrDefault(AppThemeMode.DARK)
-        val accentName = prefs[Keys.ACCENT_PRESET] ?: AccentPreset.RED.name
-        val accentPreset = runCatching { AccentPreset.valueOf(accentName) }.getOrDefault(AccentPreset.RED)
+        val accentName = prefs[Keys.ACCENT_PRESET] ?: AccentPreset.BLUE.name
+        val accentPreset = runCatching { AccentPreset.valueOf(accentName) }.getOrDefault(AccentPreset.BLUE)
+        val backgroundName = prefs[Keys.BACKGROUND_PRESET] ?: BackgroundPreset.PREMIUM_DARK_BLUE.name
+        val backgroundPreset = runCatching { BackgroundPreset.valueOf(backgroundName) }
+            .getOrDefault(BackgroundPreset.PREMIUM_DARK_BLUE)
+        val lockTypeName = prefs[Keys.PRIVATE_LOCK_TYPE] ?: PrivateLockType.PIN.name
+        val privateLockType = runCatching { PrivateLockType.valueOf(lockTypeName) }
+            .getOrDefault(PrivateLockType.PIN)
         val engineName = prefs[Keys.DEFAULT_NETWORK_ENGINE] ?: PlaybackEngine.AUTO.name
         val engine = runCatching { PlaybackEngine.valueOf(engineName) }.getOrDefault(PlaybackEngine.AUTO)
         val musicSortField = runCatching {
@@ -102,6 +119,7 @@ class UserPreferencesRepository(private val context: Context) {
         PlayerSettings(
             themeMode = themeMode,
             accentPreset = accentPreset,
+            backgroundPreset = backgroundPreset,
             customAccentHex = prefs[Keys.CUSTOM_ACCENT_HEX],
             customBackgroundPath = prefs[Keys.CUSTOM_BACKGROUND_PATH],
             defaultNetworkEngine = engine,
@@ -114,6 +132,8 @@ class UserPreferencesRepository(private val context: Context) {
             autoResumeOnLaunch = prefs[Keys.AUTO_RESUME_ON_LAUNCH] ?: false,
             videoBackgroundPlay = prefs[Keys.VIDEO_BACKGROUND_PLAY] ?: false,
             privatePinHash = prefs[Keys.PRIVATE_PIN_HASH],
+            privateLockType = privateLockType,
+            privateTouchLockEnabled = prefs[Keys.PRIVATE_TOUCH_LOCK] ?: false,
             privateSecurityQuestion = prefs[Keys.PRIVATE_SECURITY_QUESTION],
             privateSecurityAnswerHash = prefs[Keys.PRIVATE_SECURITY_ANSWER_HASH],
             musicSortField = musicSortField,
@@ -127,9 +147,19 @@ class UserPreferencesRepository(private val context: Context) {
             lastVideoTitle = prefs[Keys.LAST_VIDEO_TITLE],
             lastVideoPositionMs = prefs[Keys.LAST_VIDEO_POSITION] ?: 0L,
             lastVideoIsStream = prefs[Keys.LAST_VIDEO_IS_STREAM] ?: false,
-            updateManifestUrl = prefs[Keys.UPDATE_MANIFEST_URL]?.takeIf { it.isNotBlank() }
+            updateManifestUrl = prefs[Keys.UPDATE_MANIFEST_URL]
+                ?.trim()
+                ?.takeIf {
+                    it.isNotBlank() &&
+                        !it.trimEnd('/').equals(
+                            "https://github.com/asabirsarker12777-ai/Abir-player",
+                            ignoreCase = true
+                        )
+                }
                 ?: AppUpdateManager.DEFAULT_UPDATE_SOURCE_URL,
-            autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true
+            autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
+            downloaderServerUrl = prefs[Keys.DOWNLOADER_SERVER_URL]?.takeIf { it.isNotBlank() }
+                ?: MediaDownloadManager.API_BASE_URL
         )
     }
 
@@ -141,6 +171,12 @@ class UserPreferencesRepository(private val context: Context) {
         context.dataStore.edit {
             it[Keys.ACCENT_PRESET] = preset.name
             it.remove(Keys.CUSTOM_ACCENT_HEX)
+        }
+    }
+
+    suspend fun setBackgroundPreset(preset: BackgroundPreset) {
+        context.dataStore.edit {
+            it[Keys.BACKGROUND_PRESET] = preset.name
         }
     }
 
@@ -206,6 +242,14 @@ class UserPreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun setPrivateLockType(lockType: PrivateLockType) {
+        context.dataStore.edit { it[Keys.PRIVATE_LOCK_TYPE] = lockType.name }
+    }
+
+    suspend fun setPrivateTouchLockEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.PRIVATE_TOUCH_LOCK] = enabled }
+    }
+
     suspend fun setPrivateSecurityRecovery(question: String?, answerHash: String?) {
         context.dataStore.edit {
             if (question.isNullOrBlank() || answerHash.isNullOrBlank()) {
@@ -263,5 +307,16 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setAutoCheckUpdates(enabled: Boolean) {
         context.dataStore.edit { it[Keys.AUTO_CHECK_UPDATES] = enabled }
+    }
+
+    suspend fun setDownloaderServerUrl(url: String) {
+        context.dataStore.edit {
+            val clean = url.trim()
+            if (clean.isEmpty()) {
+                it.remove(Keys.DOWNLOADER_SERVER_URL)
+            } else {
+                it[Keys.DOWNLOADER_SERVER_URL] = clean
+            }
+        }
     }
 }

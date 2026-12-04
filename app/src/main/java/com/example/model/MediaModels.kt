@@ -10,10 +10,91 @@ enum class AppThemeMode(val label: String) {
 
 enum class AccentPreset(val label: String, val colorHex: Long, val dimHex: Long) {
     RED("Red", 0xFFFF1E38, 0xFFD10F27),
+    ROYAL_BLUE("Royal Indigo", 0xFF5B3DE8, 0xFF4228BA),
     EMERALD("Emerald", 0xFF00D69A, 0xFF00A375),
-    BLUE("Blue", 0xFF2E8BFF, 0xFF1868D6),
+    BLUE("Electric Blue", 0xFF2E8BFF, 0xFF1868D6),
     AMBER("Amber", 0xFFFFAB00, 0xFFD48B00),
     VIOLET("Violet", 0xFFA855F7, 0xFF8333D4)
+}
+
+enum class BackgroundPreset(
+    val label: String,
+    val darkStartHex: Long,
+    val darkMidHex: Long,
+    val darkEndHex: Long,
+    val lightStartHex: Long,
+    val lightMidHex: Long,
+    val lightEndHex: Long
+) {
+    PREMIUM_DARK_BLUE(
+        label = "Dark Blue",
+        darkStartHex = 0xFF040B22,
+        darkMidHex = 0xFF0A1D52,
+        darkEndHex = 0xFF153482,
+        lightStartHex = 0xFFECF3FF,
+        lightMidHex = 0xFFDCEAFF,
+        lightEndHex = 0xFFF2ECFF
+    ),
+    ROYAL_INDIGO(
+        label = "Royal Violet",
+        darkStartHex = 0xFF21147D,
+        darkMidHex = 0xFF3320B5,
+        darkEndHex = 0xFF4B32E0,
+        lightStartHex = 0xFFEAE8FF,
+        lightMidHex = 0xFFF3ECFF,
+        lightEndHex = 0xFFFDEBF3
+    ),
+    PASTEL_MIST(
+        label = "Pastel Aura",
+        darkStartHex = 0xFF141B42,
+        darkMidHex = 0xFF261E5C,
+        darkEndHex = 0xFF3D1D4C,
+        lightStartHex = 0xFFE8F1FF,
+        lightMidHex = 0xFFF3ECFF,
+        lightEndHex = 0xFFFDEBF3
+    ),
+    SAPPHIRE_OCEAN(
+        label = "Ocean Blue",
+        darkStartHex = 0xFF041428,
+        darkMidHex = 0xFF082D54,
+        darkEndHex = 0xFF0E4B7D,
+        lightStartHex = 0xFFE5F6FF,
+        lightMidHex = 0xFFD9EEFF,
+        lightEndHex = 0xFFE8FCFF
+    ),
+    AURORA_TEAL(
+        label = "Aurora Teal",
+        darkStartHex = 0xFF031A1D,
+        darkMidHex = 0xFF063842,
+        darkEndHex = 0xFF0E535E,
+        lightStartHex = 0xFFE6FFF9,
+        lightMidHex = 0xFFD9FAF4,
+        lightEndHex = 0xFFECF6FF
+    ),
+    CRIMSON_VELVET(
+        label = "Crimson Night",
+        darkStartHex = 0xFF1A050D,
+        darkMidHex = 0xFF33091B,
+        darkEndHex = 0xFF4F0E29,
+        lightStartHex = 0xFFFFEEF2,
+        lightMidHex = 0xFFFFE5EE,
+        lightEndHex = 0xFFF8EBFF
+    ),
+    OBSIDIAN_BLACK(
+        label = "Midnight",
+        darkStartHex = 0xFF020305,
+        darkMidHex = 0xFF090C14,
+        darkEndHex = 0xFF121826,
+        lightStartHex = 0xFFF7F8FC,
+        lightMidHex = 0xFFEDF0F7,
+        lightEndHex = 0xFFE7ECF5
+    )
+}
+
+enum class PrivateLockType(val label: String) {
+    PIN("Number PIN"),
+    PATTERN("Pattern"),
+    ALPHANUMERIC("Password")
 }
 
 enum class PlaybackEngine(val label: String) {
@@ -155,23 +236,20 @@ data class DownloadOption(
     val id: String,
     val label: String,
     val mediaType: DownloadMediaType,
-    val downloadUrl: String?,
+    val formatId: String,
+    val ext: String,
     val mimeType: String,
-    val sizeBytes: Long = -1L,
-    val isAuthorized: Boolean
+    val downloadUrl: String? = null,
+    val sizeBytes: Long = -1L
 )
 
 @Immutable
 data class InspectedMediaInfo(
     val originalUrl: String,
-    val isYouTubeLink: Boolean,
-    val videoId: String?,
     val title: String,
     val author: String,
     val thumbnailUrl: String?,
-    val resolutionLabel: String?,
-    val isAuthorizedForDownload: Boolean,
-    val authorizationNote: String?,
+    val durationLabel: String?,
     val options: List<DownloadOption>
 )
 

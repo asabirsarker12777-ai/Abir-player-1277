@@ -26,6 +26,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +35,9 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
@@ -62,6 +67,7 @@ import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.MediaPermissionCard
 import com.example.ui.components.SortSelectorBar
 import com.example.ui.components.rememberBoundaryVibrationState
+import com.example.ui.theme.AbirOptionColors
 import com.example.ui.theme.LocalAbirPalette
 import com.example.ui.util.formatDuration
 
@@ -73,6 +79,7 @@ private enum class MusicSubTab(val label: String) {
     FAVORITES("Favorites")
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MusicScreen(
     tracks: List<AudioTrack>,
@@ -256,20 +263,39 @@ fun MusicScreen(
         }
 
         val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
+        val pullState = rememberPullToRefreshState()
+        val musicTint = palette.optionTint(AbirOptionColors.MusicRose, AbirOptionColors.MusicPlum)
+        val artistTint = palette.optionTint(AbirOptionColors.NetworkIndigo, AbirOptionColors.OutputViolet)
+        val playlistTint = palette.optionTint(AbirOptionColors.AudioFileEmerald, AbirOptionColors.AudioFileTeal)
 
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .nestedScroll(boundaryNestedScroll),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 6.dp,
-                bottom = contentBottomPadding
-            ),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+        PullToRefreshBox(
+            isRefreshing = isScanning,
+            onRefresh = { if (hasAudioPermission) onRefreshAudio() else onRequestAudioPermission() },
+            state = pullState,
+            indicator = {
+                PullToRefreshDefaults.Indicator(
+                    state = pullState,
+                    isRefreshing = isScanning,
+                    containerColor = palette.glassSurfaceElevated,
+                    color = palette.accent,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+            },
+            modifier = Modifier.fillMaxSize()
         ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .nestedScroll(boundaryNestedScroll),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 6.dp,
+                    bottom = contentBottomPadding
+                ),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
             if (!hasAudioPermission && tracks.isEmpty()) {
                 item {
                     MediaPermissionCard(
@@ -419,6 +445,8 @@ fun MusicScreen(
                         items(albums, key = { "${it.albumId}_${it.name}" }) { album ->
                             LiquidGlassCard(
                                 cornerRadius = 20.dp,
+                                gradientColors = musicTint.gradientColors,
+                                borderAccentColor = musicTint.accent,
                                 onClick = { selectedAlbum = album }
                             ) {
                                 Row(
@@ -437,7 +465,7 @@ fun MusicScreen(
                                     Text(
                                         text = album.name,
                                         style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.ExtraBold,
                                         color = palette.textPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -446,7 +474,7 @@ fun MusicScreen(
                                     Icon(
                                         imageVector = AbirIcons.PlayArrow,
                                         contentDescription = "Open Album",
-                                        tint = palette.accent
+                                        tint = musicTint.accent
                                     )
                                 }
                             }
@@ -466,6 +494,8 @@ fun MusicScreen(
                         items(artists, key = { it.name }) { artist ->
                             LiquidGlassCard(
                                 cornerRadius = 20.dp,
+                                gradientColors = artistTint.gradientColors,
+                                borderAccentColor = artistTint.accent,
                                 onClick = { selectedArtist = artist }
                             ) {
                                 Row(
@@ -478,20 +508,24 @@ fun MusicScreen(
                                         modifier = Modifier
                                             .size(44.dp)
                                             .clip(CircleShape)
-                                            .background(palette.accentGlow),
+                                            .background(
+                                                Brush.linearGradient(
+                                                    listOf(AbirOptionColors.NetworkIndigo, AbirOptionColors.OutputViolet)
+                                                )
+                                            ),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             imageVector = AbirIcons.Person,
                                             contentDescription = null,
-                                            tint = palette.accent
+                                            tint = Color.White
                                         )
                                     }
                                     Spacer(modifier = Modifier.width(14.dp))
                                     Text(
                                         text = artist.name,
                                         style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.ExtraBold,
                                         color = palette.textPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -518,7 +552,7 @@ fun MusicScreen(
                         ) {
                             Icon(AbirIcons.Add, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Create Playlist", fontWeight = FontWeight.Bold)
+                            Text("Create Playlist", fontWeight = FontWeight.ExtraBold)
                         }
                     }
                     if (playlists.isEmpty()) {
@@ -532,6 +566,8 @@ fun MusicScreen(
                         items(playlists, key = { it.playlist.id }) { pl ->
                             LiquidGlassCard(
                                 cornerRadius = 20.dp,
+                                gradientColors = playlistTint.gradientColors,
+                                borderAccentColor = playlistTint.accent,
                                 onClick = { selectedPlaylistId = pl.playlist.id }
                             ) {
                                 Row(
@@ -544,20 +580,24 @@ fun MusicScreen(
                                         modifier = Modifier
                                             .size(44.dp)
                                             .clip(RoundedCornerShape(12.dp))
-                                            .background(palette.accentGlow),
+                                            .background(
+                                                Brush.linearGradient(
+                                                    listOf(AbirOptionColors.AudioFileEmerald, AbirOptionColors.AudioFileTeal)
+                                                )
+                                            ),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             imageVector = AbirIcons.QueueMusic,
                                             contentDescription = null,
-                                            tint = palette.accent
+                                            tint = Color.White
                                         )
                                     }
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Text(
                                         text = pl.playlist.name,
                                         style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.ExtraBold,
                                         color = palette.textPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -566,7 +606,8 @@ fun MusicScreen(
                                     Text(
                                         text = "${pl.tracks.size}",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = palette.accent
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = playlistTint.accent
                                     )
                                     IconButton(onClick = { onDeletePlaylist(pl.playlist.id) }) {
                                         Icon(
@@ -611,6 +652,7 @@ fun MusicScreen(
                     }
                 }
             }
+        }
         }
     }
 
@@ -749,9 +791,12 @@ private fun AudioTrackRow(
     val palette = LocalAbirPalette.current
     var menuExpanded by remember { mutableStateOf(false) }
 
+    val trackTint = palette.optionTint(AbirOptionColors.MusicRose, AbirOptionColors.MusicPlum)
     LiquidGlassCard(
         cornerRadius = 18.dp,
         highlighted = isActive,
+        gradientColors = if (isActive) trackTint.gradientColors else null,
+        borderAccentColor = if (isActive) trackTint.accent else null,
         onClick = onPlay
     ) {
         Row(
@@ -771,8 +816,8 @@ private fun AudioTrackRow(
                 Text(
                     text = track.title,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = if (isActive) palette.accent else palette.textPrimary,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (isActive) trackTint.accent else palette.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

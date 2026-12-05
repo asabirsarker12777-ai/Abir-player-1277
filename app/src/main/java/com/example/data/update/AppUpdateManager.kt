@@ -116,35 +116,44 @@ object AppUpdateManager {
 
             val repoRef = extractGitHubRepoRef(rawManifestUrl) ?: extractGitHubRepoRef(normalizedUrl)
             val candidateManifestUrls = buildCandidateManifestUrls(normalizedUrl, repoRef)
-            val rawApkFallback = repoRef?.let {
+            val rawMainApkFallback = repoRef?.let {
                 "https://raw.githubusercontent.com/${it.owner}/${it.repo}/main/app-debug.apk"
+            }
+            val rawMasterApkFallback = repoRef?.let {
+                "https://raw.githubusercontent.com/${it.owner}/${it.repo}/master/app-debug.apk"
             }
 
             var resolvedInfo: AppUpdateInfo? = null
             var lastError: Throwable? = null
 
-            for (candidateUrl in candidateManifestUrls) {
-                val result = fetchManifestCandidate(candidateUrl, currentVersionName)
-                if (result.isSuccess) {
-                    val info = result.getOrThrow()
-                    val mergedFallbacks = (info.fallbackApkUrls + listOfNotNull(rawApkFallback))
-                        .map { it.trim() }
-                        .filter { it.isNotEmpty() && !it.equals(info.apkUrl, ignoreCase = true) }
-                        .distinct()
-                    resolvedInfo = info.copy(fallbackApkUrls = mergedFallbacks)
-                    break
-                } else {
-                    lastError = result.exceptionOrNull()
+            val primaryResult = fetchManifestCandidate(candidateManifestUrls.first(), currentVersionName)
+            if (primaryResult.isSuccess) {
+                resolvedInfo = primaryResult.getOrThrow()
+            } else {
+                lastError = primaryResult.exceptionOrNull()
+                if (repoRef != null) {
+                    resolvedInfo = probeGitHubHtmlLatestRelease(repoRef, rawMainApkFallback)
+                }
+                if (resolvedInfo == null) {
+                    for (candidateUrl in candidateManifestUrls.drop(1)) {
+                        val result = fetchManifestCandidate(candidateUrl, currentVersionName)
+                        if (result.isSuccess) {
+                            resolvedInfo = result.getOrThrow()
+                            break
+                        } else {
+                            lastError = result.exceptionOrNull()
+                        }
+                    }
                 }
             }
 
-            // Last resort for rate-limited networks: probe non-API HTML redirect https://github.com/owner/repo/releases/latest
-            if (resolvedInfo == null && repoRef != null) {
-                resolvedInfo = probeGitHubHtmlLatestRelease(repoRef, rawApkFallback)
-            }
-
-            val finalInfo = resolvedInfo
+            val baseInfo = resolvedInfo
                 ?: throw (lastError ?: IllegalStateException("Unable to reach update server."))
+            val mergedFallbacks = (baseInfo.fallbackApkUrls + listOfNotNull(rawMainApkFallback, rawMasterApkFallback))
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.equals(baseInfo.apkUrl, ignoreCase = true) }
+                .distinct()
+            val finalInfo = baseInfo.copy(fallbackApkUrls = mergedFallbacks)
 
             val newer = isRemoteVersionNewer(
                 remoteCode = finalInfo.versionCode,
@@ -206,29 +215,56 @@ object AppUpdateManager {
             .url(latestPage)
             .header("User-Agent", NetworkHttpClient.BROWSER_USER_AGENT)
             .build()
-        NetworkHttpClient.apiClient.newCall(request).execute().use { response ->
+        val rawTag = NetworkHttpClient.apiClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return@runCatching null
             val finalPath = response.request.url.encodedPath
-            val tagMatch = Regex("""/releases/tag/([^/?#]+)""").find(finalPath)
-                ?: return@runCatching null
-            val rawTag = tagMatch.groupValues[1]
-            val cleanVersion = rawTag.removePrefix("v").removePrefix("V").trim()
-            if (cleanVersion.isEmpty()) return@runCatching null
-            val primaryApk = "https://github.com/${repoRef.owner}/${repoRef.repo}/releases/download/$rawTag/app-debug.apk"
-            val fallbacks = listOfNotNull(
-                "https://github.com/${repoRef.owner}/${repoRef.repo}/releases/latest/download/app-debug.apk",
-                rawApkFallback
-            ).distinct()
-            AppUpdateInfo(
-                versionCode = 0,
-                versionName = cleanVersion,
-                apkUrl = primaryApk,
-                changelog = "",
-                sizeBytes = 0L,
-                releaseTitle = "Release $rawTag",
-                fallbackApkUrls = fallbacks
-            )
+            Regex("""/releases/tag/([^/?#]+)""").find(finalPath)?.groupValues?.getOrNull(1)
+        } ?: return@runCatching null
+
+        val cleanVersion = rawTag.removePrefix("v").removePrefix("V").trim()
+        if (cleanVersion.isEmpty()) return@runCatching null
+
+        val discoveredApks = mutableListOf<String>()
+        runCatching {
+            val assetsUrl = "https://github.com/${repoRef.owner}/${repoRef.repo}/releases/expanded_assets/$rawTag"
+            val assetsReq = Request.Builder()
+                .url(assetsUrl)
+                .header("User-Agent", NetworkHttpClient.BROWSER_USER_AGENT)
+                .build()
+            NetworkHttpClient.apiClient.newCall(assetsReq).execute().use { assetsRes ->
+                if (assetsRes.isSuccessful) {
+                    val html = assetsRes.body?.string().orEmpty()
+                    val hrefRegex = Regex("""href="([^"]*?/releases/download/[^"]+?\.apk)"""", RegexOption.IGNORE_CASE)
+                    hrefRegex.findAll(html).forEach { match ->
+                        val rawHref = match.groupValues[1].replace("&amp;", "&").trim()
+                        val fullUrl = if (rawHref.startsWith("http", ignoreCase = true)) {
+                            rawHref
+                        } else {
+                            "https://github.com$rawHref"
+                        }
+                        discoveredApks.add(fullUrl)
+                    }
+                }
+            }
         }
+
+        val primaryApk = discoveredApks.firstOrNull()
+            ?: rawApkFallback
+            ?: "https://github.com/${repoRef.owner}/${repoRef.repo}/releases/download/$rawTag/app-debug.apk"
+        val fallbacks = (discoveredApks.drop(1) + listOfNotNull(
+            "https://github.com/${repoRef.owner}/${repoRef.repo}/releases/latest/download/app-debug.apk",
+            rawApkFallback
+        )).filter { !it.equals(primaryApk, ignoreCase = true) }.distinct()
+
+        AppUpdateInfo(
+            versionCode = 0,
+            versionName = cleanVersion,
+            apkUrl = primaryApk,
+            changelog = "",
+            sizeBytes = 0L,
+            releaseTitle = "Release $rawTag",
+            fallbackApkUrls = fallbacks
+        )
     }.getOrNull()
 
     suspend fun downloadApk(

@@ -2,16 +2,18 @@
   const REPO_OWNER = "asabirsarker12777-ai";
   const REPO_NAME = "Abir-player-1277";
   const RELEASES_PAGE = `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases`;
+  const LATEST_RELEASE_PAGE = `${RELEASES_PAGE}/latest`;
   const LATEST_API = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases/latest`;
-  const RAW_FALLBACK_APK = `https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/main/app-debug.apk`;
+  const RAW_MAIN_APK = `https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/main/app-debug.apk`;
+  const RAW_MASTER_APK = `https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/master/app-debug.apk`;
   const LOCAL_VERSION_JSON = "./version.json";
-  const CACHE_KEY = "abir_latest_release_1277_v1_1_0_r2";
+  const CACHE_KEY = "abir_latest_release_1277_v1_1_0_r3";
 
   const DEFAULT_APK = {
     version: "v1.1.0",
-    apkUrl: RAW_FALLBACK_APK,
-    mirrorUrl: RAW_FALLBACK_APK,
-    apkName: "app-debug.apk",
+    apkUrl: LATEST_RELEASE_PAGE,
+    mirrorUrl: RELEASES_PAGE,
+    apkName: "ABIR PLAYER APK",
     sizeBytes: 24833340,
     publishedAt: "",
     title: "ABIR PLAYER v1.1.0",
@@ -62,23 +64,6 @@
     return clean.startsWith("v") || clean.startsWith("V") ? clean : `v${clean}`;
   }
 
-  function compareSemver(a, b) {
-    const parts = (v) =>
-      String(v || "")
-        .replace(/^[vV]/, "")
-        .match(/\d+/g)
-        ?.map((n) => parseInt(n, 10)) || [0];
-    const ap = parts(a);
-    const bp = parts(b);
-    const len = Math.max(ap.length, bp.length);
-    for (let i = 0; i < len; i += 1) {
-      const av = ap[i] || 0;
-      const bv = bp[i] || 0;
-      if (av !== bv) return av - bv;
-    }
-    return 0;
-  }
-
   function pickApkAsset(assets) {
     if (!Array.isArray(assets)) return null;
     const apks = assets.filter(
@@ -113,7 +98,7 @@
     downloadBtn.removeAttribute("download");
     downloadLabel.textContent = `Download APK (${info.version} · ${sizeText})`;
     if (mirrorBtn) {
-      mirrorBtn.href = info.mirrorUrl || RAW_FALLBACK_APK;
+      mirrorBtn.href = info.mirrorUrl || RELEASES_PAGE;
     }
     sizeMeta.textContent = sizeText;
     if (hintText) {
@@ -154,7 +139,19 @@
   }
 
   const initialInfo = readCachedRelease() || DEFAULT_APK;
-  applyReleaseData(initialInfo, `Direct APK ready (${initialInfo.apkName}).`);
+  applyReleaseData(initialInfo, "Checking latest release on GitHub...");
+
+  async function findVerifiedRawApk() {
+    for (const url of [RAW_MAIN_APK, RAW_MASTER_APK]) {
+      try {
+        const res = await fetch(url, { method: "HEAD", cache: "no-store" });
+        if (res.ok) return url;
+      } catch (_) {
+        // Ignore network/CORS errors and continue
+      }
+    }
+    return null;
+  }
 
   async function fetchSameOriginManifest() {
     try {
@@ -164,8 +161,8 @@
       const version = normalizeVersionTag(data.versionName || "1.1.0");
       return {
         version,
-        apkUrl: data.apkUrl || RAW_FALLBACK_APK,
-        mirrorUrl: data.fallbackApkUrl || RAW_FALLBACK_APK,
+        apkUrl: data.apkUrl || LATEST_RELEASE_PAGE,
+        mirrorUrl: RELEASES_PAGE,
         apkName: "app-debug.apk",
         sizeBytes: Number(data.sizeBytes) || DEFAULT_APK.sizeBytes,
         publishedAt: "",
@@ -197,7 +194,7 @@
         info: {
           version: cleanVersion,
           apkUrl: apkAsset.browser_download_url,
-          mirrorUrl: RAW_FALLBACK_APK,
+          mirrorUrl: release.html_url || RELEASES_PAGE,
           apkName: apkAsset.name,
           sizeBytes: apkAsset.size || DEFAULT_APK.sizeBytes,
           publishedAt: release.published_at || "",
@@ -211,39 +208,52 @@
   }
 
   async function loadLatestRelease() {
-    const [manifestInfo, releaseResult] = await Promise.all([
+    const [manifestInfo, releaseResult, verifiedRawApk] = await Promise.all([
       fetchSameOriginManifest(),
-      fetchGitHubRelease()
+      fetchGitHubRelease(),
+      findVerifiedRawApk()
     ]);
 
     if (releaseResult.ok) {
-      const liveInfo = releaseResult.info;
-      const chosen =
-        manifestInfo && compareSemver(manifestInfo.version, liveInfo.version) > 0
-          ? { ...manifestInfo, apkUrl: manifestInfo.mirrorUrl || RAW_FALLBACK_APK }
-          : liveInfo;
-      writeCachedRelease(chosen);
-      applyReleaseData(chosen, `Direct download ready (${chosen.apkName}).`);
+      // Always honor the live GitHub Release .apk asset regardless of its filename (e.g. abir-player.apk)
+      const liveInfo = {
+        ...releaseResult.info,
+        mirrorUrl: verifiedRawApk || releaseResult.info.mirrorUrl || RELEASES_PAGE
+      };
+      writeCachedRelease(liveInfo);
+      applyReleaseData(liveInfo, `Direct APK ready from GitHub Releases (${liveInfo.apkName}).`);
       return;
     }
 
-    // No GitHub Release published yet (404) or API rate-limited (403) on this carrier IP:
-    // Use direct repo APK mirror so download succeeds on every phone without 404 or rate limits.
-    const fallback = manifestInfo || DEFAULT_APK;
-    const directFallback = {
-      ...fallback,
-      apkUrl:
-        releaseResult.status === 404
-          ? fallback.mirrorUrl || RAW_FALLBACK_APK
-          : fallback.apkUrl || RAW_FALLBACK_APK,
-      mirrorUrl: fallback.mirrorUrl || RAW_FALLBACK_APK
-    };
-    writeCachedRelease(directFallback);
-    applyReleaseData(
-      directFallback,
+    // Fallback when GitHub API is rate-limited (403) or no release asset exists yet (404)
+    const base = manifestInfo || DEFAULT_APK;
+    if (verifiedRawApk) {
+      const rawFallback = {
+        ...base,
+        apkUrl: verifiedRawApk,
+        mirrorUrl: RELEASES_PAGE,
+        apkName: "app-debug.apk"
+      };
+      writeCachedRelease(rawFallback);
+      applyReleaseData(rawFallback, "Direct repository APK mirror ready (no 404).");
+      return;
+    }
+
+    // Neither raw APK nor Release API returned an asset: link cleanly to GitHub Releases page
+    const safeReleasesTarget =
       releaseResult.status === 404
-        ? "Direct repository APK mirror ready for all browsers."
-        : "Direct CDN mirror ready (bypassed GitHub API rate limit)."
+        ? (releaseResult.htmlUrl || RELEASES_PAGE)
+        : LATEST_RELEASE_PAGE;
+    const safeInfo = {
+      ...base,
+      apkUrl: safeReleasesTarget,
+      mirrorUrl: RELEASES_PAGE
+    };
+    applyReleaseData(
+      safeInfo,
+      releaseResult.status === 404
+        ? "No Release APK or root APK found on GitHub yet — open Releases page."
+        : "GitHub API rate-limited on this network — tap button to download from Releases."
     );
   }
 

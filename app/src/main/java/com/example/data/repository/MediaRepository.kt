@@ -103,6 +103,13 @@ class MediaRepository(
         return track
     }
 
+    fun addExtractedAudioTrack(track: AudioTrack) {
+        val current = _rawAudioTracks.value
+        if (current.none { it.uri == track.uri }) {
+            _rawAudioTracks.value = listOf(track) + current
+        }
+    }
+
     suspend fun importSafVideo(uri: Uri): VideoItem {
         val video = scanner.resolveVideoFromSafUri(uri)
         val current = _rawVideos.value

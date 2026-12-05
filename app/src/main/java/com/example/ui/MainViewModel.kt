@@ -5,6 +5,10 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.AbirPlayerApp
+import com.example.data.converter.AudioExtractFormat
+import com.example.data.converter.ConvertedAudioResult
+import com.example.data.converter.VideoToAudioConverter
+import com.example.data.converter.VideoToAudioUiState
 import com.example.data.download.MediaDownloadManager
 import com.example.data.local.DownloadItemEntity
 import com.example.data.local.FavoriteTrackEntity
@@ -221,8 +225,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _snowfallTriggerId = MutableStateFlow(0)
     val snowfallTriggerId: StateFlow<Int> = _snowfallTriggerId.asStateFlow()
 
+    private val _videoToAudioState = MutableStateFlow<VideoToAudioUiState>(VideoToAudioUiState.Idle)
+    val videoToAudioState: StateFlow<VideoToAudioUiState> = _videoToAudioState.asStateFlow()
+
     private var sleepTimerJob: Job? = null
     private var updateJob: Job? = null
+    private var videoToAudioJob: Job? = null
 
     init {
         audioController.onTrackFinishedListener = { finishedUri, finishedTitle ->
@@ -1432,6 +1440,109 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (_appUpdateState.value !is AppUpdateUiState.Downloading) {
             _appUpdateState.value = AppUpdateUiState.Idle
         }
+    }
+
+    // Video to Audio Converter
+    fun prepareVideoToAudioFromVideo(video: VideoItem) {
+        videoToAudioJob?.cancel()
+        val cleanTitle = VideoToAudioConverter.stripExtension(video.title).ifBlank { "Extracted Audio" }
+        _videoToAudioState.value = VideoToAudioUiState.Ready(
+            sourceUri = video.uri,
+            sourceTitle = cleanTitle,
+            durationMs = video.durationMs,
+            selectedFormat = AudioExtractFormat.M4A_AAC,
+            outputName = cleanTitle
+        )
+    }
+
+    fun prepareVideoToAudioFromUri(uri: Uri) {
+        videoToAudioJob?.cancel()
+        viewModelScope.launch {
+            val (title, durationMs) = VideoToAudioConverter.inspectSourceTitleAndDuration(app, uri)
+            _videoToAudioState.value = VideoToAudioUiState.Ready(
+                sourceUri = uri.toString(),
+                sourceTitle = title,
+                durationMs = durationMs,
+                selectedFormat = AudioExtractFormat.M4A_AAC,
+                outputName = title
+            )
+        }
+    }
+
+    fun updateVideoToAudioOutputName(name: String) {
+        val current = _videoToAudioState.value
+        if (current is VideoToAudioUiState.Ready) {
+            _videoToAudioState.value = current.copy(outputName = name)
+        }
+    }
+
+    fun selectVideoToAudioFormat(format: AudioExtractFormat) {
+        val current = _videoToAudioState.value
+        if (current is VideoToAudioUiState.Ready) {
+            _videoToAudioState.value = current.copy(selectedFormat = format)
+        }
+    }
+
+    fun startVideoToAudioConversion(hasAudioPermission: Boolean) {
+        val current = _videoToAudioState.value as? VideoToAudioUiState.Ready ?: return
+        val sourceUri = runCatching { Uri.parse(current.sourceUri) }.getOrNull() ?: return
+        val outputTitle = current.outputName.trim().ifEmpty { current.sourceTitle }
+
+        videoToAudioJob?.cancel()
+        videoToAudioJob = viewModelScope.launch {
+            _videoToAudioState.value = VideoToAudioUiState.Converting(
+                sourceTitle = outputTitle,
+                format = current.selectedFormat,
+                progress = 0.02f,
+                stageLabel = "Preparing audio extractor..."
+            )
+            VideoToAudioConverter.extractAudio(
+                context = app,
+                sourceUri = sourceUri,
+                outputTitle = outputTitle,
+                format = current.selectedFormat,
+                knownDurationMs = current.durationMs,
+                onProgress = { progress, stage ->
+                    _videoToAudioState.value = VideoToAudioUiState.Converting(
+                        sourceTitle = outputTitle,
+                        format = current.selectedFormat,
+                        progress = progress,
+                        stageLabel = stage
+                    )
+                }
+            ).onSuccess { result ->
+                repository.addExtractedAudioTrack(result.track)
+                if (hasAudioPermission) {
+                    runCatching { repository.refreshAudioLibrary() }
+                }
+                _videoToAudioState.value = VideoToAudioUiState.Completed(result)
+                _uiMessage.value = "Audio saved: ${result.displayName}"
+            }.onFailure { err ->
+                if (err is kotlinx.coroutines.CancellationException) return@onFailure
+                _videoToAudioState.value = VideoToAudioUiState.Error(
+                    sourceUri = current.sourceUri,
+                    sourceTitle = current.sourceTitle,
+                    durationMs = current.durationMs,
+                    message = err.localizedMessage ?: "Unable to extract audio from this video."
+                )
+            }
+        }
+    }
+
+    fun cancelVideoToAudioConversion() {
+        videoToAudioJob?.cancel()
+        videoToAudioJob = null
+        _videoToAudioState.value = VideoToAudioUiState.Idle
+    }
+
+    fun resetVideoToAudio() {
+        if (_videoToAudioState.value !is VideoToAudioUiState.Converting) {
+            _videoToAudioState.value = VideoToAudioUiState.Idle
+        }
+    }
+
+    fun playConvertedAudio(result: ConvertedAudioResult) {
+        playAudioQueue(listOf(result.track), 0)
     }
 
     override fun onCleared() {

@@ -7,17 +7,17 @@
   const RAW_MAIN_APK = `https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/main/app-debug.apk`;
   const RAW_MASTER_APK = `https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/master/app-debug.apk`;
   const LOCAL_VERSION_JSON = "./version.json";
-  const CACHE_KEY = "abir_latest_release_1277_v1_2_0";
+  const CACHE_KEY = "abir_latest_release_1277_v1_3_0";
 
   const DEFAULT_APK = {
-    version: "v1.2.0",
+    version: "v1.3.0",
     apkUrl: LATEST_RELEASE_PAGE,
     mirrorUrl: RELEASES_PAGE,
     apkName: "ABIR PLAYER APK",
-    sizeBytes: 24508064,
+    sizeBytes: 26064938,
     publishedAt: "",
-    title: "ABIR PLAYER v1.2.0",
-    body: "- Snowfall animation on Pull-to-Refresh across Home, Music, Videos & Network (toggleable in Settings)\n- Multi-source rate-limit-free In-App Updater supporting any .apk release filename & HTTP/1.1 auto-retry\n- Clearer Settings Save URL contrast over custom background photos\n- Premium Dark Blue, Royal Indigo, Pastel Mist & multi-color gradient themes\n- Private Folder with PIN, 3x3 Pattern, Alphanumeric Password & Biometric Touch Lock"
+    title: "ABIR PLAYER v1.3.0",
+    body: "- Video to Audio Converter: extract M4A (AAC) or lossless WAV audio from any video\n- Universal ARM32 (armeabi-v7a), ARM64 (arm64-v8a) & x86_64 support for old & new Android phones\n- Snowfall animation on Pull-to-Refresh across Home, Music, Videos & Network (toggleable in Settings)\n- Multi-source rate-limit-free In-App Updater supporting any .apk release filename & HTTP/1.1 auto-retry\n- Clearer Settings Save URL contrast & Private Folder multi-lock"
   };
 
   const versionBadge = document.getElementById("version-badge");
@@ -43,7 +43,7 @@
   }
 
   function formatBytes(bytes) {
-    if (!bytes || bytes <= 0) return "23.4 MB";
+    if (!bytes || bytes <= 0) return "24.9 MB";
     const mb = bytes / (1024 * 1024);
     return `${mb.toFixed(1)} MB`;
   }
@@ -60,7 +60,7 @@
   }
 
   function normalizeVersionTag(raw) {
-    const clean = (raw || "1.2.0").trim();
+    const clean = (raw || "1.3.0").trim();
     return clean.startsWith("v") || clean.startsWith("V") ? clean : `v${clean}`;
   }
 

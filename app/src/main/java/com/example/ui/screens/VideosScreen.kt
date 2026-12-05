@@ -95,6 +95,7 @@ fun VideosScreen(
     onOpenVideo: (VideoItem) -> Unit,
     onShareVideo: (VideoItem) -> Unit,
     onHideVideoToPrivate: (VideoItem) -> Unit,
+    onExtractAudio: (VideoItem) -> Unit,
     contentBottomPadding: Dp
 ) {
     val palette = LocalAbirPalette.current
@@ -375,7 +376,8 @@ fun VideosScreen(
                                     video = video,
                                     onClick = { onOpenVideo(video) },
                                     onShare = { onShareVideo(video) },
-                                    onHideToPrivate = { onHideVideoToPrivate(video) }
+                                    onHideToPrivate = { onHideVideoToPrivate(video) },
+                                    onExtractAudio = { onExtractAudio(video) }
                                 )
                             }
                         }
@@ -391,7 +393,8 @@ private fun VideoItemCard(
     video: VideoItem,
     onClick: () -> Unit,
     onShare: () -> Unit,
-    onHideToPrivate: () -> Unit
+    onHideToPrivate: () -> Unit,
+    onExtractAudio: () -> Unit
 ) {
     val palette = LocalAbirPalette.current
     var menuExpanded by remember { mutableStateOf(false) }
@@ -513,6 +516,14 @@ private fun VideoItemCard(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false }
                     ) {
+                        DropdownMenuItem(
+                            text = { Text("Extract Audio (M4A/WAV)", fontWeight = FontWeight.Bold) },
+                            leadingIcon = { Icon(AbirIcons.GraphicEq, contentDescription = null, tint = palette.accent) },
+                            onClick = {
+                                menuExpanded = false
+                                onExtractAudio()
+                            }
+                        )
                         DropdownMenuItem(
                             text = { Text("Share", fontWeight = FontWeight.Bold) },
                             leadingIcon = { Icon(AbirIcons.Share, contentDescription = null, tint = palette.accent) },

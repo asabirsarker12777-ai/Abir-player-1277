@@ -98,6 +98,7 @@ import com.example.ui.components.AudioOutputDialog
 import com.example.ui.components.GlassBottomNavBar
 import com.example.ui.components.MainTab
 import com.example.ui.components.SleepTimerDialog
+import com.example.ui.components.VideoToAudioDialog
 import com.example.ui.screens.DownloadsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MusicPlayerSheet
@@ -212,6 +213,7 @@ private fun AbirPlayerRoot(
     val uiMessage by viewModel.uiMessage.collectAsStateWithLifecycle()
     val appUpdateState by viewModel.appUpdateState.collectAsStateWithLifecycle()
     val snowfallTriggerId by viewModel.snowfallTriggerId.collectAsStateWithLifecycle()
+    val videoToAudioState by viewModel.videoToAudioState.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
 
     DisposableEffect(lifecycleOwner) {
@@ -228,6 +230,7 @@ private fun AbirPlayerRoot(
     var showLaunchSplash by remember { mutableStateOf(true) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
     var showAudioOutputDialog by remember { mutableStateOf(false) }
+    var showVideoToAudioDialog by remember { mutableStateOf(false) }
 
     val audioPermissionName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_AUDIO
@@ -317,6 +320,21 @@ private fun AbirPlayerRoot(
                 )
             }
             viewModel.importAndPlaySafVideo(uri)
+        }
+    }
+
+    val safConvertVideoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            viewModel.prepareVideoToAudioFromUri(uri)
+            showVideoToAudioDialog = true
         }
     }
 
@@ -529,6 +547,10 @@ private fun AbirPlayerRoot(
                             },
                             onOpenSettings = { navController.navigate(SettingsRoute) },
                             onOpenDownloads = { navController.navigate(DownloadsRoute) },
+                            onOpenVideoToAudio = {
+                                viewModel.resetVideoToAudio()
+                                showVideoToAudioDialog = true
+                            },
                             onOpenAudioOutput = {
                                 viewModel.refreshAudioDevices()
                                 showAudioOutputDialog = true
@@ -615,6 +637,10 @@ private fun AbirPlayerRoot(
                                 ShareUtils.shareMedia(context, video.title, video.uri, video.mimeType)
                             },
                             onHideVideoToPrivate = { viewModel.hideVideoToPrivate(it) },
+                            onExtractAudio = { video ->
+                                viewModel.prepareVideoToAudioFromVideo(video)
+                                showVideoToAudioDialog = true
+                            },
                             contentBottomPadding = bottomPaddingForLists
                         )
                     }
@@ -917,6 +943,34 @@ private fun AbirPlayerRoot(
                 onSelectDevice = { viewModel.selectAudioOutputDevice(it) },
                 onRefresh = { viewModel.refreshAudioDevices() },
                 onDismiss = { showAudioOutputDialog = false }
+            )
+        }
+
+        if (showVideoToAudioDialog) {
+            VideoToAudioDialog(
+                state = videoToAudioState,
+                videos = videos,
+                onPickVideoFile = { safConvertVideoPicker.launch(arrayOf("video/*")) },
+                onSelectVideo = { viewModel.prepareVideoToAudioFromVideo(it) },
+                onUpdateOutputName = { viewModel.updateVideoToAudioOutputName(it) },
+                onSelectFormat = { viewModel.selectVideoToAudioFormat(it) },
+                onStartConvert = { viewModel.startVideoToAudioConversion(hasAudioPermission) },
+                onCancelConvert = { viewModel.cancelVideoToAudioConversion() },
+                onPlayResult = { res ->
+                    requestNotificationPermissionIfNeeded()
+                    viewModel.playConvertedAudio(res)
+                    showVideoToAudioDialog = false
+                },
+                onShareResult = { res ->
+                    ShareUtils.shareMedia(
+                        context = context,
+                        title = res.displayName,
+                        uriString = res.outputUri,
+                        mimeType = res.format.mimeType
+                    )
+                },
+                onConvertAnother = { viewModel.resetVideoToAudio() },
+                onDismiss = { showVideoToAudioDialog = false }
             )
         }
 

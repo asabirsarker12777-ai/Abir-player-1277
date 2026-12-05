@@ -1229,4 +1229,14 @@ object AbirIcons {
             curveTo(10f, 12.9f, 10.9f, 12f, 12f, 12f); close()
         }
     }
+
+    val GraphicEq by lazy {
+        vec("GraphicEq") {
+            moveTo(7f, 18f); lineTo(9f, 18f); lineTo(9f, 6f); lineTo(7f, 6f); lineTo(7f, 18f); close()
+            moveTo(11f, 22f); lineTo(13f, 22f); lineTo(13f, 2f); lineTo(11f, 2f); lineTo(11f, 22f); close()
+            moveTo(3f, 14f); lineTo(5f, 14f); lineTo(5f, 10f); lineTo(3f, 10f); lineTo(3f, 14f); close()
+            moveTo(15f, 18f); lineTo(17f, 18f); lineTo(17f, 6f); lineTo(15f, 6f); lineTo(15f, 18f); close()
+            moveTo(19f, 10f); lineTo(19f, 14f); lineTo(21f, 14f); lineTo(21f, 10f); lineTo(19f, 10f); close()
+        }
+    }
 }

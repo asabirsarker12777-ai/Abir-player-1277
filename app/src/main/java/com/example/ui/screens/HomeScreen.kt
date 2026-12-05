@@ -70,6 +70,7 @@ fun HomeScreen(
     onToggleDarkWhite: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenDownloads: () -> Unit,
+    onOpenVideoToAudio: () -> Unit,
     onOpenAudioOutput: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onNavigateTab: (MainTab) -> Unit,
@@ -250,16 +251,31 @@ fun HomeScreen(
                     )
                 }
                 Spacer(modifier = Modifier.height(10.dp))
-                QuickActionGlassButton(
-                    icon = AbirIcons.Download,
-                    label = "Downloads",
-                    tint = downloadTint,
-                    secondaryAccent = AbirOptionColors.DownloadIndigo,
-                    onClick = onOpenDownloads,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("home_open_downloads")
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    QuickActionGlassButton(
+                        icon = AbirIcons.Download,
+                        label = "Downloads",
+                        tint = downloadTint,
+                        secondaryAccent = AbirOptionColors.DownloadIndigo,
+                        onClick = onOpenDownloads,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("home_open_downloads")
+                    )
+                    QuickActionGlassButton(
+                        icon = AbirIcons.GraphicEq,
+                        label = "Video to Audio",
+                        tint = openAudioTint,
+                        secondaryAccent = AbirOptionColors.AudioFileTeal,
+                        onClick = onOpenVideoToAudio,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("home_open_video_to_audio")
+                    )
+                }
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),

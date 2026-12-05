@@ -423,4 +423,23 @@ class ExampleUnitTest {
         assertTrue(flakes.any { it.isCrystal })
         assertTrue(com.example.ui.components.SnowfallPhysics.generateSnowflakes(0).isEmpty())
     }
+
+    @Test
+    fun videoToAudioConverter_sanitizesTitlesAndBuildsValidWavHeader() {
+        assertEquals("Concert Clip", com.example.data.converter.VideoToAudioConverter.stripExtension("Concert Clip.mp4"))
+        assertEquals("My_Song_2026", com.example.data.converter.VideoToAudioConverter.sanitizeFileTitle("My/Song:2026.mkv"))
+        assertTrue(com.example.data.converter.VideoToAudioConverter.sanitizeFileTitle("   ").startsWith("abir_audio_"))
+
+        val header = com.example.data.converter.VideoToAudioConverter.buildWavHeader(
+            pcmDataSize = 1024L,
+            sampleRate = 48_000,
+            channels = 2,
+            bitsPerSample = 16
+        )
+        assertEquals(44, header.size)
+        assertEquals("RIFF", String(header.copyOfRange(0, 4), Charsets.US_ASCII))
+        assertEquals("WAVE", String(header.copyOfRange(8, 12), Charsets.US_ASCII))
+        assertEquals("fmt ", String(header.copyOfRange(12, 16), Charsets.US_ASCII))
+        assertEquals("data", String(header.copyOfRange(36, 40), Charsets.US_ASCII))
+    }
 }

@@ -699,9 +699,9 @@ object AppUpdateManager {
 
     val SAMPLE_VERSION_JSON: String = """
         {
-          "versionCode": 5,
-          "versionName": "1.3.0",
-          "apkUrl": "https://github.com/asabirsarker12777-ai/Abir-player-1277/releases/download/v1.3.0/app-debug.apk",
+          "versionCode": 6,
+          "versionName": "1.4.0",
+          "apkUrl": "https://github.com/asabirsarker12777-ai/Abir-player-1277/releases/download/v1.4.0/app-debug.apk",
           "changelog": "- Faster IPTV auto-sync\n- Bug fixes"
         }
     """.trimIndent()

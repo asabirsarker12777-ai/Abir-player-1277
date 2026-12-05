@@ -218,6 +218,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _appUpdateState = MutableStateFlow<AppUpdateUiState>(AppUpdateUiState.Idle)
     val appUpdateState: StateFlow<AppUpdateUiState> = _appUpdateState.asStateFlow()
 
+    private val _snowfallTriggerId = MutableStateFlow(0)
+    val snowfallTriggerId: StateFlow<Int> = _snowfallTriggerId.asStateFlow()
+
     private var sleepTimerJob: Job? = null
     private var updateJob: Job? = null
 
@@ -288,8 +291,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiMessage.value = null
     }
 
+    fun triggerSnowfall() {
+        if (settings.value.snowfallOnRefresh) {
+            _snowfallTriggerId.value += 1
+        }
+    }
+
     fun refreshHomeAndLibraries(hasAudioPermission: Boolean, hasVideoPermission: Boolean) {
         if (_isRefreshingHome.value) return
+        triggerSnowfall()
         viewModelScope.launch {
             _isRefreshingHome.value = true
             val start = System.currentTimeMillis()
@@ -315,6 +325,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshNetworkPlaylistsAndStreams() {
         if (_isRefreshingNetwork.value) return
+        triggerSnowfall()
         viewModelScope.launch {
             _isRefreshingNetwork.value = true
             val start = System.currentTimeMillis()
@@ -337,6 +348,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun scanAudio() {
         if (_isScanningAudio.value) return
+        triggerSnowfall()
         viewModelScope.launch {
             _isScanningAudio.value = true
             runCatching { repository.refreshAudioLibrary() }
@@ -347,6 +359,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun scanVideos() {
         if (_isScanningVideos.value) return
+        triggerSnowfall()
         viewModelScope.launch {
             _isScanningVideos.value = true
             runCatching { repository.refreshVideoLibrary() }
@@ -607,6 +620,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshStreamPlaylist(playlistId: Long) {
         if (_isImportingM3u.value) return
+        triggerSnowfall()
         viewModelScope.launch {
             _isImportingM3u.value = true
             repository.refreshStreamPlaylist(playlistId)
@@ -721,6 +735,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshXtreamSection() {
         val server = _xtreamState.value.activeServer ?: return
         val type = _xtreamState.value.contentType
+        triggerSnowfall()
         viewModelScope.launch {
             _xtreamState.value = _xtreamState.value.copy(isLoadingSection = true, errorMessage = null)
             XtreamApiClient.authenticate(server.serverUrl, server.username, server.password)
@@ -1295,6 +1310,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setAutoCheckUpdates(enabled: Boolean) {
         viewModelScope.launch { repository.updateAutoCheckUpdates(enabled) }
+    }
+
+    fun setSnowfallOnRefresh(enabled: Boolean) {
+        viewModelScope.launch { repository.updateSnowfallOnRefresh(enabled) }
     }
 
     fun showMessage(msg: String) {

@@ -92,6 +92,7 @@ import com.example.model.PlaybackEngine
 import com.example.player.VideoPlayerScreen
 import com.example.ui.MainViewModel
 import com.example.ui.components.AppUpdateDialog
+import com.example.ui.components.SnowfallOverlay
 import com.example.ui.components.AudioMiniPlayerBar
 import com.example.ui.components.AudioOutputDialog
 import com.example.ui.components.GlassBottomNavBar
@@ -210,6 +211,7 @@ private fun AbirPlayerRoot(
     val sleepTimerState by viewModel.sleepTimerState.collectAsStateWithLifecycle()
     val uiMessage by viewModel.uiMessage.collectAsStateWithLifecycle()
     val appUpdateState by viewModel.appUpdateState.collectAsStateWithLifecycle()
+    val snowfallTriggerId by viewModel.snowfallTriggerId.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
 
     DisposableEffect(lifecycleOwner) {
@@ -781,6 +783,7 @@ private fun AbirPlayerRoot(
                             appUpdateState = appUpdateState,
                             onSaveUpdateUrl = { viewModel.setUpdateManifestUrl(it) },
                             onToggleAutoCheckUpdates = { viewModel.setAutoCheckUpdates(it) },
+                            onToggleSnowfallOnRefresh = { viewModel.setSnowfallOnRefresh(it) },
                             onCheckForUpdates = { url -> viewModel.checkForUpdates(manual = true, overrideUrl = url) },
                             onCopiedUpdateTemplate = { viewModel.showMessage("Copied version.json template") }
                         )
@@ -850,6 +853,16 @@ private fun AbirPlayerRoot(
                 },
                 onOpenSleepTimer = { showSleepTimerDialog = true },
                 onReturnToVideo = { viewModel.returnBackgroundVideoToPlayer() }
+            )
+        }
+
+        if (activeVideoRequest == null) {
+            SnowfallOverlay(
+                triggerId = snowfallTriggerId,
+                isRefreshing = isRefreshingHome || isRefreshingNetwork || isScanningAudio || isScanningVideos || isImportingM3u,
+                enabled = settings.snowfallOnRefresh,
+                isDarkTheme = palette.isDark,
+                modifier = Modifier.fillMaxSize()
             )
         }
 

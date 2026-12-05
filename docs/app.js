@@ -7,17 +7,17 @@
   const RAW_MAIN_APK = `https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/main/app-debug.apk`;
   const RAW_MASTER_APK = `https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/master/app-debug.apk`;
   const LOCAL_VERSION_JSON = "./version.json";
-  const CACHE_KEY = "abir_latest_release_1277_v1_1_0_r3";
+  const CACHE_KEY = "abir_latest_release_1277_v1_2_0";
 
   const DEFAULT_APK = {
-    version: "v1.1.0",
+    version: "v1.2.0",
     apkUrl: LATEST_RELEASE_PAGE,
     mirrorUrl: RELEASES_PAGE,
     apkName: "ABIR PLAYER APK",
-    sizeBytes: 24833340,
+    sizeBytes: 24508064,
     publishedAt: "",
-    title: "ABIR PLAYER v1.1.0",
-    body: "- Premium Dark Blue, Royal Indigo, Pastel Mist & multi-color gradient themes\n- Private Folder with PIN, 3x3 Pattern, Alphanumeric Password & Biometric Touch Lock\n- Video Player Touch Lock to block accidental taps during playback\n- Bolder typography, swipe down Pull-to-Refresh & auto-updating playlists on app open"
+    title: "ABIR PLAYER v1.2.0",
+    body: "- Snowfall animation on Pull-to-Refresh across Home, Music, Videos & Network (toggleable in Settings)\n- Multi-source rate-limit-free In-App Updater supporting any .apk release filename & HTTP/1.1 auto-retry\n- Clearer Settings Save URL contrast over custom background photos\n- Premium Dark Blue, Royal Indigo, Pastel Mist & multi-color gradient themes\n- Private Folder with PIN, 3x3 Pattern, Alphanumeric Password & Biometric Touch Lock"
   };
 
   const versionBadge = document.getElementById("version-badge");
@@ -43,7 +43,7 @@
   }
 
   function formatBytes(bytes) {
-    if (!bytes || bytes <= 0) return "23.7 MB";
+    if (!bytes || bytes <= 0) return "23.4 MB";
     const mb = bytes / (1024 * 1024);
     return `${mb.toFixed(1)} MB`;
   }
@@ -60,7 +60,7 @@
   }
 
   function normalizeVersionTag(raw) {
-    const clean = (raw || "1.1.0").trim();
+    const clean = (raw || "1.2.0").trim();
     return clean.startsWith("v") || clean.startsWith("V") ? clean : `v${clean}`;
   }
 

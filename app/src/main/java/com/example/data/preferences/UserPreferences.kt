@@ -55,6 +55,7 @@ data class PlayerSettings(
     val lastVideoIsStream: Boolean = false,
     val updateManifestUrl: String = AppUpdateManager.DEFAULT_UPDATE_SOURCE_URL,
     val autoCheckUpdates: Boolean = true,
+    val snowfallOnRefresh: Boolean = true,
     val downloaderServerUrl: String = MediaDownloadManager.API_BASE_URL
 )
 
@@ -93,6 +94,7 @@ class UserPreferencesRepository(private val context: Context) {
         val LAST_VIDEO_IS_STREAM = booleanPreferencesKey("last_video_is_stream")
         val UPDATE_MANIFEST_URL = stringPreferencesKey("update_manifest_url")
         val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+        val SNOWFALL_ON_REFRESH = booleanPreferencesKey("snowfall_on_refresh")
         val DOWNLOADER_SERVER_URL = stringPreferencesKey("downloader_server_url")
     }
 
@@ -158,6 +160,7 @@ class UserPreferencesRepository(private val context: Context) {
                 }
                 ?: AppUpdateManager.DEFAULT_UPDATE_SOURCE_URL,
             autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
+            snowfallOnRefresh = prefs[Keys.SNOWFALL_ON_REFRESH] ?: true,
             downloaderServerUrl = prefs[Keys.DOWNLOADER_SERVER_URL]?.takeIf { it.isNotBlank() }
                 ?: MediaDownloadManager.API_BASE_URL
         )
@@ -307,6 +310,10 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setAutoCheckUpdates(enabled: Boolean) {
         context.dataStore.edit { it[Keys.AUTO_CHECK_UPDATES] = enabled }
+    }
+
+    suspend fun setSnowfallOnRefresh(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SNOWFALL_ON_REFRESH] = enabled }
     }
 
     suspend fun setDownloaderServerUrl(url: String) {

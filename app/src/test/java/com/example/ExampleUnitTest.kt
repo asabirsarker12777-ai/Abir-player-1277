@@ -412,4 +412,15 @@ class ExampleUnitTest {
         assertNotEquals(darkBlue.backgroundGradient, royalDark.backgroundGradient)
         assertNotEquals(whiteDarkBlue.backgroundGradient, pastelWhite.backgroundGradient)
     }
+
+    @Test
+    fun snowfallPhysics_generatesValidBoundedFlakes() {
+        val flakes = com.example.ui.components.SnowfallPhysics.generateSnowflakes(count = 58, seed = 42L)
+        assertEquals(58, flakes.size)
+        assertTrue(flakes.all { it.startXFraction in 0f..1f })
+        assertTrue(flakes.all { it.radiusDp > 0f && it.speedDpPerSec > 0f })
+        assertTrue(flakes.all { it.baseAlpha in 0f..1f })
+        assertTrue(flakes.any { it.isCrystal })
+        assertTrue(com.example.ui.components.SnowfallPhysics.generateSnowflakes(0).isEmpty())
+    }
 }

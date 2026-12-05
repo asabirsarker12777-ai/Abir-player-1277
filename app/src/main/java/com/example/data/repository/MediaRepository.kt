@@ -523,6 +523,7 @@ class MediaRepository(
         prefs.saveLastVideoPlayback(uri, title, positionMs, isStream)
     suspend fun updateManifestUrl(url: String) = prefs.setUpdateManifestUrl(url)
     suspend fun updateAutoCheckUpdates(enabled: Boolean) = prefs.setAutoCheckUpdates(enabled)
+    suspend fun updateSnowfallOnRefresh(enabled: Boolean) = prefs.setSnowfallOnRefresh(enabled)
     suspend fun updateDownloaderServerUrl(url: String) = prefs.setDownloaderServerUrl(url)
 
     companion object {

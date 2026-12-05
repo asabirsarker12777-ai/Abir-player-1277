@@ -115,6 +115,7 @@ fun SettingsScreen(
     appUpdateState: AppUpdateUiState = AppUpdateUiState.Idle,
     onSaveUpdateUrl: (String) -> Unit = {},
     onToggleAutoCheckUpdates: (Boolean) -> Unit = {},
+    onToggleSnowfallOnRefresh: (Boolean) -> Unit = {},
     onCheckForUpdates: (String) -> Unit = {},
     onCopiedUpdateTemplate: () -> Unit = {}
 ) {
@@ -538,6 +539,11 @@ fun SettingsScreen(
                             checked = settings.vlcHardwareAcceleration,
                             onCheckedChange = onToggleVlcHwAccel
                         )
+                        SettingsSwitchRow(
+                            title = "Snowfall on Refresh",
+                            checked = settings.snowfallOnRefresh,
+                            onCheckedChange = onToggleSnowfallOnRefresh
+                        )
                     }
                 }
             }
@@ -651,12 +657,21 @@ fun SettingsScreen(
                         ) {
                             OutlinedButton(
                                 onClick = { onSaveUpdateUrl(draftUpdateUrl) },
+                                border = BorderStroke(1.dp, palette.glassBorder),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = palette.glassSurface,
+                                    contentColor = palette.textPrimary
+                                ),
                                 modifier = Modifier
                                     .weight(0.9f)
                                     .defaultMinSize(minHeight = 48.dp)
                                     .testTag("settings_save_update_url")
                             ) {
-                                Text("Save URL", fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = "Save URL",
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.textPrimary
+                                )
                             }
                             Button(
                                 onClick = { onCheckForUpdates(draftUpdateUrl) },

@@ -273,6 +273,53 @@ h1 {
   color: var(--text-muted);
 }
 
+.mirror-actions {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  font-size: 0.84rem;
+}
+
+.mirror-link {
+  color: #7dd3fc;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.mirror-link:hover {
+  color: #bae6fd;
+}
+
+.text-action-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--text-secondary);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.text-action-btn:hover {
+  color: var(--text-primary);
+}
+
+.webview-banner {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
 /* Showcase Phone Card */
 .showcase-card {
   border-radius: var(--radius-xl);

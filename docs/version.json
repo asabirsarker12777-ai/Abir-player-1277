@@ -1,0 +1,8 @@
+{
+  "versionCode": 3,
+  "versionName": "1.1.0",
+  "apkUrl": "https://github.com/asabirsarker12777-ai/Abir-player-1277/releases/latest/download/app-debug.apk",
+  "fallbackApkUrl": "https://raw.githubusercontent.com/asabirsarker12777-ai/Abir-player-1277/main/app-debug.apk",
+  "sizeBytes": 24833340,
+  "changelog": "- Premium Dark Blue, Royal Indigo, Pastel Mist & multi-color gradient themes\n- Private Folder with PIN, 3x3 Pattern, Alphanumeric Password & Biometric Touch Lock\n- Video Player Touch Lock to block accidental taps during playback\n- Bolder typography, swipe down Pull-to-Refresh & auto-updating playlists on app open"
+}

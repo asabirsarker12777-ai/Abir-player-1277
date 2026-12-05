@@ -1403,6 +1403,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun cancelUpdateDownload() {
+        updateJob?.cancel()
+        updateJob = null
+        _appUpdateState.value = AppUpdateUiState.Idle
+    }
+
     fun dismissUpdateDialog() {
         if (_appUpdateState.value !is AppUpdateUiState.Downloading) {
             _appUpdateState.value = AppUpdateUiState.Idle

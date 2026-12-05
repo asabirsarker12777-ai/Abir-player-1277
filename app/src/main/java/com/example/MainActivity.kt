@@ -931,6 +931,7 @@ private fun AbirPlayerRoot(
                     }
                 },
                 onRetryCheck = { viewModel.checkForUpdates(manual = true) },
+                onCancelDownload = { viewModel.cancelUpdateDownload() },
                 onDismiss = { viewModel.dismissUpdateDialog() }
             )
         }

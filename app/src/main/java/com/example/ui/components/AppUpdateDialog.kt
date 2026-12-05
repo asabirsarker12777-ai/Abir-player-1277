@@ -45,6 +45,7 @@ fun AppUpdateDialog(
     onInstallApk: (String) -> Unit,
     onRequestInstallPermission: () -> Unit,
     onRetryCheck: () -> Unit,
+    onCancelDownload: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val palette = LocalAbirPalette.current
@@ -195,7 +196,15 @@ fun AppUpdateDialog(
                         )
                     }
                 },
-                confirmButton = {}
+                confirmButton = {},
+                dismissButton = {
+                    TextButton(
+                        onClick = onCancelDownload,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Text("Cancel", color = palette.textSecondary)
+                    }
+                }
             )
         }
 

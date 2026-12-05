@@ -64,8 +64,8 @@
           <div class="hero-actions">
             <a
               id="download-apk-btn"
-              href="https://github.com/asabirsarker12777-ai/Abir-player-1277/releases/download/v1.1.0/app-debug.apk"
-              download="app-debug.apk"
+              href="https://raw.githubusercontent.com/asabirsarker12777-ai/Abir-player-1277/main/app-debug.apk"
+              rel="noopener noreferrer"
               class="btn-primary"
             >
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -77,7 +77,7 @@
                   stroke-linejoin="round"
                 />
               </svg>
-              <span id="download-btn-label">Download APK (v1.1.0 · 23.8 MB)</span>
+              <span id="download-btn-label">Download APK (v1.1.0 · 23.7 MB)</span>
             </a>
 
             <a
@@ -90,12 +90,30 @@
             </a>
           </div>
 
+          <div class="mirror-actions">
+            <a
+              id="mirror-apk-btn"
+              href="https://raw.githubusercontent.com/asabirsarker12777-ai/Abir-player-1277/main/app-debug.apk"
+              rel="noopener noreferrer"
+              class="mirror-link"
+            >
+              Direct Mirror APK
+            </a>
+            <button id="copy-apk-btn" type="button" class="text-action-btn">
+              Copy Direct APK Link
+            </button>
+          </div>
+
+          <div id="webview-notice" class="webview-banner" hidden>
+            In-app browser detected (Messenger/WhatsApp/Telegram). If download fails, tap Menu (⋮) → Open in Chrome or copy the link above.
+          </div>
+
           <p id="release-status-hint" class="release-hint">
-            Checking latest release on GitHub...
+            Checking latest release...
           </p>
 
           <div class="meta-strip">
-            <span>Size: <strong id="apk-size-meta">23.8 MB</strong></span>
+            <span>Size: <strong id="apk-size-meta">23.7 MB</strong></span>
             <span>Arch: <strong>arm64-v8a / x86_64</strong></span>
             <span id="release-date-meta">Direct APK · Auto In-App Updates</span>
           </div>

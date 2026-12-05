@@ -324,11 +324,13 @@ class ExampleUnitTest {
               "versionCode": 1,
               "versionName": "1.0.2",
               "apkUrl": "https://mysite.com/builds/abir-1.0.2.apk",
+              "fallbackApkUrl": "https://mirror.mysite.com/abir-1.0.2.apk",
               "changelog": "Minor patch"
             }
         """.trimIndent()
         val customInfo = com.example.data.update.AppUpdateManager.parseUpdateManifest(customJson).getOrThrow()
         assertEquals("1.0.2", customInfo.versionName)
+        assertEquals(listOf("https://mirror.mysite.com/abir-1.0.2.apk"), customInfo.fallbackApkUrls)
         assertTrue(
             com.example.data.update.AppUpdateManager.isRemoteVersionNewer(
                 remoteCode = customInfo.versionCode,
@@ -345,6 +347,18 @@ class ExampleUnitTest {
                 currentName = "1.0"
             )
         )
+
+        val repoRef = com.example.data.update.AppUpdateManager.extractGitHubRepoRef(
+            com.example.data.update.AppUpdateManager.DEFAULT_UPDATE_SOURCE_URL
+        )
+        assertEquals("asabirsarker12777-ai", repoRef?.owner)
+        assertEquals("Abir-player-1277", repoRef?.repo)
+        val candidates = com.example.data.update.AppUpdateManager.buildCandidateManifestUrls(
+            "https://api.github.com/repos/asabirsarker12777-ai/Abir-player-1277/releases/latest",
+            repoRef
+        )
+        assertTrue(candidates.contains("https://asabirsarker12777-ai.github.io/Abir-player-1277/version.json"))
+        assertTrue(candidates.contains("https://raw.githubusercontent.com/asabirsarker12777-ai/Abir-player-1277/main/docs/version.json"))
     }
 
     @Test

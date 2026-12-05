@@ -18,11 +18,15 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
+import okhttp3.ConnectionSpec
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 data class AppUpdateInfo(
     val versionCode: Int,
@@ -31,7 +35,8 @@ data class AppUpdateInfo(
     val changelog: String = "",
     val sizeBytes: Long = 0L,
     val sha256: String? = null,
-    val releaseTitle: String? = null
+    val releaseTitle: String? = null,
+    val fallbackApkUrls: List<String> = emptyList()
 )
 
 sealed interface AppUpdateUiState {
@@ -69,9 +74,36 @@ sealed interface UpdateCheckOutcome {
     data class AlreadyLatest(val currentVersionName: String, val currentVersionCode: Int) : UpdateCheckOutcome
 }
 
+data class GitHubRepoRef(val owner: String, val repo: String)
+
 object AppUpdateManager {
 
     const val DEFAULT_UPDATE_SOURCE_URL = "https://github.com/asabirsarker12777-ai/Abir-player-1277"
+
+    private val downloadClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .retryOnConnectionFailure(true)
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(90, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .callTimeout(0, TimeUnit.SECONDS)
+            .connectionSpecs(
+                listOf(
+                    ConnectionSpec.MODERN_TLS,
+                    ConnectionSpec.COMPATIBLE_TLS,
+                    ConnectionSpec.CLEARTEXT
+                )
+            )
+            .build()
+    }
+
+    private val downloadHttp1Client: OkHttpClient by lazy {
+        downloadClient.newBuilder()
+            .protocols(listOf(Protocol.HTTP_1_1))
+            .build()
+    }
 
     suspend fun checkForUpdate(
         rawManifestUrl: String,
@@ -82,40 +114,122 @@ object AppUpdateManager {
             val normalizedUrl = normalizeUpdateUrl(rawManifestUrl)
                 ?: error("Enter a valid https:// update JSON or GitHub repository URL.")
 
-            val reqBuilder = Request.Builder()
-                .url(normalizedUrl)
-                .header("User-Agent", "ABIR-Player/${currentVersionName}")
-            if (normalizedUrl.contains("api.github.com", ignoreCase = true)) {
-                reqBuilder.header("Accept", "application/vnd.github+json")
+            val repoRef = extractGitHubRepoRef(rawManifestUrl) ?: extractGitHubRepoRef(normalizedUrl)
+            val candidateManifestUrls = buildCandidateManifestUrls(normalizedUrl, repoRef)
+            val rawApkFallback = repoRef?.let {
+                "https://raw.githubusercontent.com/${it.owner}/${it.repo}/main/app-debug.apk"
             }
 
-            NetworkHttpClient.apiClient.newCall(reqBuilder.build()).execute().use { response ->
-                if (!response.isSuccessful) {
-                    val hint = if (response.code == 404 && normalizedUrl.contains("api.github.com")) {
-                        "No published GitHub Release found yet (HTTP 404)."
-                    } else {
-                        "Update server returned HTTP ${response.code}"
-                    }
-                    error(hint)
-                }
-                val body = response.body?.string()?.trim().orEmpty()
-                if (body.isEmpty()) error("Empty update response")
+            var resolvedInfo: AppUpdateInfo? = null
+            var lastError: Throwable? = null
 
-                val info = parseUpdateManifest(body, normalizedUrl).getOrThrow()
-                val newer = isRemoteVersionNewer(
-                    remoteCode = info.versionCode,
-                    remoteName = info.versionName,
-                    currentCode = currentVersionCode,
-                    currentName = currentVersionName
-                )
-                if (newer) {
-                    UpdateCheckOutcome.UpdateFound(info)
+            for (candidateUrl in candidateManifestUrls) {
+                val result = fetchManifestCandidate(candidateUrl, currentVersionName)
+                if (result.isSuccess) {
+                    val info = result.getOrThrow()
+                    val mergedFallbacks = (info.fallbackApkUrls + listOfNotNull(rawApkFallback))
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() && !it.equals(info.apkUrl, ignoreCase = true) }
+                        .distinct()
+                    resolvedInfo = info.copy(fallbackApkUrls = mergedFallbacks)
+                    break
                 } else {
-                    UpdateCheckOutcome.AlreadyLatest(currentVersionName, currentVersionCode)
+                    lastError = result.exceptionOrNull()
                 }
+            }
+
+            // Last resort for rate-limited networks: probe non-API HTML redirect https://github.com/owner/repo/releases/latest
+            if (resolvedInfo == null && repoRef != null) {
+                resolvedInfo = probeGitHubHtmlLatestRelease(repoRef, rawApkFallback)
+            }
+
+            val finalInfo = resolvedInfo
+                ?: throw (lastError ?: IllegalStateException("Unable to reach update server."))
+
+            val newer = isRemoteVersionNewer(
+                remoteCode = finalInfo.versionCode,
+                remoteName = finalInfo.versionName,
+                currentCode = currentVersionCode,
+                currentName = currentVersionName
+            )
+            if (newer) {
+                UpdateCheckOutcome.UpdateFound(finalInfo)
+            } else {
+                UpdateCheckOutcome.AlreadyLatest(currentVersionName, currentVersionCode)
             }
         }
     }
+
+    private fun fetchManifestCandidate(
+        url: String,
+        currentVersionName: String
+    ): Result<AppUpdateInfo> = runCatching {
+        val reqBuilder = Request.Builder()
+            .url(url)
+            .header(
+                "User-Agent",
+                if (url.contains("api.github.com", ignoreCase = true)) {
+                    "ABIR-Player/$currentVersionName"
+                } else {
+                    NetworkHttpClient.BROWSER_USER_AGENT
+                }
+            )
+        if (url.contains("api.github.com", ignoreCase = true)) {
+            reqBuilder.header("Accept", "application/vnd.github+json")
+        } else {
+            reqBuilder.header("Accept", "application/json, */*")
+        }
+
+        NetworkHttpClient.apiClient.newCall(reqBuilder.build()).execute().use { response ->
+            if (!response.isSuccessful) {
+                val hint = when {
+                    response.code == 404 && url.contains("api.github.com", ignoreCase = true) ->
+                        "No published GitHub Release found yet (HTTP 404)."
+                    response.code == 403 && url.contains("api.github.com", ignoreCase = true) ->
+                        "GitHub API rate limit reached on this network (HTTP 403)."
+                    else -> "Update server returned HTTP ${response.code}"
+                }
+                error(hint)
+            }
+            val body = response.body?.string()?.trim().orEmpty()
+            if (body.isEmpty()) error("Empty update response")
+            parseUpdateManifest(body, url).getOrThrow()
+        }
+    }
+
+    private fun probeGitHubHtmlLatestRelease(
+        repoRef: GitHubRepoRef,
+        rawApkFallback: String?
+    ): AppUpdateInfo? = runCatching {
+        val latestPage = "https://github.com/${repoRef.owner}/${repoRef.repo}/releases/latest"
+        val request = Request.Builder()
+            .url(latestPage)
+            .header("User-Agent", NetworkHttpClient.BROWSER_USER_AGENT)
+            .build()
+        NetworkHttpClient.apiClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return@runCatching null
+            val finalPath = response.request.url.encodedPath
+            val tagMatch = Regex("""/releases/tag/([^/?#]+)""").find(finalPath)
+                ?: return@runCatching null
+            val rawTag = tagMatch.groupValues[1]
+            val cleanVersion = rawTag.removePrefix("v").removePrefix("V").trim()
+            if (cleanVersion.isEmpty()) return@runCatching null
+            val primaryApk = "https://github.com/${repoRef.owner}/${repoRef.repo}/releases/download/$rawTag/app-debug.apk"
+            val fallbacks = listOfNotNull(
+                "https://github.com/${repoRef.owner}/${repoRef.repo}/releases/latest/download/app-debug.apk",
+                rawApkFallback
+            ).distinct()
+            AppUpdateInfo(
+                versionCode = 0,
+                versionName = cleanVersion,
+                apkUrl = primaryApk,
+                changelog = "",
+                sizeBytes = 0L,
+                releaseTitle = "Release $rawTag",
+                fallbackApkUrls = fallbacks
+            )
+        }
+    }.getOrNull()
 
     suspend fun downloadApk(
         context: Context,
@@ -123,54 +237,42 @@ object AppUpdateManager {
         onProgress: (downloadedBytes: Long, totalBytes: Long, fraction: Float?) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
-            val apkUrl = info.apkUrl.trim()
-            if (!apkUrl.startsWith("http://", ignoreCase = true) &&
-                !apkUrl.startsWith("https://", ignoreCase = true)
-            ) {
+            val candidateUrls = (listOf(info.apkUrl) + info.fallbackApkUrls)
+                .map { it.trim() }
+                .filter {
+                    it.startsWith("http://", ignoreCase = true) ||
+                        it.startsWith("https://", ignoreCase = true)
+                }
+                .distinct()
+            if (candidateUrls.isEmpty()) {
                 error("Invalid APK download URL.")
             }
 
             val updatesDir = File(context.filesDir, "updates").apply { mkdirs() }
             val tempFile = File(updatesDir, "abir-player-update.apk.tmp")
             val finalFile = File(updatesDir, "abir-player-update.apk")
-            if (tempFile.exists()) tempFile.delete()
 
-            val request = Request.Builder()
-                .url(apkUrl)
-                .header("User-Agent", "ABIR-Player/${BuildConfig.VERSION_NAME}")
-                .build()
+            var lastError: Throwable? = null
+            var downloadedSuccessfully = false
 
-            NetworkHttpClient.apiClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    error("APK download failed (HTTP ${response.code})")
-                }
-                val body = response.body ?: error("Empty APK download body")
-                val totalBytes = body.contentLength().takeIf { it > 0L } ?: info.sizeBytes
-                var downloaded = 0L
-                val buffer = ByteArray(16 * 1024)
-
-                body.byteStream().use { input ->
-                    FileOutputStream(tempFile).use { output ->
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read == -1) break
-                            output.write(buffer, 0, read)
-                            downloaded += read
-                            val fraction = if (totalBytes > 0L) {
-                                (downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
-                            } else {
-                                null
-                            }
-                            onProgress(downloaded, totalBytes, fraction)
-                        }
-                        output.flush()
+            for (url in candidateUrls) {
+                for (client in listOf(downloadClient, downloadHttp1Client)) {
+                    val attempt = runCatching {
+                        downloadSingleAttempt(client, url, info.sizeBytes, tempFile, onProgress)
+                    }
+                    if (attempt.isSuccess) {
+                        downloadedSuccessfully = true
+                        break
+                    } else {
+                        lastError = attempt.exceptionOrNull()
+                        if (tempFile.exists()) tempFile.delete()
                     }
                 }
+                if (downloadedSuccessfully) break
             }
 
-            if (!isLikelyApkArchive(tempFile)) {
-                tempFile.delete()
-                error("Downloaded file is not a valid APK package.")
+            if (!downloadedSuccessfully) {
+                throw (lastError ?: IllegalStateException("APK download failed."))
             }
 
             val expectedSha = info.sha256?.trim()?.takeIf { it.isNotEmpty() }
@@ -185,6 +287,59 @@ object AppUpdateManager {
                 tempFile.delete()
             }
             finalFile
+        }
+    }
+
+    private fun downloadSingleAttempt(
+        client: OkHttpClient,
+        apkUrl: String,
+        expectedSizeBytes: Long,
+        tempFile: File,
+        onProgress: (downloadedBytes: Long, totalBytes: Long, fraction: Float?) -> Unit
+    ) {
+        if (tempFile.exists()) tempFile.delete()
+        val request = Request.Builder()
+            .url(apkUrl)
+            .header("User-Agent", NetworkHttpClient.BROWSER_USER_AGENT)
+            .header("Accept", "application/vnd.android.package-archive, application/octet-stream, */*")
+            .build()
+
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                error("APK download failed (HTTP ${response.code})")
+            }
+            val body = response.body ?: error("Empty APK download body")
+            val totalBytes = body.contentLength().takeIf { it > 0L } ?: expectedSizeBytes
+            var downloaded = 0L
+            var lastEmitTimeMs = 0L
+            val buffer = ByteArray(32 * 1024)
+
+            body.byteStream().use { input ->
+                FileOutputStream(tempFile).use { output ->
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read == -1) break
+                        output.write(buffer, 0, read)
+                        downloaded += read
+                        val now = System.currentTimeMillis()
+                        if (now - lastEmitTimeMs >= 120L || (totalBytes > 0L && downloaded >= totalBytes)) {
+                            lastEmitTimeMs = now
+                            val fraction = if (totalBytes > 0L) {
+                                (downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                            } else {
+                                null
+                            }
+                            onProgress(downloaded, totalBytes, fraction)
+                        }
+                    }
+                    output.flush()
+                }
+            }
+        }
+
+        if (!isLikelyApkArchive(tempFile)) {
+            tempFile.delete()
+            error("Downloaded file is not a valid APK package.")
         }
     }
 
@@ -225,6 +380,55 @@ object AppUpdateManager {
                 input.read(header) == 2 && header[0] == 'P'.code.toByte() && header[1] == 'K'.code.toByte()
             }
         }.getOrDefault(false)
+    }
+
+    fun extractGitHubRepoRef(rawUrl: String): GitHubRepoRef? {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty()) return null
+        val withScheme = if (trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true)
+        ) {
+            trimmed
+        } else if (trimmed.startsWith("github.com/", ignoreCase = true)) {
+            "https://$trimmed"
+        } else {
+            return null
+        }
+
+        val parsed = runCatching { java.net.URI(withScheme) }.getOrNull() ?: return null
+        val host = parsed.host?.lowercase(Locale.ROOT) ?: return null
+        val segments = parsed.path.orEmpty().split('/').filter { it.isNotBlank() }
+
+        if ((host == "github.com" || host == "www.github.com") && segments.size >= 2) {
+            val isDirectFileOrReleaseDownload =
+                segments.contains("download") ||
+                    withScheme.endsWith(".json", ignoreCase = true) ||
+                    withScheme.contains("/raw/", ignoreCase = true)
+            if (!isDirectFileOrReleaseDownload) {
+                val tail = segments.drop(2)
+                if (tail.isEmpty() ||
+                    tail[0] == "releases" ||
+                    tail[0] == "commits" ||
+                    tail[0] == "tree" ||
+                    tail[0] == "blob"
+                ) {
+                    return GitHubRepoRef(segments[0], segments[1].removeSuffix(".git"))
+                }
+            }
+        } else if (host == "api.github.com" && segments.size >= 4 && segments[0] == "repos") {
+            return GitHubRepoRef(segments[1], segments[2])
+        }
+        return null
+    }
+
+    fun buildCandidateManifestUrls(normalizedUrl: String, repoRef: GitHubRepoRef?): List<String> {
+        if (repoRef == null) return listOf(normalizedUrl)
+        return listOf(
+            normalizedUrl,
+            "https://${repoRef.owner.lowercase(Locale.ROOT)}.github.io/${repoRef.repo}/version.json",
+            "https://raw.githubusercontent.com/${repoRef.owner}/${repoRef.repo}/main/docs/version.json",
+            "https://raw.githubusercontent.com/${repoRef.owner}/${repoRef.repo}/main/version.json"
+        ).distinct()
     }
 
     fun normalizeUpdateUrl(raw: String): String? {
@@ -370,6 +574,15 @@ object AppUpdateManager {
             error("Update JSON must include 'versionCode' or 'versionName'")
         }
 
+        val fallbackApkUrls = listOf("fallbackApkUrl", "mirrorUrl", "fallback_apk_url")
+            .mapNotNull { key ->
+                json.str(key).takeIf {
+                    it.startsWith("http://", ignoreCase = true) ||
+                        it.startsWith("https://", ignoreCase = true)
+                }
+            }
+            .distinct()
+
         val changelog = listOf("changelog", "releaseNotes", "notes", "body", "description")
             .firstNotNullOfOrNull { key -> json.str(key).takeIf { it.isNotEmpty() } }
             .orEmpty()
@@ -384,7 +597,8 @@ object AppUpdateManager {
             changelog = changelog,
             sizeBytes = sizeBytes,
             sha256 = sha256,
-            releaseTitle = releaseTitle
+            releaseTitle = releaseTitle,
+            fallbackApkUrls = fallbackApkUrls
         )
     }
 

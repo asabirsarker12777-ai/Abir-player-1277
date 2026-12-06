@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.IntentSender
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -17,6 +18,8 @@ import com.example.data.local.PlaybackProgressEntity
 import com.example.data.local.PlaylistWithTracks
 import com.example.data.local.PrivateMediaEntity
 import com.example.data.local.XtreamServerEntity
+import com.example.data.mediastore.MediaDeleteHelper
+import com.example.data.mediastore.MediaDeleteOutcome
 import com.example.data.mediastore.upgradeLegacyArtworkUri
 import com.example.data.network.XtreamApiClient
 import com.example.data.preferences.PlayerSettings
@@ -65,6 +68,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
+
+data class PendingDeleteRequest(
+    val intentSender: IntentSender,
+    val pendingUris: List<String>
+)
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -228,6 +236,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _videoToAudioState = MutableStateFlow<VideoToAudioUiState>(VideoToAudioUiState.Idle)
     val videoToAudioState: StateFlow<VideoToAudioUiState> = _videoToAudioState.asStateFlow()
 
+    private val _pendingDeleteRequest = MutableStateFlow<PendingDeleteRequest?>(null)
+    val pendingDeleteRequest: StateFlow<PendingDeleteRequest?> = _pendingDeleteRequest.asStateFlow()
+
     private var sleepTimerJob: Job? = null
     private var updateJob: Job? = null
     private var videoToAudioJob: Job? = null
@@ -354,23 +365,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun scanAudio() {
+    fun scanAudio(notifyCompletion: Boolean = false) {
         if (_isScanningAudio.value) return
-        triggerSnowfall()
+        if (notifyCompletion) triggerSnowfall()
         viewModelScope.launch {
             _isScanningAudio.value = true
             runCatching { repository.refreshAudioLibrary() }
+                .onSuccess {
+                    if (notifyCompletion) {
+                        _uiMessage.value = "Music library updated"
+                    }
+                }
                 .onFailure { _uiMessage.value = "Could not scan audio files: ${it.localizedMessage}" }
             _isScanningAudio.value = false
         }
     }
 
-    fun scanVideos() {
+    fun scanVideos(notifyCompletion: Boolean = false) {
         if (_isScanningVideos.value) return
-        triggerSnowfall()
+        if (notifyCompletion) triggerSnowfall()
         viewModelScope.launch {
             _isScanningVideos.value = true
             runCatching { repository.refreshVideoLibrary() }
+                .onSuccess {
+                    if (notifyCompletion) {
+                        _uiMessage.value = "Video library updated"
+                    }
+                }
                 .onFailure { _uiMessage.value = "Could not scan video files: ${it.localizedMessage}" }
             _isScanningVideos.value = false
         }
@@ -443,18 +464,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun createPlaylist(name: String) {
+    suspend fun importPlaylistCover(uri: Uri): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val dir = File(app.filesDir, "playlist_covers").apply { mkdirs() }
+            val dest = File(dir, "cover_${System.currentTimeMillis()}.jpg")
+            app.contentResolver.openInputStream(uri)?.use { input ->
+                dest.outputStream().use { output -> input.copyTo(output) }
+            } ?: error("Cannot read cover photo")
+            Uri.fromFile(dest).toString()
+        }.getOrNull()
+    }
+
+    fun createPlaylist(name: String, coverUri: String? = null) {
         viewModelScope.launch {
-            val id = repository.createPlaylist(name)
+            val id = repository.createPlaylist(name, coverUri)
             if (id > 0L) {
                 _uiMessage.value = "Playlist \"$name\" created"
             }
         }
     }
 
+    fun editPlaylist(playlistId: Long, name: String, coverUri: String?) {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) {
+            _uiMessage.value = "Enter a playlist name"
+            return
+        }
+        viewModelScope.launch {
+            repository.updatePlaylistDetails(playlistId, cleanName, coverUri)
+            _uiMessage.value = "Playlist \"$cleanName\" updated"
+        }
+    }
+
     fun deletePlaylist(playlistId: Long) {
         viewModelScope.launch {
             repository.deletePlaylist(playlistId)
+            _uiMessage.value = "Playlist deleted"
         }
     }
 
@@ -465,9 +510,90 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun addTracksToPlaylist(playlistId: Long, tracks: List<AudioTrack>) {
+        if (tracks.isEmpty()) return
+        viewModelScope.launch {
+            repository.addTracksToPlaylist(playlistId, tracks)
+            _uiMessage.value = "Added ${tracks.size} track(s) to playlist"
+        }
+    }
+
     fun removeTrackFromPlaylist(playlistId: Long, trackUri: String) {
         viewModelScope.launch {
             repository.removeTrackFromPlaylist(playlistId, trackUri)
+            _uiMessage.value = "Removed from playlist"
+        }
+    }
+
+    fun removeTracksFromPlaylist(playlistId: Long, trackUris: List<String>) {
+        if (trackUris.isEmpty()) return
+        viewModelScope.launch {
+            repository.removeTracksFromPlaylist(playlistId, trackUris)
+            _uiMessage.value = "Removed ${trackUris.size} track(s) from playlist"
+        }
+    }
+
+    fun requestDeleteAudioTracks(tracks: List<AudioTrack>) {
+        val uris = tracks.map { it.uri }.distinct()
+        if (uris.isEmpty()) return
+        requestDeleteMediaUris(uris)
+    }
+
+    fun requestDeleteVideos(videos: List<VideoItem>) {
+        val uris = videos.map { it.uri }.distinct()
+        if (uris.isEmpty()) return
+        requestDeleteMediaUris(uris)
+    }
+
+    private fun requestDeleteMediaUris(uris: List<String>) {
+        viewModelScope.launch {
+            when (val outcome = MediaDeleteHelper.deleteMediaUris(app, uris)) {
+                is MediaDeleteOutcome.Deleted -> {
+                    val deletedSet = outcome.deletedUris.toSet()
+                    stopPlaybackIfDeleted(deletedSet)
+                    repository.removeMediaFromCatalogAndDb(outcome.deletedUris)
+                    _uiMessage.value = "Deleted ${outcome.deletedUris.size} item(s)"
+                }
+                is MediaDeleteOutcome.NeedsUserConsent -> {
+                    if (outcome.alreadyDeletedUris.isNotEmpty()) {
+                        stopPlaybackIfDeleted(outcome.alreadyDeletedUris.toSet())
+                        repository.removeMediaFromCatalogAndDb(outcome.alreadyDeletedUris)
+                    }
+                    _pendingDeleteRequest.value = PendingDeleteRequest(
+                        intentSender = outcome.intentSender,
+                        pendingUris = outcome.pendingUris
+                    )
+                }
+                is MediaDeleteOutcome.Failed -> {
+                    _uiMessage.value = outcome.message
+                }
+            }
+        }
+    }
+
+    fun onMediaDeleteConsentResult(granted: Boolean) {
+        val pending = _pendingDeleteRequest.value ?: return
+        _pendingDeleteRequest.value = null
+        if (!granted) {
+            _uiMessage.value = "Delete cancelled"
+            return
+        }
+        viewModelScope.launch {
+            val deletedSet = pending.pendingUris.toSet()
+            stopPlaybackIfDeleted(deletedSet)
+            repository.removeMediaFromCatalogAndDb(pending.pendingUris)
+            _uiMessage.value = "Deleted ${pending.pendingUris.size} item(s)"
+        }
+    }
+
+    private fun stopPlaybackIfDeleted(deletedUris: Set<String>) {
+        val activeAudio = audioController.state.value.currentTrack?.uri
+        if (activeAudio != null && deletedUris.contains(activeAudio)) {
+            audioController.stopAndRelease()
+        }
+        val activeVideo = _activeVideoRequest.value?.uri
+        if (activeVideo != null && deletedUris.contains(activeVideo)) {
+            _activeVideoRequest.value = null
         }
     }
 
@@ -598,9 +724,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return null
     }
 
+    fun editNetworkStream(id: Long, name: String, url: String, engine: PlaybackEngine): String? {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return "Please enter a stream URL."
+        val schemeMatch = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*)://(.*)$").find(trimmed)
+            ?: return "Stream URL must start with http://, https://, rtsp://, or rtmp://"
+        val scheme = schemeMatch.groupValues[1].lowercase()
+        if (scheme !in setOf("http", "https", "rtsp", "rtsps", "rtmp", "rtmps")) {
+            return "Unsupported protocol \"$scheme://\"."
+        }
+        val normalizedUrl = "$scheme://${schemeMatch.groupValues[2]}"
+        viewModelScope.launch {
+            repository.updateNetworkStreamDetails(id, name, normalizedUrl, engine)
+            _uiMessage.value = "Stream updated"
+        }
+        return null
+    }
+
     fun deleteNetworkStream(id: Long) {
         viewModelScope.launch {
             repository.deleteNetworkStream(id)
+            _uiMessage.value = "Stream deleted"
+        }
+    }
+
+    fun deleteNetworkStreams(ids: List<Long>) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            repository.deleteNetworkStreams(ids)
+            _uiMessage.value = "Deleted ${ids.size} stream(s)"
         }
     }
 
@@ -611,8 +763,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun editStreamPlaylist(
+        playlistId: Long,
+        name: String,
+        sourceUrl: String?,
+        refreshAfterSave: Boolean = false
+    ) {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) {
+            _uiMessage.value = "Enter a playlist name"
+            return
+        }
+        viewModelScope.launch {
+            repository.updateStreamPlaylistDetails(playlistId, cleanName, sourceUrl)
+            _uiMessage.value = "Playlist updated"
+            if (refreshAfterSave && !sourceUrl.isNullOrBlank()) {
+                refreshStreamPlaylist(playlistId)
+            }
+        }
+    }
+
     fun deleteStreamPlaylist(playlistId: Long) {
-        viewModelScope.launch { repository.deleteStreamPlaylist(playlistId) }
+        viewModelScope.launch {
+            repository.deleteStreamPlaylist(playlistId)
+            _uiMessage.value = "Playlist deleted"
+        }
+    }
+
+    fun deleteStreamPlaylists(playlistIds: List<Long>) {
+        if (playlistIds.isEmpty()) return
+        viewModelScope.launch {
+            repository.deleteStreamPlaylists(playlistIds)
+            _uiMessage.value = "Deleted ${playlistIds.size} playlist(s)"
+        }
     }
 
     fun addStreamToPlaylist(playlistId: Long, name: String, url: String, engine: PlaybackEngine) {
@@ -623,7 +806,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteStreamPlaylistItem(itemId: Long) {
-        viewModelScope.launch { repository.deleteStreamPlaylistItem(itemId) }
+        viewModelScope.launch {
+            repository.deleteStreamPlaylistItem(itemId)
+            _uiMessage.value = "Channel deleted"
+        }
+    }
+
+    fun deleteStreamPlaylistItems(itemIds: List<Long>) {
+        if (itemIds.isEmpty()) return
+        viewModelScope.launch {
+            repository.deleteStreamPlaylistItems(itemIds)
+            _uiMessage.value = "Deleted ${itemIds.size} channel(s)"
+        }
     }
 
     fun refreshStreamPlaylist(playlistId: Long) {
@@ -847,12 +1041,64 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _xtreamState.value = XtreamBrowserState()
     }
 
+    fun editXtreamServer(
+        id: Long,
+        name: String,
+        serverUrl: String,
+        username: String,
+        password: String,
+        reconnectAfterSave: Boolean = false
+    ): String? {
+        val normalized = XtreamApiClient.normalizeServerUrl(serverUrl)
+        val cleanUser = username.trim()
+        val cleanPass = password.trim()
+        if (normalized.isBlank() || cleanUser.isBlank() || cleanPass.isBlank()) {
+            return "Enter server URL, username, and password."
+        }
+        viewModelScope.launch {
+            val updated = repository.updateXtreamServerDetails(
+                id = id,
+                name = name,
+                rawServerUrl = normalized,
+                username = cleanUser,
+                password = cleanPass
+            )
+            if (updated != null) {
+                if (_xtreamState.value.activeServer?.id == id) {
+                    _xtreamState.value = _xtreamState.value.copy(activeServer = updated)
+                }
+                _uiMessage.value = "Server \"${updated.name}\" updated"
+                if (reconnectAfterSave) {
+                    connectAndSaveXtreamServer(
+                        name = updated.name,
+                        serverUrl = updated.serverUrl,
+                        username = updated.username,
+                        password = updated.password
+                    )
+                }
+            }
+        }
+        return null
+    }
+
     fun deleteXtreamServer(id: Long) {
         viewModelScope.launch {
             repository.deleteXtreamServer(id)
             if (_xtreamState.value.activeServer?.id == id) {
                 _xtreamState.value = XtreamBrowserState()
             }
+            _uiMessage.value = "Server deleted"
+        }
+    }
+
+    fun deleteXtreamServers(ids: List<Long>) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            repository.deleteXtreamServers(ids)
+            if (_xtreamState.value.activeServer?.id in ids) {
+                _xtreamState.value = XtreamBrowserState()
+            }
+            _uiMessage.value = "Deleted ${ids.size} server(s)"
         }
     }
 
@@ -1064,10 +1310,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun hideAudioTracksToPrivate(tracks: List<AudioTrack>) {
+        if (tracks.isEmpty()) return
+        viewModelScope.launch {
+            tracks.forEach { repository.hideAudioToPrivate(it) }
+            _uiMessage.value = "Moved ${tracks.size} track(s) to Private Folder"
+        }
+    }
+
     fun hideVideoToPrivate(video: VideoItem) {
         viewModelScope.launch {
             repository.hideVideoToPrivate(video)
             _uiMessage.value = "Moved \"${video.title}\" to Private Folder"
+        }
+    }
+
+    fun hideVideosToPrivate(videos: List<VideoItem>) {
+        if (videos.isEmpty()) return
+        viewModelScope.launch {
+            videos.forEach { repository.hideVideoToPrivate(it) }
+            _uiMessage.value = "Moved ${videos.size} video(s) to Private Folder"
         }
     }
 
@@ -1363,7 +1625,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 outcome.currentVersionName,
                                 outcome.currentVersionCode
                             )
-                            _uiMessage.value = "ABIR PLAYER is up to date (v${outcome.currentVersionName})"
+                            _uiMessage.value = "You have the latest version (${outcome.currentVersionName})"
                         } else {
                             _appUpdateState.value = AppUpdateUiState.Idle
                         }

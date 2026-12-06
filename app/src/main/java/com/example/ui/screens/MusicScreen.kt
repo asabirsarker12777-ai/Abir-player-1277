@@ -1,31 +1,46 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,25 +64,43 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.example.data.local.PlaylistEntity
+import com.example.data.local.PlaylistTrackEntity
 import com.example.data.local.PlaylistWithTracks
+import com.example.data.mediastore.upgradeLegacyArtworkUri
 import com.example.model.AlbumSummary
 import com.example.model.ArtistSummary
 import com.example.model.AudioTrack
 import com.example.model.SortField
 import com.example.ui.components.AbirIcons
 import com.example.ui.components.ArtworkThumbnail
+import com.example.ui.components.BentoGradientTile
+import com.example.ui.components.ConfirmDeleteGlassDialog
 import com.example.ui.components.EmptyStateGlassCard
+import com.example.ui.components.FrostedCircleIconButton
+import com.example.ui.components.GlassMenuOption
+import com.example.ui.components.LiquidGlassActionDialog
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.MediaPermissionCard
+import com.example.ui.components.MultiSelectGlassBar
+import com.example.ui.components.PlaylistEditorGlassDialog
 import com.example.ui.components.SortSelectorBar
+import com.example.ui.components.accentGlowHalo
+import com.example.ui.components.performMenuVibration
+import com.example.ui.components.performTapVibration
 import com.example.ui.components.rememberBoundaryVibrationState
-import com.example.ui.theme.AbirOptionColors
+import com.example.ui.components.springPressScale
 import com.example.ui.theme.LocalAbirPalette
 import com.example.ui.util.formatDuration
 
@@ -79,7 +112,13 @@ private enum class MusicSubTab(val label: String) {
     FAVORITES("Favorites")
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private sealed interface MusicMenuTarget {
+    data class Track(val track: AudioTrack, val queue: List<AudioTrack>, val index: Int) : MusicMenuTarget
+    data class Playlist(val playlist: PlaylistWithTracks) : MusicMenuTarget
+    data class PlaylistTrack(val playlist: PlaylistWithTracks, val item: PlaylistTrackEntity, val index: Int) : MusicMenuTarget
+}
+
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun MusicScreen(
     tracks: List<AudioTrack>,
@@ -93,6 +132,9 @@ fun MusicScreen(
     isScanning: Boolean,
     sortField: SortField,
     sortAscending: Boolean,
+    draftPlaylistCoverUri: String?,
+    onPickPlaylistCover: () -> Unit,
+    onSetDraftPlaylistCover: (String?) -> Unit,
     onChangeSort: (SortField, Boolean) -> Unit,
     onRequestAudioPermission: () -> Unit,
     onRefreshAudio: () -> Unit,
@@ -102,13 +144,21 @@ fun MusicScreen(
     onToggleFavorite: (AudioTrack) -> Unit,
     onShareTrack: (AudioTrack) -> Unit,
     onHideTrackToPrivate: (AudioTrack) -> Unit,
-    onCreatePlaylist: (String) -> Unit,
+    onHideTracksToPrivate: (List<AudioTrack>) -> Unit,
+    onDeleteTracks: (List<AudioTrack>) -> Unit,
+    onCreatePlaylist: (name: String, coverUri: String?) -> Unit,
+    onEditPlaylist: (playlistId: Long, name: String, coverUri: String?) -> Unit,
     onDeletePlaylist: (Long) -> Unit,
     onAddTrackToPlaylist: (Long, AudioTrack) -> Unit,
+    onAddTracksToPlaylist: (Long, List<AudioTrack>) -> Unit,
     onRemoveTrackFromPlaylist: (Long, String) -> Unit,
+    onRemoveTracksFromPlaylist: (Long, List<String>) -> Unit,
     contentBottomPadding: Dp
 ) {
     val palette = LocalAbirPalette.current
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+
     var selectedSubTab by remember { mutableStateOf(MusicSubTab.TRACKS) }
     var searchQuery by remember { mutableStateOf("") }
 
@@ -116,18 +166,20 @@ fun MusicScreen(
     var selectedArtist by remember { mutableStateOf<ArtistSummary?>(null) }
     var selectedPlaylistId by remember { mutableStateOf<Long?>(null) }
 
-    var showCreatePlaylistDialog by remember { mutableStateOf(false) }
-    var newPlaylistName by remember { mutableStateOf("") }
-    var trackPendingPlaylist by remember { mutableStateOf<AudioTrack?>(null) }
+    var showPlaylistEditor by remember { mutableStateOf(false) }
+    var editingPlaylist by remember { mutableStateOf<PlaylistEntity?>(null) }
+    var tracksPendingPlaylist by remember { mutableStateOf<List<AudioTrack>>(emptyList()) }
+
+    var activeMenuTarget by remember { mutableStateOf<MusicMenuTarget?>(null) }
+    var pendingDeleteTracks by remember { mutableStateOf<List<AudioTrack>>(emptyList()) }
+    var pendingDeletePlaylist by remember { mutableStateOf<PlaylistWithTracks?>(null) }
+    var pendingBatchPlaylistRemove by remember { mutableStateOf<Pair<Long, List<String>>?>(null) }
+
+    var isMultiSelectMode by remember { mutableStateOf(false) }
+    var selectedTrackUris by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     val selectedPlaylist = remember(playlists, selectedPlaylistId) {
         playlists.firstOrNull { it.playlist.id == selectedPlaylistId }
-    }
-
-    BackHandler(enabled = selectedAlbum != null || selectedArtist != null || selectedPlaylist != null) {
-        selectedAlbum = null
-        selectedArtist = null
-        selectedPlaylistId = null
     }
 
     val filteredTracks = remember(tracks, searchQuery) {
@@ -140,133 +192,208 @@ fun MusicScreen(
         }
     }
 
+    val currentSelectableUris = remember(
+        selectedAlbum,
+        selectedArtist,
+        selectedPlaylist,
+        selectedSubTab,
+        tracks,
+        filteredTracks,
+        favorites
+    ) {
+        when {
+            selectedAlbum != null -> tracks
+                .filter { it.albumId == selectedAlbum!!.albumId && it.album == selectedAlbum!!.name }
+                .map { it.uri }
+            selectedArtist != null -> tracks
+                .filter { it.artist == selectedArtist!!.name }
+                .map { it.uri }
+            selectedPlaylist != null -> selectedPlaylist.tracks.map { it.trackUri }
+            selectedSubTab == MusicSubTab.TRACKS -> filteredTracks.map { it.uri }
+            selectedSubTab == MusicSubTab.FAVORITES -> favorites.map { it.uri }
+            else -> emptyList()
+        }
+    }
+
+    fun exitMultiSelect() {
+        isMultiSelectMode = false
+        selectedTrackUris = emptySet()
+    }
+
+    fun toggleTrackSelection(uri: String) {
+        performTapVibration(context, haptics)
+        selectedTrackUris = if (selectedTrackUris.contains(uri)) {
+            selectedTrackUris - uri
+        } else {
+            selectedTrackUris + uri
+        }
+    }
+
+    BackHandler(enabled = isMultiSelectMode || selectedAlbum != null || selectedArtist != null || selectedPlaylist != null) {
+        when {
+            isMultiSelectMode -> exitMultiSelect()
+            else -> {
+                selectedAlbum = null
+                selectedArtist = null
+                selectedPlaylistId = null
+            }
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Transparent)
     ) {
-        // Header (bold title only)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                if (selectedAlbum != null || selectedArtist != null || selectedPlaylist != null) {
-                    IconButton(onClick = {
-                        selectedAlbum = null
-                        selectedArtist = null
-                        selectedPlaylistId = null
-                    }) {
-                        Icon(
-                            imageVector = AbirIcons.ArrowBack,
-                            contentDescription = "Back",
-                            tint = palette.accent
-                        )
-                    }
-                }
-                Text(
-                    text = when {
-                        selectedAlbum != null -> selectedAlbum!!.name
-                        selectedArtist != null -> selectedArtist!!.name
-                        selectedPlaylist != null -> selectedPlaylist.playlist.name
-                        else -> "Music"
-                    },
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = palette.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = onPickSafAudio,
-                    modifier = Modifier.testTag("music_pick_saf_button")
-                ) {
-                    Icon(
-                        imageVector = AbirIcons.FolderOpen,
-                        contentDescription = "Open Audio File",
-                        tint = palette.accent
-                    )
-                }
-                IconButton(
-                    onClick = { if (hasAudioPermission) onRefreshAudio() else onRequestAudioPermission() },
-                    modifier = Modifier.testTag("music_rescan_button")
-                ) {
-                    if (isScanning) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            color = palette.accent,
-                            strokeWidth = 2.dp
-                        )
-                    } else {
-                        Icon(
-                            imageVector = AbirIcons.Refresh,
-                            contentDescription = "Scan Music",
-                            tint = palette.accent
-                        )
-                    }
-                }
-            }
-        }
-
-        if (selectedAlbum == null && selectedArtist == null && selectedPlaylist == null) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+        // Lyrically Header (hidden when inside full-bleed Playlist Detail, shown everywhere else)
+        if (selectedPlaylist == null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                items(MusicSubTab.entries) { tab ->
-                    LiquidGlassChip(
-                        label = tab.label,
-                        selected = tab == selectedSubTab,
-                        onClick = { selectedSubTab = tab },
-                        modifier = Modifier.testTag("music_tab_${tab.name.lowercase()}")
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    if (selectedAlbum != null || selectedArtist != null) {
+                        FrostedCircleIconButton(
+                            icon = AbirIcons.ArrowBack,
+                            contentDescription = "Back",
+                            onClick = {
+                                exitMultiSelect()
+                                selectedAlbum = null
+                                selectedArtist = null
+                            }
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                    }
+                    Text(
+                        text = when {
+                            selectedAlbum != null -> selectedAlbum!!.name
+                            selectedArtist != null -> selectedArtist!!.name
+                            else -> "Library"
+                        },
+                        style = MaterialTheme.typography.displaySmall,
+                        fontWeight = FontWeight.Black,
+                        color = palette.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-            }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            if (selectedSubTab == MusicSubTab.TRACKS) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("Search tracks", fontWeight = FontWeight.Bold) },
-                    leadingIcon = {
-                        Icon(AbirIcons.Search, contentDescription = null, tint = palette.accent)
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(18.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = palette.accent,
-                        unfocusedBorderColor = palette.glassBorder,
-                        focusedContainerColor = palette.glassSurface,
-                        unfocusedContainerColor = palette.glassSurface
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .testTag("music_search_input")
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                SortSelectorBar(
-                    selectedField = sortField,
-                    ascending = sortAscending,
-                    onSelectSort = onChangeSort
-                )
-                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (currentSelectableUris.isNotEmpty()) {
+                        FrostedCircleIconButton(
+                            icon = AbirIcons.SelectAll,
+                            contentDescription = if (isMultiSelectMode) "Exit Multi-Select" else "Select Multiple",
+                            tint = if (isMultiSelectMode) palette.accent else palette.textPrimary,
+                            onClick = {
+                                if (isMultiSelectMode) exitMultiSelect() else isMultiSelectMode = true
+                            },
+                            modifier = Modifier.testTag("music_multi_select_toggle")
+                        )
+                    }
+                    FrostedCircleIconButton(
+                        icon = AbirIcons.Add,
+                        contentDescription = "Create Playlist",
+                        onClick = {
+                            editingPlaylist = null
+                            onSetDraftPlaylistCover(null)
+                            showPlaylistEditor = true
+                        }
+                    )
+                    FrostedCircleIconButton(
+                        icon = AbirIcons.FolderOpen,
+                        contentDescription = "Open Audio File",
+                        onClick = onPickSafAudio,
+                        modifier = Modifier.testTag("music_pick_saf_button")
+                    )
+                    IconButton(
+                        onClick = {
+                            performTapVibration(context, haptics)
+                            if (hasAudioPermission) onRefreshAudio() else onRequestAudioPermission()
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(if (palette.isDark) Color(0x9914141C) else Color(0xE0FFFFFF))
+                            .border(0.9.dp, if (palette.isDark) palette.glassHighlight else palette.glassBorder, CircleShape)
+                            .testTag("music_rescan_button")
+                    ) {
+                        if (isScanning) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = palette.textPrimary,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = AbirIcons.Refresh,
+                                contentDescription = "Scan Music",
+                                tint = palette.textPrimary
+                            )
+                        }
+                    }
+                }
             }
         }
 
-        val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
+        if (isMultiSelectMode) {
+            val selectedTracksResolved = remember(selectedTrackUris, tracks, favorites, selectedPlaylist) {
+                val trackMap = (tracks + favorites).associateBy { it.uri }
+                val plMap = selectedPlaylist?.tracks?.associateBy { it.trackUri }.orEmpty()
+                selectedTrackUris.mapNotNull { uri ->
+                    trackMap[uri] ?: plMap[uri]?.toAudioTrack(selectedPlaylist?.playlist?.name ?: "Playlist")
+                }
+            }
+            MultiSelectGlassBar(
+                selectedCount = selectedTrackUris.size,
+                allSelected = currentSelectableUris.isNotEmpty() && selectedTrackUris.containsAll(currentSelectableUris),
+                onToggleSelectAll = {
+                    selectedTrackUris = if (selectedTrackUris.containsAll(currentSelectableUris)) {
+                        emptySet()
+                    } else {
+                        currentSelectableUris.toSet()
+                    }
+                },
+                onClose = ::exitMultiSelect,
+                secondaryActionLabel = if (selectedPlaylist != null) "Remove" else "Playlist",
+                secondaryActionIcon = if (selectedPlaylist != null) AbirIcons.Close else AbirIcons.PlaylistAdd,
+                onSecondaryAction = {
+                    if (selectedPlaylist != null) {
+                        pendingBatchPlaylistRemove = selectedPlaylist.playlist.id to selectedTrackUris.toList()
+                    } else {
+                        tracksPendingPlaylist = selectedTracksResolved
+                    }
+                },
+                tertiaryActionLabel = if (selectedPlaylist == null) "Private" else null,
+                tertiaryActionIcon = if (selectedPlaylist == null) AbirIcons.Lock else null,
+                onTertiaryAction = if (selectedPlaylist == null) {
+                    {
+                        onHideTracksToPrivate(selectedTracksResolved)
+                        exitMultiSelect()
+                    }
+                } else null,
+                onDeleteSelected = {
+                    pendingDeleteTracks = selectedTracksResolved
+                },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+        }
+
+        val viewKey = when {
+            selectedPlaylist != null -> "playlist_${selectedPlaylist.playlist.id}"
+            selectedAlbum != null -> "album_${selectedAlbum!!.albumId}"
+            selectedArtist != null -> "artist_${selectedArtist!!.name}"
+            else -> "tab_${selectedSubTab.name}"
+        }
+
         val pullState = rememberPullToRefreshState()
-        val musicTint = palette.optionTint(AbirOptionColors.MusicRose, AbirOptionColors.MusicPlum)
-        val artistTint = palette.optionTint(AbirOptionColors.NetworkIndigo, AbirOptionColors.OutputViolet)
-        val playlistTint = palette.optionTint(AbirOptionColors.AudioFileEmerald, AbirOptionColors.AudioFileTeal)
 
         PullToRefreshBox(
             isRefreshing = isScanning,
@@ -283,433 +410,1111 @@ fun MusicScreen(
             },
             modifier = Modifier.fillMaxSize()
         ) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .nestedScroll(boundaryNestedScroll),
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 6.dp,
-                    bottom = contentBottomPadding
-                ),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-            if (!hasAudioPermission && tracks.isEmpty()) {
-                item {
-                    MediaPermissionCard(
-                        title = "Local Audio",
-                        onGrantPermission = onRequestAudioPermission,
-                        onPickWithSaf = onPickSafAudio
-                    )
-                }
-            }
+            // Directional horizontal slide transition between sub-views (matching Lyrically videos)
+            AnimatedContent(
+                targetState = viewKey,
+                transitionSpec = {
+                    val isDrillDown = targetState.startsWith("playlist_") ||
+                        targetState.startsWith("album_") ||
+                        targetState.startsWith("artist_")
+                    val sign = if (isDrillDown) 1 else -1
+                    (slideInHorizontally(
+                        animationSpec = spring(
+                            dampingRatio = 0.86f,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    ) { fullWidth -> sign * fullWidth / 2 } + fadeIn()) togetherWith
+                        (slideOutHorizontally(
+                            animationSpec = spring(
+                                dampingRatio = 0.88f,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
+                        ) { fullWidth -> -sign * fullWidth / 3 } + fadeOut())
+                },
+                label = "musicSubViewSlide"
+            ) { _ ->
+                val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
 
-            when {
-                selectedAlbum != null -> {
-                    val albumTracks = tracks.filter { it.albumId == selectedAlbum!!.albumId && it.album == selectedAlbum!!.name }
-                    item {
-                        PlayAllHeaderRow(
-                            countLabel = "${albumTracks.size} Tracks",
-                            onPlayAll = { if (albumTracks.isNotEmpty()) onPlayQueue(albumTracks, 0) }
-                        )
-                    }
-                    itemsIndexed(albumTracks, key = { _, t -> t.uri }) { index, track ->
-                        AudioTrackRow(
-                            track = track,
-                            isActive = track.uri == activeTrackUri,
-                            isFavorite = favoriteUris.contains(track.uri),
-                            onPlay = { onPlayQueue(albumTracks, index) },
-                            onToggleFavorite = { onToggleFavorite(track) },
-                            onAddToPlaylist = { trackPendingPlaylist = track },
-                            onShare = { onShareTrack(track) },
-                            onHideToPrivate = { onHideTrackToPrivate(track) }
-                        )
-                    }
-                }
-
-                selectedArtist != null -> {
-                    val artistTracks = tracks.filter { it.artist == selectedArtist!!.name }
-                    item {
-                        PlayAllHeaderRow(
-                            countLabel = "${artistTracks.size} Tracks",
-                            onPlayAll = { if (artistTracks.isNotEmpty()) onPlayQueue(artistTracks, 0) }
-                        )
-                    }
-                    itemsIndexed(artistTracks, key = { _, t -> t.uri }) { index, track ->
-                        AudioTrackRow(
-                            track = track,
-                            isActive = track.uri == activeTrackUri,
-                            isFavorite = favoriteUris.contains(track.uri),
-                            onPlay = { onPlayQueue(artistTracks, index) },
-                            onToggleFavorite = { onToggleFavorite(track) },
-                            onAddToPlaylist = { trackPendingPlaylist = track },
-                            onShare = { onShareTrack(track) },
-                            onHideToPrivate = { onHideTrackToPrivate(track) }
-                        )
-                    }
-                }
-
-                selectedPlaylist != null -> {
-                    item {
-                        PlayAllHeaderRow(
-                            countLabel = "${selectedPlaylist.tracks.size} Songs",
-                            onPlayAll = { onPlayPlaylist(selectedPlaylist, 0) }
-                        )
-                    }
-                    if (selectedPlaylist.tracks.isEmpty()) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .nestedScroll(boundaryNestedScroll),
+                    contentPadding = PaddingValues(
+                        bottom = contentBottomPadding
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (!hasAudioPermission && tracks.isEmpty()) {
                         item {
-                            EmptyStateGlassCard(
-                                icon = AbirIcons.QueueMusic,
-                                title = "Empty Playlist"
+                            MediaPermissionCard(
+                                title = "Local Audio",
+                                onGrantPermission = onRequestAudioPermission,
+                                onPickWithSaf = onPickSafAudio,
+                                modifier = Modifier.padding(horizontal = 16.dp)
                             )
                         }
-                    } else {
-                        itemsIndexed(selectedPlaylist.tracks, key = { _, t -> t.trackUri }) { index, item ->
-                            LiquidGlassCard(
-                                cornerRadius = 18.dp,
-                                onClick = { onPlayPlaylist(selectedPlaylist, index) }
-                            ) {
-                                Row(
+                    }
+
+                    when {
+                        selectedAlbum != null -> {
+                            val albumTracks = tracks.filter {
+                                it.albumId == selectedAlbum!!.albumId && it.album == selectedAlbum!!.name
+                            }
+                            item {
+                                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                    PlayAllHeaderRow(
+                                        countLabel = "${albumTracks.size} Tracks",
+                                        onPlayAll = { if (albumTracks.isNotEmpty()) onPlayQueue(albumTracks, 0) }
+                                    )
+                                }
+                            }
+                            itemsIndexed(albumTracks, key = { _, t -> t.uri }) { index, track ->
+                                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                    AudioTrackRow(
+                                        track = track,
+                                        isActive = track.uri == activeTrackUri,
+                                        isFavorite = favoriteUris.contains(track.uri),
+                                        isMultiSelectMode = isMultiSelectMode,
+                                        isSelected = selectedTrackUris.contains(track.uri),
+                                        onClick = {
+                                            if (isMultiSelectMode) toggleTrackSelection(track.uri)
+                                            else onPlayQueue(albumTracks, index)
+                                        },
+                                        onToggleFavorite = { onToggleFavorite(track) },
+                                        onOpenMenu = {
+                                            activeMenuTarget = MusicMenuTarget.Track(track, albumTracks, index)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        selectedArtist != null -> {
+                            val artistTracks = tracks.filter { it.artist == selectedArtist!!.name }
+                            item {
+                                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                    PlayAllHeaderRow(
+                                        countLabel = "${artistTracks.size} Tracks",
+                                        onPlayAll = { if (artistTracks.isNotEmpty()) onPlayQueue(artistTracks, 0) }
+                                    )
+                                }
+                            }
+                            itemsIndexed(artistTracks, key = { _, t -> t.uri }) { index, track ->
+                                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                    AudioTrackRow(
+                                        track = track,
+                                        isActive = track.uri == activeTrackUri,
+                                        isFavorite = favoriteUris.contains(track.uri),
+                                        isMultiSelectMode = isMultiSelectMode,
+                                        isSelected = selectedTrackUris.contains(track.uri),
+                                        onClick = {
+                                            if (isMultiSelectMode) toggleTrackSelection(track.uri)
+                                            else onPlayQueue(artistTracks, index)
+                                        },
+                                        onToggleFavorite = { onToggleFavorite(track) },
+                                        onOpenMenu = {
+                                            activeMenuTarget = MusicMenuTarget.Track(track, artistTracks, index)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        selectedPlaylist != null -> {
+                            val coverUri = selectedPlaylist.playlist.coverUri
+                                ?: selectedPlaylist.tracks.firstOrNull()?.artworkUri
+                            // Full-bleed Lyrically Playlist Detail Header (matching AR'AF'S PE'ACE in video 4)
+                            item {
+                                Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                        .height(310.dp)
                                 ) {
-                                    ArtworkThumbnail(
-                                        artworkUri = item.artworkUri,
-                                        contentDescription = item.title,
-                                        modifier = Modifier.size(46.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = item.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = palette.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    IconButton(onClick = {
-                                        onRemoveTrackFromPlaylist(selectedPlaylist.playlist.id, item.trackUri)
-                                    }) {
-                                        Icon(
-                                            imageVector = AbirIcons.DeleteOutline,
-                                            contentDescription = "Remove from playlist",
-                                            tint = palette.textSecondary
+                                    if (!coverUri.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = coverUri,
+                                            contentDescription = selectedPlaylist.playlist.name,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(
+                                                    Brush.linearGradient(
+                                                        listOf(Color(0xFF0E4D64), Color(0xFF091826))
+                                                    )
+                                                )
                                         )
                                     }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                selectedSubTab == MusicSubTab.TRACKS -> {
-                    if (filteredTracks.isEmpty() && hasAudioPermission) {
-                        item {
-                            EmptyStateGlassCard(
-                                icon = AbirIcons.MusicNote,
-                                title = "No Audio Found",
-                                actionLabel = "Open File",
-                                onAction = onPickSafAudio
-                            )
-                        }
-                    } else {
-                        itemsIndexed(filteredTracks, key = { _, t -> t.uri }) { index, track ->
-                            AudioTrackRow(
-                                track = track,
-                                isActive = track.uri == activeTrackUri,
-                                isFavorite = favoriteUris.contains(track.uri),
-                                onPlay = { onPlayQueue(filteredTracks, index) },
-                                onToggleFavorite = { onToggleFavorite(track) },
-                                onAddToPlaylist = { trackPendingPlaylist = track },
-                                onShare = { onShareTrack(track) },
-                                onHideToPrivate = { onHideTrackToPrivate(track) }
-                            )
-                        }
-                    }
-                }
-
-                selectedSubTab == MusicSubTab.ALBUMS -> {
-                    if (albums.isEmpty()) {
-                        item {
-                            EmptyStateGlassCard(
-                                icon = AbirIcons.Album,
-                                title = "No Albums"
-                            )
-                        }
-                    } else {
-                        items(albums, key = { "${it.albumId}_${it.name}" }) { album ->
-                            LiquidGlassCard(
-                                cornerRadius = 20.dp,
-                                gradientColors = musicTint.gradientColors,
-                                borderAccentColor = musicTint.accent,
-                                onClick = { selectedAlbum = album }
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    ArtworkThumbnail(
-                                        artworkUri = album.artworkUri,
-                                        contentDescription = album.name,
-                                        modifier = Modifier.size(54.dp),
-                                        cornerRadius = 14.dp
-                                    )
-                                    Spacer(modifier = Modifier.width(14.dp))
-                                    Text(
-                                        text = album.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = palette.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Icon(
-                                        imageVector = AbirIcons.PlayArrow,
-                                        contentDescription = "Open Album",
-                                        tint = musicTint.accent
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                selectedSubTab == MusicSubTab.ARTISTS -> {
-                    if (artists.isEmpty()) {
-                        item {
-                            EmptyStateGlassCard(
-                                icon = AbirIcons.Person,
-                                title = "No Artists"
-                            )
-                        }
-                    } else {
-                        items(artists, key = { it.name }) { artist ->
-                            LiquidGlassCard(
-                                cornerRadius = 20.dp,
-                                gradientColors = artistTint.gradientColors,
-                                borderAccentColor = artistTint.accent,
-                                onClick = { selectedArtist = artist }
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(44.dp)
-                                            .clip(CircleShape)
+                                            .fillMaxSize()
                                             .background(
-                                                Brush.linearGradient(
-                                                    listOf(AbirOptionColors.NetworkIndigo, AbirOptionColors.OutputViolet)
+                                                Brush.verticalGradient(
+                                                    colorStops = if (palette.isDark) {
+                                                        arrayOf(
+                                                            0.0f to Color.Black.copy(alpha = 0.25f),
+                                                            0.55f to palette.background.copy(alpha = 0.72f),
+                                                            1.0f to palette.background
+                                                        )
+                                                    } else {
+                                                        arrayOf(
+                                                            0.0f to palette.background.copy(alpha = 0.34f),
+                                                            0.55f to palette.background.copy(alpha = 0.80f),
+                                                            1.0f to palette.background
+                                                        )
+                                                    }
                                                 )
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = AbirIcons.Person,
-                                            contentDescription = null,
-                                            tint = Color.White
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(14.dp))
-                                    Text(
-                                        text = artist.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = palette.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
+                                            )
                                     )
+
+                                    val heroBtnBg = if (palette.isDark) Color(0x8A121218) else Color(0xE0FFFFFF)
+                                    val heroBtnTint = if (palette.isDark) Color.White else palette.textPrimary
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .statusBarsPadding()
+                                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                                            .align(Alignment.TopCenter),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        FrostedCircleIconButton(
+                                            icon = AbirIcons.ArrowBack,
+                                            contentDescription = "Back",
+                                            tint = heroBtnTint,
+                                            containerColor = heroBtnBg,
+                                            onClick = {
+                                                exitMultiSelect()
+                                                selectedPlaylistId = null
+                                            }
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            if (selectedPlaylist.tracks.isNotEmpty()) {
+                                                FrostedCircleIconButton(
+                                                    icon = AbirIcons.SelectAll,
+                                                    contentDescription = "Select Multiple",
+                                                    tint = if (isMultiSelectMode) palette.accent else heroBtnTint,
+                                                    containerColor = heroBtnBg,
+                                                    onClick = {
+                                                        if (isMultiSelectMode) exitMultiSelect()
+                                                        else isMultiSelectMode = true
+                                                    },
+                                                    modifier = Modifier.testTag("music_multi_select_toggle")
+                                                )
+                                            }
+                                            FrostedCircleIconButton(
+                                                icon = AbirIcons.MoreVert,
+                                                contentDescription = "Playlist Options",
+                                                tint = heroBtnTint,
+                                                containerColor = heroBtnBg,
+                                                onClick = { activeMenuTarget = MusicMenuTarget.Playlist(selectedPlaylist) }
+                                            )
+                                        }
+                                    }
+
+                                    Column(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text(
+                                            text = selectedPlaylist.playlist.name,
+                                            style = MaterialTheme.typography.headlineMedium,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = palette.textPrimary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = "${selectedPlaylist.tracks.size} songs",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = palette.textSecondary
+                                        )
+                                        Spacer(modifier = Modifier.height(14.dp))
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Button(
+                                                onClick = { onPlayPlaylist(selectedPlaylist, 0) },
+                                                enabled = selectedPlaylist.tracks.isNotEmpty(),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = palette.accent,
+                                                    contentColor = palette.onAccent
+                                                ),
+                                                shape = RoundedCornerShape(24.dp),
+                                                contentPadding = PaddingValues(horizontal = 26.dp, vertical = 12.dp),
+                                                modifier = Modifier
+                                                    .accentGlowHalo(palette.accentGlow, cornerRadius = 24.dp, spread = 4.dp)
+                                                    .defaultMinSize(minHeight = 48.dp)
+                                            ) {
+                                                Icon(AbirIcons.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text("Play", fontWeight = FontWeight.ExtraBold)
+                                            }
+                                            FrostedCircleIconButton(
+                                                icon = AbirIcons.Edit,
+                                                contentDescription = "Edit Playlist",
+                                                onClick = {
+                                                    editingPlaylist = selectedPlaylist.playlist
+                                                    onSetDraftPlaylistCover(selectedPlaylist.playlist.coverUri)
+                                                    showPlaylistEditor = true
+                                                },
+                                                modifier = Modifier.testTag("playlist_edit_details_button")
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (selectedPlaylist.tracks.isEmpty()) {
+                                item {
+                                    EmptyStateGlassCard(
+                                        icon = AbirIcons.QueueMusic,
+                                        title = "Empty Playlist",
+                                        modifier = Modifier.padding(horizontal = 16.dp)
+                                    )
+                                }
+                            } else {
+                                itemsIndexed(selectedPlaylist.tracks, key = { _, t -> t.trackUri }) { index, item ->
+                                    val isSel = selectedTrackUris.contains(item.trackUri)
+                                    val rowInteraction = remember { MutableInteractionSource() }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp)
+                                            .springPressScale(rowInteraction, pressedScale = 0.98f)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(if (isSel) palette.accentContainer else Color.Transparent)
+                                            .combinedClickable(
+                                                interactionSource = rowInteraction,
+                                                indication = androidx.compose.material3.ripple(),
+                                                onClick = {
+                                                    if (isMultiSelectMode) toggleTrackSelection(item.trackUri)
+                                                    else onPlayPlaylist(selectedPlaylist, index)
+                                                },
+                                                onLongClick = {
+                                                    performMenuVibration(context, haptics)
+                                                    if (isMultiSelectMode) toggleTrackSelection(item.trackUri)
+                                                    else activeMenuTarget = MusicMenuTarget.PlaylistTrack(selectedPlaylist, item, index)
+                                                }
+                                            )
+                                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (isMultiSelectMode) {
+                                            Icon(
+                                                imageVector = if (isSel) AbirIcons.CheckCircle else AbirIcons.RadioButtonUnchecked,
+                                                contentDescription = if (isSel) "Selected" else "Not selected",
+                                                tint = if (isSel) palette.accent else palette.textSecondary,
+                                                modifier = Modifier.size(24.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                        }
+                                        ArtworkThumbnail(
+                                            artworkUri = item.artworkUri,
+                                            contentDescription = item.title,
+                                            modifier = Modifier.size(48.dp),
+                                            cornerRadius = 10.dp
+                                        )
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = item.title,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = palette.textPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${item.artist} • ${formatDuration(item.durationMs)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = palette.textSecondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        if (!isMultiSelectMode) {
+                                            IconButton(
+                                                onClick = {
+                                                    activeMenuTarget = MusicMenuTarget.PlaylistTrack(selectedPlaylist, item, index)
+                                                },
+                                                modifier = Modifier.size(48.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = AbirIcons.MoreVert,
+                                                    contentDescription = "More Options",
+                                                    tint = palette.textSecondary
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
-                    }
-                }
 
-                selectedSubTab == MusicSubTab.PLAYLISTS -> {
-                    item {
-                        Button(
-                            onClick = { showCreatePlaylistDialog = true },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = palette.accent,
-                                contentColor = palette.onAccent
-                            ),
-                            shape = RoundedCornerShape(18.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("create_playlist_button")
-                        ) {
-                            Icon(AbirIcons.Add, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Create Playlist", fontWeight = FontWeight.ExtraBold)
-                        }
-                    }
-                    if (playlists.isEmpty()) {
-                        item {
-                            EmptyStateGlassCard(
-                                icon = AbirIcons.QueueMusic,
-                                title = "No Playlists"
-                            )
-                        }
-                    } else {
-                        items(playlists, key = { it.playlist.id }) { pl ->
-                            LiquidGlassCard(
-                                cornerRadius = 20.dp,
-                                gradientColors = playlistTint.gradientColors,
-                                borderAccentColor = playlistTint.accent,
-                                onClick = { selectedPlaylistId = pl.playlist.id }
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                        else -> {
+                            // Lyrically Stats Hero Card + 2-Column Colored Bento Grid + Sub-Tab Chips
+                            item {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
+                                    // Swipeable Lyrically Stats Carousel with animated pagination dots (matching 00:02-00:04)
+                                    val statsPagerState = rememberPagerState(pageCount = { 3 })
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        HorizontalPager(
+                                            state = statsPagerState,
+                                            pageSpacing = 12.dp,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) { statsPage ->
+                                            val pageHeadline = when (statsPage) {
+                                                0 -> "YOUR MUSIC LIBRARY"
+                                                1 -> "PLAYLISTS & LIKED"
+                                                else -> "ALBUMS & ARTISTS"
+                                            }
+                                            val pageCountText = when (statsPage) {
+                                                0 -> "${tracks.size}"
+                                                1 -> "${playlists.size + favorites.size}"
+                                                else -> "${albums.size}"
+                                            }
+                                            val pageSubText = when (statsPage) {
+                                                0 -> "${playlists.size} playlists • ${favorites.size} liked • ${albums.size} albums"
+                                                1 -> "${favorites.size} liked songs • ${playlists.size} playlists"
+                                                else -> "${albums.size} albums • ${artists.size} artists on device"
+                                            }
+                                            LiquidGlassCard(
+                                                cornerRadius = 24.dp,
+                                                gradientColors = if (palette.isDark) {
+                                                    listOf(Color(0xBA14151C), Color(0xCC07070A))
+                                                } else null,
+                                                onClick = {
+                                                    when (statsPage) {
+                                                        0 -> if (tracks.isNotEmpty()) onPlayQueue(tracks, 0)
+                                                        1 -> selectedSubTab = MusicSubTab.PLAYLISTS
+                                                        else -> selectedSubTab = MusicSubTab.ALBUMS
+                                                    }
+                                                }
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(18.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = pageHeadline,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = palette.textSecondary
+                                                        )
+                                                        Spacer(modifier = Modifier.height(6.dp))
+                                                        Text(
+                                                            text = pageCountText,
+                                                            style = MaterialTheme.typography.displaySmall,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            color = palette.textPrimary
+                                                        )
+                                                        Text(
+                                                            text = pageSubText,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = palette.textSecondary,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                    Spacer(modifier = Modifier.width(12.dp))
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(72.dp)
+                                                            .clip(CircleShape)
+                                                            .border(1.5.dp, palette.glassHighlight, CircleShape),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        ArtworkThumbnail(
+                                                            artworkUri = tracks.getOrNull(statsPage)?.artworkUri
+                                                                ?: tracks.firstOrNull()?.artworkUri,
+                                                            contentDescription = "Library Spotlight",
+                                                            modifier = Modifier.fillMaxSize(),
+                                                            cornerRadius = 36.dp
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            repeat(3) { idx ->
+                                                val isActive = statsPagerState.currentPage == idx
+                                                val dotW by animateDpAsState(
+                                                    targetValue = if (isActive) 18.dp else 6.dp,
+                                                    animationSpec = spring(
+                                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                        stiffness = Spring.StiffnessMedium
+                                                    ),
+                                                    label = "statsDot_$idx"
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .width(dotW)
+                                                        .height(6.dp)
+                                                        .clip(CircleShape)
+                                                        .background(
+                                                            if (isActive) palette.textPrimary
+                                                            else palette.textSecondary.copy(alpha = 0.4f)
+                                                        )
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    // 2-Column Vibrant Lyrically Bento Grid
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        BentoGradientTile(
+                                            title = "Liked",
+                                            subtitle = "${favorites.size} songs",
+                                            icon = AbirIcons.Favorite,
+                                            gradientColors = listOf(Color(0xFFF43F5E), Color(0xFFBE123C)),
+                                            onClick = {
+                                                exitMultiSelect()
+                                                selectedSubTab = MusicSubTab.FAVORITES
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        BentoGradientTile(
+                                            title = "Playlists",
+                                            subtitle = "${playlists.size} lists",
+                                            icon = AbirIcons.QueueMusic,
+                                            gradientColors = listOf(Color(0xFF0E7490), Color(0xFF164E63)),
+                                            onClick = {
+                                                exitMultiSelect()
+                                                selectedSubTab = MusicSubTab.PLAYLISTS
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        BentoGradientTile(
+                                            title = "On your device",
+                                            subtitle = "${tracks.size} songs",
+                                            icon = AbirIcons.Folder,
+                                            gradientColors = listOf(Color(0xFF3B5BDB), Color(0xFF2B3A9E)),
+                                            onClick = {
+                                                exitMultiSelect()
+                                                selectedSubTab = MusicSubTab.TRACKS
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        BentoGradientTile(
+                                            title = "Albums",
+                                            subtitle = "${albums.size} albums",
+                                            icon = AbirIcons.Album,
+                                            gradientColors = listOf(Color(0xFFD97706), Color(0xFF92400E)),
+                                            onClick = {
+                                                exitMultiSelect()
+                                                selectedSubTab = MusicSubTab.ALBUMS
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+
+                                    // Sub-tab pill bar inside frosted Liquid Glass capsule
                                     Box(
                                         modifier = Modifier
-                                            .size(44.dp)
-                                            .clip(RoundedCornerShape(12.dp))
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(22.dp))
                                             .background(
-                                                Brush.linearGradient(
-                                                    listOf(AbirOptionColors.AudioFileEmerald, AbirOptionColors.AudioFileTeal)
+                                                Brush.verticalGradient(
+                                                    listOf(
+                                                        palette.glassSurface,
+                                                        palette.glassSurfaceElevated.copy(alpha = 0.78f)
+                                                    )
                                                 )
-                                            ),
-                                        contentAlignment = Alignment.Center
+                                            )
+                                            .border(
+                                                0.95.dp,
+                                                Brush.verticalGradient(
+                                                    listOf(
+                                                        palette.glassHighlight.copy(alpha = if (palette.isDark) 0.65f else 0.95f),
+                                                        palette.glassBorder
+                                                    )
+                                                ),
+                                                RoundedCornerShape(22.dp)
+                                            )
+                                            .padding(4.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = AbirIcons.QueueMusic,
-                                            contentDescription = null,
-                                            tint = Color.White
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = pl.playlist.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = palette.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = "${pl.tracks.size}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = playlistTint.accent
-                                    )
-                                    IconButton(onClick = { onDeletePlaylist(pl.playlist.id) }) {
-                                        Icon(
-                                            imageVector = AbirIcons.DeleteOutline,
-                                            contentDescription = "Delete Playlist",
-                                            tint = palette.textSecondary
-                                        )
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            items(MusicSubTab.entries) { tab ->
+                                                LiquidGlassChip(
+                                                    label = tab.label,
+                                                    selected = tab == selectedSubTab,
+                                                    onClick = {
+                                                        exitMultiSelect()
+                                                        selectedSubTab = tab
+                                                    },
+                                                    modifier = Modifier.testTag("music_tab_${tab.name.lowercase()}")
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
-                        }
-                    }
-                }
 
-                selectedSubTab == MusicSubTab.FAVORITES -> {
-                    if (favorites.isEmpty()) {
-                        item {
-                            EmptyStateGlassCard(
-                                icon = AbirIcons.Favorite,
-                                title = "No Favorites"
-                            )
-                        }
-                    } else {
-                        item {
-                            PlayAllHeaderRow(
-                                countLabel = "${favorites.size} Favorites",
-                                onPlayAll = { onPlayQueue(favorites, 0) }
-                            )
-                        }
-                        itemsIndexed(favorites, key = { _, t -> t.uri }) { index, track ->
-                            AudioTrackRow(
-                                track = track,
-                                isActive = track.uri == activeTrackUri,
-                                isFavorite = true,
-                                onPlay = { onPlayQueue(favorites, index) },
-                                onToggleFavorite = { onToggleFavorite(track) },
-                                onAddToPlaylist = { trackPendingPlaylist = track },
-                                onShare = { onShareTrack(track) },
-                                onHideToPrivate = { onHideTrackToPrivate(track) }
-                            )
+                            when (selectedSubTab) {
+                                MusicSubTab.TRACKS -> {
+                                    item {
+                                        Column(
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            OutlinedTextField(
+                                                value = searchQuery,
+                                                onValueChange = { searchQuery = it },
+                                                placeholder = {
+                                                    Text(
+                                                        "Search tracks",
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = palette.textSecondary
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(AbirIcons.Search, contentDescription = null, tint = palette.textSecondary)
+                                                },
+                                                singleLine = true,
+                                                shape = RoundedCornerShape(22.dp),
+                                                colors = OutlinedTextFieldDefaults.colors(
+                                                    focusedTextColor = palette.textPrimary,
+                                                    unfocusedTextColor = palette.textPrimary,
+                                                    cursorColor = palette.accent,
+                                                    focusedBorderColor = palette.accent,
+                                                    unfocusedBorderColor = palette.glassBorder,
+                                                    focusedContainerColor = palette.glassSurface,
+                                                    unfocusedContainerColor = palette.glassSurface
+                                                ),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 16.dp)
+                                                    .testTag("music_search_input")
+                                            )
+                                            SortSelectorBar(
+                                                selectedField = sortField,
+                                                ascending = sortAscending,
+                                                onSelectSort = onChangeSort
+                                            )
+                                        }
+                                    }
+                                    if (filteredTracks.isEmpty() && hasAudioPermission) {
+                                        item {
+                                            EmptyStateGlassCard(
+                                                icon = AbirIcons.MusicNote,
+                                                title = "No Audio Found",
+                                                actionLabel = "Open File",
+                                                onAction = onPickSafAudio,
+                                                modifier = Modifier.padding(horizontal = 16.dp)
+                                            )
+                                        }
+                                    } else {
+                                        itemsIndexed(filteredTracks, key = { _, t -> t.uri }) { index, track ->
+                                            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                                AudioTrackRow(
+                                                    track = track,
+                                                    isActive = track.uri == activeTrackUri,
+                                                    isFavorite = favoriteUris.contains(track.uri),
+                                                    isMultiSelectMode = isMultiSelectMode,
+                                                    isSelected = selectedTrackUris.contains(track.uri),
+                                                    onClick = {
+                                                        if (isMultiSelectMode) toggleTrackSelection(track.uri)
+                                                        else onPlayQueue(filteredTracks, index)
+                                                    },
+                                                    onToggleFavorite = { onToggleFavorite(track) },
+                                                    onOpenMenu = {
+                                                        activeMenuTarget = MusicMenuTarget.Track(track, filteredTracks, index)
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                MusicSubTab.ALBUMS -> {
+                                    if (albums.isEmpty()) {
+                                        item {
+                                            EmptyStateGlassCard(
+                                                icon = AbirIcons.Album,
+                                                title = "No Albums",
+                                                modifier = Modifier.padding(horizontal = 16.dp)
+                                            )
+                                        }
+                                    } else {
+                                        items(albums, key = { "${it.albumId}_${it.name}" }) { album ->
+                                            LiquidGlassCard(
+                                                modifier = Modifier.padding(horizontal = 16.dp),
+                                                cornerRadius = 20.dp,
+                                                onClick = { selectedAlbum = album }
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(12.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    ArtworkThumbnail(
+                                                        artworkUri = album.artworkUri,
+                                                        contentDescription = album.name,
+                                                        modifier = Modifier.size(54.dp),
+                                                        cornerRadius = 12.dp
+                                                    )
+                                                    Spacer(modifier = Modifier.width(14.dp))
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = album.name,
+                                                            style = MaterialTheme.typography.titleMedium,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = palette.textPrimary,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Text(
+                                                            text = "${album.artist} • ${album.trackCount} tracks",
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = palette.textSecondary,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                    Icon(
+                                                        imageVector = AbirIcons.PlayArrow,
+                                                        contentDescription = "Open Album",
+                                                        tint = palette.textSecondary
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                MusicSubTab.ARTISTS -> {
+                                    if (artists.isEmpty()) {
+                                        item {
+                                            EmptyStateGlassCard(
+                                                icon = AbirIcons.Person,
+                                                title = "No Artists",
+                                                modifier = Modifier.padding(horizontal = 16.dp)
+                                            )
+                                        }
+                                    } else {
+                                        items(artists, key = { it.name }) { artist ->
+                                            LiquidGlassCard(
+                                                modifier = Modifier.padding(horizontal = 16.dp),
+                                                cornerRadius = 20.dp,
+                                                onClick = { selectedArtist = artist }
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(14.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(50.dp)
+                                                            .clip(CircleShape)
+                                                            .background(
+                                                                Brush.linearGradient(
+                                                                    listOf(Color(0xFF7C3AED), Color(0xFF4C1D95))
+                                                                )
+                                                            ),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = AbirIcons.Person,
+                                                            contentDescription = null,
+                                                            tint = Color.White
+                                                        )
+                                                    }
+                                                    Spacer(modifier = Modifier.width(14.dp))
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = artist.name,
+                                                            style = MaterialTheme.typography.titleMedium,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = palette.textPrimary,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Text(
+                                                            text = "${artist.trackCount} tracks • ${artist.albumCount} albums",
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = palette.textSecondary
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                MusicSubTab.PLAYLISTS -> {
+                                    item {
+                                        Button(
+                                            onClick = {
+                                                editingPlaylist = null
+                                                onSetDraftPlaylistCover(null)
+                                                showPlaylistEditor = true
+                                            },
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = palette.accent,
+                                                contentColor = palette.onAccent
+                                            ),
+                                            shape = RoundedCornerShape(24.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp)
+                                                .accentGlowHalo(palette.accentGlow, cornerRadius = 24.dp, spread = 4.dp)
+                                                .defaultMinSize(minHeight = 50.dp)
+                                                .testTag("create_playlist_button")
+                                        ) {
+                                            Icon(AbirIcons.Add, contentDescription = null)
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text("Create playlist", fontWeight = FontWeight.ExtraBold)
+                                        }
+                                    }
+                                    if (playlists.isEmpty()) {
+                                        item {
+                                            EmptyStateGlassCard(
+                                                icon = AbirIcons.QueueMusic,
+                                                title = "No Playlists",
+                                                modifier = Modifier.padding(horizontal = 16.dp)
+                                            )
+                                        }
+                                    } else {
+                                        items(playlists, key = { it.playlist.id }) { pl ->
+                                            val cover = pl.playlist.coverUri ?: pl.tracks.firstOrNull()?.artworkUri
+                                            LiquidGlassCard(
+                                                modifier = Modifier.padding(horizontal = 16.dp),
+                                                cornerRadius = 20.dp,
+                                                onClick = { selectedPlaylistId = pl.playlist.id },
+                                                onLongClick = { activeMenuTarget = MusicMenuTarget.Playlist(pl) }
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    if (!cover.isNullOrBlank()) {
+                                                        ArtworkThumbnail(
+                                                            artworkUri = cover,
+                                                            contentDescription = pl.playlist.name,
+                                                            modifier = Modifier.size(52.dp),
+                                                            cornerRadius = 12.dp
+                                                        )
+                                                    } else {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(52.dp)
+                                                                .clip(RoundedCornerShape(12.dp))
+                                                                .background(
+                                                                    Brush.linearGradient(
+                                                                        listOf(Color(0xFF0E7490), Color(0xFF164E63))
+                                                                    )
+                                                                ),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = AbirIcons.QueueMusic,
+                                                                contentDescription = null,
+                                                                tint = Color.White
+                                                            )
+                                                        }
+                                                    }
+                                                    Spacer(modifier = Modifier.width(12.dp))
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = pl.playlist.name,
+                                                            style = MaterialTheme.typography.titleMedium,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = palette.textPrimary,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Text(
+                                                            text = "${pl.tracks.size} songs",
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = palette.textSecondary
+                                                        )
+                                                    }
+                                                    IconButton(
+                                                        onClick = { activeMenuTarget = MusicMenuTarget.Playlist(pl) },
+                                                        modifier = Modifier
+                                                            .size(48.dp)
+                                                            .testTag("playlist_more_${pl.playlist.id}")
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = AbirIcons.MoreVert,
+                                                            contentDescription = "Playlist Options",
+                                                            tint = palette.textSecondary
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                MusicSubTab.FAVORITES -> {
+                                    if (favorites.isEmpty()) {
+                                        item {
+                                            EmptyStateGlassCard(
+                                                icon = AbirIcons.Favorite,
+                                                title = "No Favorites",
+                                                modifier = Modifier.padding(horizontal = 16.dp)
+                                            )
+                                        }
+                                    } else {
+                                        item {
+                                            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                                PlayAllHeaderRow(
+                                                    countLabel = "${favorites.size} Favorites",
+                                                    onPlayAll = { onPlayQueue(favorites, 0) }
+                                                )
+                                            }
+                                        }
+                                        itemsIndexed(favorites, key = { _, t -> t.uri }) { index, track ->
+                                            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                                AudioTrackRow(
+                                                    track = track,
+                                                    isActive = track.uri == activeTrackUri,
+                                                    isFavorite = true,
+                                                    isMultiSelectMode = isMultiSelectMode,
+                                                    isSelected = selectedTrackUris.contains(track.uri),
+                                                    onClick = {
+                                                        if (isMultiSelectMode) toggleTrackSelection(track.uri)
+                                                        else onPlayQueue(favorites, index)
+                                                    },
+                                                    onToggleFavorite = { onToggleFavorite(track) },
+                                                    onOpenMenu = {
+                                                        activeMenuTarget = MusicMenuTarget.Track(track, favorites, index)
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
-        }
         }
     }
 
-    if (showCreatePlaylistDialog) {
-        AlertDialog(
-            onDismissRequest = { showCreatePlaylistDialog = false },
-            containerColor = palette.glassSurfaceElevated,
-            title = { Text("New Playlist", fontWeight = FontWeight.Bold) },
-            text = {
-                OutlinedTextField(
-                    value = newPlaylistName,
-                    onValueChange = { newPlaylistName = it },
-                    label = { Text("Playlist name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (newPlaylistName.isNotBlank()) {
-                            onCreatePlaylist(newPlaylistName.trim())
-                            newPlaylistName = ""
-                            showCreatePlaylistDialog = false
+    // Translucent Rounded Liquid Glass 3-Dot / Long-Press Context Menu
+    when (val target = activeMenuTarget) {
+        is MusicMenuTarget.Track -> {
+            val isFav = favoriteUris.contains(target.track.uri)
+            LiquidGlassActionDialog(
+                title = target.track.title,
+                subtitle = "${target.track.artist} • ${formatDuration(target.track.durationMs)}",
+                artworkUri = target.track.artworkUri,
+                options = listOf(
+                    GlassMenuOption(
+                        label = "Play Now",
+                        icon = AbirIcons.PlayArrow,
+                        onClick = { onPlayQueue(target.queue, target.index) }
+                    ),
+                    GlassMenuOption(
+                        label = if (isFav) "Remove from Favorites" else "Add to Favorites",
+                        icon = if (isFav) AbirIcons.FavoriteBorder else AbirIcons.Favorite,
+                        onClick = { onToggleFavorite(target.track) }
+                    ),
+                    GlassMenuOption(
+                        label = "Add to Playlist",
+                        icon = AbirIcons.PlaylistAdd,
+                        onClick = { tracksPendingPlaylist = listOf(target.track) }
+                    ),
+                    GlassMenuOption(
+                        label = "Select Multiple",
+                        subtitle = "Select items for batch delete or playlist",
+                        icon = AbirIcons.SelectAll,
+                        onClick = {
+                            isMultiSelectMode = true
+                            selectedTrackUris = setOf(target.track.uri)
                         }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent)
-                ) {
-                    Text("Create", fontWeight = FontWeight.Bold)
+                    ),
+                    GlassMenuOption(
+                        label = "Share",
+                        icon = AbirIcons.Share,
+                        onClick = { onShareTrack(target.track) }
+                    ),
+                    GlassMenuOption(
+                        label = "Hide to Private Folder",
+                        icon = AbirIcons.Lock,
+                        onClick = { onHideTrackToPrivate(target.track) }
+                    ),
+                    GlassMenuOption(
+                        label = "Delete from Device",
+                        icon = AbirIcons.DeleteOutline,
+                        isDestructive = true,
+                        onClick = { pendingDeleteTracks = listOf(target.track) }
+                    )
+                ),
+                onDismiss = { activeMenuTarget = null }
+            )
+        }
+        is MusicMenuTarget.Playlist -> {
+            val pl = target.playlist
+            LiquidGlassActionDialog(
+                title = pl.playlist.name,
+                subtitle = "${pl.tracks.size} songs",
+                artworkUri = pl.playlist.coverUri ?: pl.tracks.firstOrNull()?.artworkUri,
+                headerIcon = AbirIcons.QueueMusic,
+                options = listOf(
+                    GlassMenuOption(
+                        label = "Play Playlist",
+                        icon = AbirIcons.PlayArrow,
+                        onClick = { onPlayPlaylist(pl, 0) }
+                    ),
+                    GlassMenuOption(
+                        label = "Edit Playlist & Cover Photo",
+                        icon = AbirIcons.Edit,
+                        onClick = {
+                            editingPlaylist = pl.playlist
+                            onSetDraftPlaylistCover(pl.playlist.coverUri)
+                            showPlaylistEditor = true
+                        }
+                    ),
+                    GlassMenuOption(
+                        label = "Delete Playlist",
+                        icon = AbirIcons.DeleteOutline,
+                        isDestructive = true,
+                        onClick = { pendingDeletePlaylist = pl }
+                    )
+                ),
+                onDismiss = { activeMenuTarget = null }
+            )
+        }
+        is MusicMenuTarget.PlaylistTrack -> {
+            val pl = target.playlist
+            val item = target.item
+            val track = item.toAudioTrack(pl.playlist.name)
+            LiquidGlassActionDialog(
+                title = item.title,
+                subtitle = item.artist,
+                artworkUri = item.artworkUri,
+                options = listOf(
+                    GlassMenuOption(
+                        label = "Play Track",
+                        icon = AbirIcons.PlayArrow,
+                        onClick = { onPlayPlaylist(pl, target.index) }
+                    ),
+                    GlassMenuOption(
+                        label = "Remove from Playlist",
+                        icon = AbirIcons.Close,
+                        onClick = { onRemoveTrackFromPlaylist(pl.playlist.id, item.trackUri) }
+                    ),
+                    GlassMenuOption(
+                        label = "Select Multiple",
+                        icon = AbirIcons.SelectAll,
+                        onClick = {
+                            isMultiSelectMode = true
+                            selectedTrackUris = setOf(item.trackUri)
+                        }
+                    ),
+                    GlassMenuOption(
+                        label = "Share",
+                        icon = AbirIcons.Share,
+                        onClick = { onShareTrack(track) }
+                    ),
+                    GlassMenuOption(
+                        label = "Delete from Device",
+                        icon = AbirIcons.DeleteOutline,
+                        isDestructive = true,
+                        onClick = { pendingDeleteTracks = listOf(track) }
+                    )
+                ),
+                onDismiss = { activeMenuTarget = null }
+            )
+        }
+        null -> {}
+    }
+
+    if (showPlaylistEditor) {
+        PlaylistEditorGlassDialog(
+            initialPlaylist = editingPlaylist,
+            selectedCoverUri = draftPlaylistCoverUri,
+            onPickCoverPhoto = onPickPlaylistCover,
+            onClearCoverPhoto = { onSetDraftPlaylistCover(null) },
+            onSave = { name, cover ->
+                val target = editingPlaylist
+                if (target == null) {
+                    onCreatePlaylist(name, cover)
+                } else {
+                    onEditPlaylist(target.id, name, cover)
                 }
+                showPlaylistEditor = false
+                editingPlaylist = null
             },
-            dismissButton = {
-                TextButton(onClick = { showCreatePlaylistDialog = false }) {
-                    Text("Cancel", fontWeight = FontWeight.Bold)
-                }
+            onDismiss = {
+                showPlaylistEditor = false
+                editingPlaylist = null
             }
         )
     }
 
-    trackPendingPlaylist?.let { pendingTrack ->
+    if (tracksPendingPlaylist.isNotEmpty()) {
         AlertDialog(
-            onDismissRequest = { trackPendingPlaylist = null },
+            onDismissRequest = { tracksPendingPlaylist = emptyList() },
             containerColor = palette.glassSurfaceElevated,
-            title = { Text("Add to Playlist", fontWeight = FontWeight.Bold) },
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
+            title = {
+                Text(
+                    text = if (tracksPendingPlaylist.size == 1) "Add to Playlist" else "Add ${tracksPendingPlaylist.size} Tracks",
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary
+                )
+            },
             text = {
                 if (playlists.isEmpty()) {
-                    Text("No playlists yet", fontWeight = FontWeight.Bold)
+                    Text("No playlists yet", fontWeight = FontWeight.Bold, color = palette.textSecondary)
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         playlists.forEach { pl ->
                             Surface(
                                 onClick = {
-                                    onAddTrackToPlaylist(pl.playlist.id, pendingTrack)
-                                    trackPendingPlaylist = null
+                                    if (tracksPendingPlaylist.size == 1) {
+                                        onAddTrackToPlaylist(pl.playlist.id, tracksPendingPlaylist.first())
+                                    } else {
+                                        onAddTracksToPlaylist(pl.playlist.id, tracksPendingPlaylist)
+                                        exitMultiSelect()
+                                    }
+                                    tracksPendingPlaylist = emptyList()
                                 },
                                 shape = RoundedCornerShape(14.dp),
                                 color = palette.glassSurface,
+                                border = BorderStroke(0.9.dp, palette.glassBorder),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -722,7 +1527,12 @@ fun MusicScreen(
                                         tint = palette.accent
                                     )
                                     Spacer(modifier = Modifier.width(12.dp))
-                                    Text(pl.playlist.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = pl.playlist.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.textPrimary
+                                    )
                                 }
                             }
                         }
@@ -731,17 +1541,63 @@ fun MusicScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    trackPendingPlaylist = null
-                    showCreatePlaylistDialog = true
+                    tracksPendingPlaylist = emptyList()
+                    editingPlaylist = null
+                    onSetDraftPlaylistCover(null)
+                    showPlaylistEditor = true
                 }) {
                     Text("New Playlist", color = palette.accent, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { trackPendingPlaylist = null }) {
-                    Text("Close", fontWeight = FontWeight.Bold)
+                TextButton(onClick = { tracksPendingPlaylist = emptyList() }) {
+                    Text("Close", fontWeight = FontWeight.Bold, color = palette.textPrimary)
                 }
             }
+        )
+    }
+
+    if (pendingDeleteTracks.isNotEmpty()) {
+        val count = pendingDeleteTracks.size
+        ConfirmDeleteGlassDialog(
+            title = if (count == 1) "Delete Audio Track" else "Delete $count Tracks",
+            message = if (count == 1) {
+                "Delete \"${pendingDeleteTracks.first().title}\" from your device?"
+            } else {
+                "Delete $count selected audio tracks from your device?"
+            },
+            onConfirm = {
+                onDeleteTracks(pendingDeleteTracks)
+                pendingDeleteTracks = emptyList()
+                exitMultiSelect()
+            },
+            onDismiss = { pendingDeleteTracks = emptyList() }
+        )
+    }
+
+    pendingDeletePlaylist?.let { pl ->
+        ConfirmDeleteGlassDialog(
+            title = "Delete Playlist",
+            message = "Delete playlist \"${pl.playlist.name}\"? Local songs stay on your device.",
+            onConfirm = {
+                onDeletePlaylist(pl.playlist.id)
+                pendingDeletePlaylist = null
+            },
+            onDismiss = { pendingDeletePlaylist = null }
+        )
+    }
+
+    pendingBatchPlaylistRemove?.let { (playlistId, uris) ->
+        ConfirmDeleteGlassDialog(
+            title = "Remove from Playlist",
+            message = "Remove ${uris.size} selected song(s) from this playlist?",
+            confirmLabel = "Remove",
+            onConfirm = {
+                onRemoveTracksFromPlaylist(playlistId, uris)
+                pendingBatchPlaylistRemove = null
+                exitMultiSelect()
+            },
+            onDismiss = { pendingBatchPlaylistRemove = null }
         )
     }
 }
@@ -767,127 +1623,141 @@ private fun PlayAllHeaderRow(
         )
         Button(
             onClick = onPlayAll,
-            colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
-            shape = RoundedCornerShape(16.dp)
+            colors = ButtonDefaults.buttonColors(
+                containerColor = palette.accent,
+                contentColor = palette.onAccent
+            ),
+            shape = RoundedCornerShape(24.dp),
+            modifier = Modifier
+                .accentGlowHalo(palette.accentGlow, cornerRadius = 24.dp, spread = 4.dp)
+                .defaultMinSize(minHeight = 48.dp)
         ) {
             Icon(AbirIcons.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(4.dp))
-            Text("Play All", fontWeight = FontWeight.Bold)
+            Text("Play All", fontWeight = FontWeight.ExtraBold)
         }
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun AudioTrackRow(
     track: AudioTrack,
     isActive: Boolean,
     isFavorite: Boolean,
-    onPlay: () -> Unit,
+    isMultiSelectMode: Boolean,
+    isSelected: Boolean,
+    onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
-    onAddToPlaylist: () -> Unit,
-    onShare: () -> Unit,
-    onHideToPrivate: () -> Unit
+    onOpenMenu: () -> Unit
 ) {
     val palette = LocalAbirPalette.current
-    var menuExpanded by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(14.dp)
 
-    val trackTint = palette.optionTint(AbirOptionColors.MusicRose, AbirOptionColors.MusicPlum)
-    LiquidGlassCard(
-        cornerRadius = 18.dp,
-        highlighted = isActive,
-        gradientColors = if (isActive) trackTint.gradientColors else null,
-        borderAccentColor = if (isActive) trackTint.accent else null,
-        onClick = onPlay
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            ArtworkThumbnail(
-                artworkUri = track.artworkUri,
-                contentDescription = track.title,
-                modifier = Modifier.size(46.dp),
-                cornerRadius = 12.dp
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = track.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = if (isActive) trackTint.accent else palette.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = palette.accentGlow
-                    ) {
-                        Text(
-                            text = track.formatBadge,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.accent,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = formatDuration(track.durationMs),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.textSecondary
-                    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .springPressScale(interactionSource, pressedScale = 0.98f)
+            .clip(shape)
+            .background(
+                when {
+                    isSelected -> palette.accentContainer
+                    isActive -> palette.accentContainer.copy(alpha = if (palette.isDark) 0.55f else 0.72f)
+                    else -> Color.Transparent
                 }
-            }
-            IconButton(onClick = onToggleFavorite) {
+            )
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick,
+                onLongClick = {
+                    performMenuVibration(context, haptics)
+                    if (isMultiSelectMode) onClick() else onOpenMenu()
+                }
+            )
+            .padding(start = 4.dp, top = 7.dp, bottom = 7.dp, end = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (isMultiSelectMode) {
+            Icon(
+                imageVector = if (isSelected) AbirIcons.CheckCircle else AbirIcons.RadioButtonUnchecked,
+                contentDescription = if (isSelected) "Selected" else "Not selected",
+                tint = if (isSelected) palette.accent else palette.textSecondary,
+                modifier = Modifier.size(24.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+        }
+        ArtworkThumbnail(
+            artworkUri = track.artworkUri,
+            contentDescription = track.title,
+            modifier = Modifier.size(50.dp),
+            cornerRadius = 10.dp
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = track.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = if (isActive) palette.accent else palette.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "${track.artist} • ${formatDuration(track.durationMs)} • ${track.formatBadge}",
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (!isMultiSelectMode) {
+            IconButton(
+                onClick = onToggleFavorite,
+                modifier = Modifier.size(48.dp)
+            ) {
                 Icon(
                     imageVector = if (isFavorite) AbirIcons.Favorite else AbirIcons.FavoriteBorder,
                     contentDescription = "Favorite",
                     tint = if (isFavorite) palette.accent else palette.textSecondary
                 )
             }
-            Box {
-                IconButton(onClick = { menuExpanded = true }) {
-                    Icon(
-                        imageVector = AbirIcons.MoreVert,
-                        contentDescription = "More Options",
-                        tint = palette.textSecondary
-                    )
-                }
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("Add to Playlist", fontWeight = FontWeight.Bold) },
-                        leadingIcon = { Icon(AbirIcons.PlaylistAdd, contentDescription = null, tint = palette.accent) },
-                        onClick = {
-                            menuExpanded = false
-                            onAddToPlaylist()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Share", fontWeight = FontWeight.Bold) },
-                        leadingIcon = { Icon(AbirIcons.Share, contentDescription = null, tint = palette.accent) },
-                        onClick = {
-                            menuExpanded = false
-                            onShare()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Hide to Private", fontWeight = FontWeight.Bold) },
-                        leadingIcon = { Icon(AbirIcons.Lock, contentDescription = null, tint = palette.accent) },
-                        onClick = {
-                            menuExpanded = false
-                            onHideToPrivate()
-                        }
-                    )
-                }
+            IconButton(
+                onClick = onOpenMenu,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Icon(
+                    imageVector = AbirIcons.MoreVert,
+                    contentDescription = "More Options",
+                    tint = palette.textSecondary
+                )
             }
         }
     }
 }
+
+private fun PlaylistTrackEntity.toAudioTrack(folderName: String): AudioTrack = AudioTrack(
+    id = mediaId,
+    uri = trackUri,
+    title = title,
+    artist = artist,
+    album = album,
+    albumId = -1L,
+    durationMs = durationMs,
+    mimeType = "audio/*",
+    sizeBytes = 0L,
+    dateAddedSec = 0L,
+    artworkUri = upgradeLegacyArtworkUri(
+        artworkUri = artworkUri,
+        trackUri = trackUri,
+        albumId = -1L,
+        album = album,
+        folder = folderName
+    ),
+    folderName = folderName,
+    formatBadge = "PLAYLIST"
+)

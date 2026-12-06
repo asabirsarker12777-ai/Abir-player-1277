@@ -1,32 +1,43 @@
 package com.example
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
-import androidx.fragment.app.FragmentActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -35,23 +46,27 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,24 +77,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -92,13 +110,18 @@ import com.example.model.PlaybackEngine
 import com.example.player.VideoPlayerScreen
 import com.example.ui.MainViewModel
 import com.example.ui.components.AppUpdateDialog
-import com.example.ui.components.SnowfallOverlay
 import com.example.ui.components.AudioMiniPlayerBar
 import com.example.ui.components.AudioOutputDialog
 import com.example.ui.components.GlassBottomNavBar
+import com.example.ui.components.GlassOverlayTracker
+import com.example.ui.components.LiquidGlassTopPopup
+import com.example.ui.components.LocalGlassOverlayTracker
 import com.example.ui.components.MainTab
 import com.example.ui.components.SleepTimerDialog
+import com.example.ui.components.SnowfallOverlay
+import com.example.ui.components.TopGlassPopupState
 import com.example.ui.components.VideoToAudioDialog
+import com.example.ui.components.performConfirmVibration
 import com.example.ui.screens.DownloadsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MusicPlayerSheet
@@ -111,14 +134,12 @@ import com.example.ui.theme.AbirPlayerTheme
 import com.example.ui.theme.LocalAbirPalette
 import com.example.ui.util.ShareUtils
 import java.io.File
+import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
-@Serializable object HomeRoute
-@Serializable object MusicRoute
-@Serializable object VideosRoute
-@Serializable object NetworkRoute
+@Serializable object MainTabsRoute
 @Serializable object SettingsRoute
 @Serializable object DownloadsRoute
 @Serializable object PrivateFolderRoute
@@ -173,10 +194,12 @@ private fun AbirPlayerRoot(
     viewModel: MainViewModel
 ) {
     val context = LocalContext.current
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val navController = rememberNavController()
-    val snackbarHostState = remember { SnackbarHostState() }
+    var activeInfoPopup by remember { mutableStateOf<TopGlassPopupState?>(null) }
     val coroutineScope = rememberCoroutineScope()
     val palette = LocalAbirPalette.current
+    val overlayTracker = remember { GlassOverlayTracker() }
 
     val audioTracks by viewModel.audioTracks.collectAsStateWithLifecycle()
     val albums by viewModel.albums.collectAsStateWithLifecycle()
@@ -214,6 +237,7 @@ private fun AbirPlayerRoot(
     val appUpdateState by viewModel.appUpdateState.collectAsStateWithLifecycle()
     val snowfallTriggerId by viewModel.snowfallTriggerId.collectAsStateWithLifecycle()
     val videoToAudioState by viewModel.videoToAudioState.collectAsStateWithLifecycle()
+    val pendingDeleteRequest by viewModel.pendingDeleteRequest.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
 
     DisposableEffect(lifecycleOwner) {
@@ -231,6 +255,12 @@ private fun AbirPlayerRoot(
     var showSleepTimerDialog by remember { mutableStateOf(false) }
     var showAudioOutputDialog by remember { mutableStateOf(false) }
     var showVideoToAudioDialog by remember { mutableStateOf(false) }
+    var draftPlaylistCoverUri by remember { mutableStateOf<String?>(null) }
+
+    val pagerState = rememberPagerState(
+        initialPage = 0,
+        pageCount = { MainTab.entries.size }
+    )
 
     val audioPermissionName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_AUDIO
@@ -263,11 +293,9 @@ private fun AbirPlayerRoot(
     ) { granted ->
         hasAudioPermission = granted
         if (granted) {
-            viewModel.scanAudio()
+            viewModel.scanAudio(notifyCompletion = true)
         } else {
-            coroutineScope.launch {
-                snackbarHostState.showSnackbar("Permission denied. Use Pick File to open audio directly.")
-            }
+            viewModel.showMessage("Permission denied. Use Pick File to open audio directly.")
         }
     }
 
@@ -276,11 +304,9 @@ private fun AbirPlayerRoot(
     ) { granted ->
         hasVideoPermission = granted
         if (granted) {
-            viewModel.scanVideos()
+            viewModel.scanVideos(notifyCompletion = true)
         } else {
-            coroutineScope.launch {
-                snackbarHostState.showSnackbar("Permission denied. Use Pick File to open videos directly.")
-            }
+            viewModel.showMessage("Permission denied. Use Pick File to open videos directly.")
         }
     }
 
@@ -382,17 +408,68 @@ private fun AbirPlayerRoot(
         }
     }
 
+    val playlistCoverPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                val imported = viewModel.importPlaylistCover(uri)
+                if (imported != null) {
+                    draftPlaylistCoverUri = imported
+                } else {
+                    viewModel.showMessage("Could not load selected cover image.")
+                }
+            }
+        }
+    }
+
+    val deleteConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        viewModel.onMediaDeleteConsentResult(result.resultCode == Activity.RESULT_OK)
+    }
+
+    LaunchedEffect(pendingDeleteRequest) {
+        val req = pendingDeleteRequest ?: return@LaunchedEffect
+        runCatching {
+            deleteConsentLauncher.launch(IntentSenderRequest.Builder(req.intentSender).build())
+        }.onFailure {
+            viewModel.onMediaDeleteConsentResult(false)
+        }
+    }
+
     // Automatically scan libraries on launch if permissions are already granted
     LaunchedEffect(Unit) {
         if (hasAudioPermission) viewModel.scanAudio()
         if (hasVideoPermission) viewModel.scanVideos()
     }
 
-    // Surface snackbar messages
+    // Surface info messages through the Dynamic Top Liquid Glass Pop-up
     LaunchedEffect(uiMessage) {
         val msg = uiMessage ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(msg)
+        val isErr = msg.contains("fail", ignoreCase = true) ||
+            msg.contains("error", ignoreCase = true) ||
+            msg.contains("unable", ignoreCase = true) ||
+            msg.contains("denied", ignoreCase = true) ||
+            msg.contains("could not", ignoreCase = true) ||
+            msg.contains("valid https", ignoreCase = true)
+        activeInfoPopup = TopGlassPopupState(
+            message = msg,
+            isLoading = false,
+            isError = isErr
+        )
+        performConfirmVibration(context, haptics)
         viewModel.clearUiMessage()
+    }
+
+    LaunchedEffect(activeInfoPopup) {
+        val current = activeInfoPopup ?: return@LaunchedEffect
+        if (!current.isLoading) {
+            delay(2700L)
+            if (activeInfoPopup == current) {
+                activeInfoPopup = null
+            }
+        }
     }
 
     fun requestNotificationPermissionIfNeeded() {
@@ -459,18 +536,17 @@ private fun AbirPlayerRoot(
     }
 
     fun navigateToTab(tab: MainTab) {
-        val target: Any = when (tab) {
-            MainTab.HOME -> HomeRoute
-            MainTab.MUSIC -> MusicRoute
-            MainTab.VIDEOS -> VideosRoute
-            MainTab.NETWORK -> NetworkRoute
+        if (navController.currentBackStackEntry?.destination?.hasRoute<MainTabsRoute>() != true) {
+            navController.popBackStack<MainTabsRoute>(inclusive = false)
         }
-        navController.navigate(target) {
-            popUpTo(navController.graph.findStartDestination().id) {
-                saveState = true
-            }
-            launchSingleTop = true
-            restoreState = true
+        coroutineScope.launch {
+            pagerState.animateScrollToPage(
+                page = tab.ordinal,
+                animationSpec = spring(
+                    dampingRatio = 0.86f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
         }
     }
 
@@ -480,538 +556,652 @@ private fun AbirPlayerRoot(
     val isDownloadsRoute = currentDestination?.hasRoute<DownloadsRoute>() == true
     val isPrivateFolderRoute = currentDestination?.hasRoute<PrivateFolderRoute>() == true
     val isSubScreen = isSettingsRoute || isDownloadsRoute || isPrivateFolderRoute
-    val selectedTab = when {
-        currentDestination?.hasRoute<MusicRoute>() == true -> MainTab.MUSIC
-        currentDestination?.hasRoute<VideosRoute>() == true -> MainTab.VIDEOS
-        currentDestination?.hasRoute<NetworkRoute>() == true -> MainTab.NETWORK
-        else -> MainTab.HOME
-    }
+    val selectedTab = MainTab.entries[pagerState.currentPage.coerceIn(0, MainTab.entries.lastIndex)]
+    val pageOffsetFloat = pagerState.currentPage + pagerState.currentPageOffsetFraction
 
     val showMiniPlayer = audioState.currentTrack != null && !isSubScreen && activeVideoRequest == null
-    val bottomPaddingForLists = if (showMiniPlayer) 182.dp else 108.dp
+    val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomPaddingForLists = navBarInset + (if (showMiniPlayer) 174.dp else 96.dp)
 
     val customBgFile = settings.customBackgroundPath
         ?.let(::File)
         ?.takeIf { it.exists() }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Brush.linearGradient(palette.backgroundGradient))
-    ) {
-        if (customBgFile != null) {
-            AsyncImage(
-                model = customBgFile,
-                contentDescription = "Custom Player Background",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(palette.background.copy(alpha = if (palette.isDark) 0.56f else 0.50f))
-            )
-        }
+    val backdropBlur by animateDpAsState(
+        targetValue = if (overlayTracker.activeOverlayCount > 0) 20.dp else 0.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "backdropBlur"
+    )
+    val backdropScale by animateFloatAsState(
+        targetValue = if (overlayTracker.activeOverlayCount > 0) 0.972f else 1f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium),
+        label = "backdropScale"
+    )
 
-        Scaffold(
-            containerColor = Color.Transparent,
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-            contentWindowInsets = WindowInsets(0, 0, 0, 0)
-        ) { innerPadding ->
+    CompositionLocalProvider(LocalGlassOverlayTracker provides overlayTracker) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Brush.linearGradient(palette.backgroundGradient))
+        ) {
+            // Live backdrop container that blurs smoothly behind Liquid Glass menus & editors
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
+                    .graphicsLayer {
+                        scaleX = backdropScale
+                        scaleY = backdropScale
+                    }
+                    .then(
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdropBlur > 0.5.dp) {
+                            Modifier.blur(backdropBlur)
+                        } else {
+                            Modifier
+                        }
+                    )
             ) {
-                NavHost(
-                    navController = navController,
-                    startDestination = HomeRoute,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(
-                            if (isSubScreen) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
-                        )
-                ) {
-                    composable<HomeRoute> {
-                        HomeScreen(
-                            musicCount = audioTracks.size,
-                            videoCount = videos.size,
-                            streamCount = savedStreams.size,
-                            isRefreshing = isRefreshingHome,
-                            recentVideos = recentVideoProgress,
-                            favoriteTracks = favoriteTracks,
-                            recentStreams = recentStreams,
-                            onToggleDarkWhite = {
-                                val next = if (palette.isDark) AppThemeMode.WHITE else AppThemeMode.DARK
-                                viewModel.setThemeMode(next)
-                            },
-                            onOpenSettings = { navController.navigate(SettingsRoute) },
-                            onOpenDownloads = { navController.navigate(DownloadsRoute) },
-                            onOpenVideoToAudio = {
-                                viewModel.resetVideoToAudio()
-                                showVideoToAudioDialog = true
-                            },
-                            onOpenAudioOutput = {
-                                viewModel.refreshAudioDevices()
-                                showAudioOutputDialog = true
-                            },
-                            onOpenSleepTimer = { showSleepTimerDialog = true },
-                            onNavigateTab = ::navigateToTab,
-                            onRefresh = {
-                                viewModel.refreshHomeAndLibraries(hasAudioPermission, hasVideoPermission)
-                            },
-                            onPickAudioSaf = { safAudioPicker.launch(arrayOf("audio/*")) },
-                            onPickVideoSaf = { safVideoPicker.launch(arrayOf("video/*")) },
-                            onResumeVideo = { progress ->
-                                viewModel.openVideoByUri(
-                                    uri = progress.mediaUri,
-                                    title = progress.title,
-                                    startPosMs = progress.positionMs
-                                )
-                            },
-                            onPlayFavorite = { queue, index ->
-                                requestNotificationPermissionIfNeeded()
-                                viewModel.playAudioQueue(queue, index)
-                            },
-                            onPlayStream = { stream ->
-                                val engine = runCatching { PlaybackEngine.valueOf(stream.preferredEngine) }
-                                    .getOrDefault(settings.defaultNetworkEngine)
-                                viewModel.playNetworkStream(stream.url, stream.name, engine, false)
-                            },
-                            contentBottomPadding = bottomPaddingForLists
-                        )
-                    }
-
-                    composable<MusicRoute> {
-                        MusicScreen(
-                            tracks = audioTracks,
-                            albums = albums,
-                            artists = artists,
-                            playlists = playlists,
-                            favorites = favoriteTracks,
-                            favoriteUris = favoriteUris,
-                            activeTrackUri = audioState.currentTrack?.uri,
-                            hasAudioPermission = hasAudioPermission,
-                            isScanning = isScanningAudio,
-                            sortField = settings.musicSortField,
-                            sortAscending = settings.musicSortAscending,
-                            onChangeSort = { field, asc -> viewModel.setMusicSort(field, asc) },
-                            onRequestAudioPermission = { audioPermissionLauncher.launch(audioPermissionName) },
-                            onRefreshAudio = { viewModel.scanAudio() },
-                            onPickSafAudio = { safAudioPicker.launch(arrayOf("audio/*")) },
-                            onPlayQueue = { queue, index ->
-                                requestNotificationPermissionIfNeeded()
-                                viewModel.playAudioQueue(queue, index)
-                            },
-                            onPlayPlaylist = { pl, index ->
-                                requestNotificationPermissionIfNeeded()
-                                viewModel.playPlaylist(pl, index)
-                            },
-                            onToggleFavorite = { viewModel.toggleFavorite(it) },
-                            onShareTrack = { track ->
-                                ShareUtils.shareMedia(context, track.title, track.uri, track.mimeType)
-                            },
-                            onHideTrackToPrivate = { viewModel.hideAudioToPrivate(it) },
-                            onCreatePlaylist = { viewModel.createPlaylist(it) },
-                            onDeletePlaylist = { viewModel.deletePlaylist(it) },
-                            onAddTrackToPlaylist = { plId, track -> viewModel.addTrackToPlaylist(plId, track) },
-                            onRemoveTrackFromPlaylist = { plId, uri -> viewModel.removeTrackFromPlaylist(plId, uri) },
-                            contentBottomPadding = bottomPaddingForLists
-                        )
-                    }
-
-                    composable<VideosRoute> {
-                        VideosScreen(
-                            videos = videos,
-                            folders = videoFolders,
-                            hasVideoPermission = hasVideoPermission,
-                            isScanning = isScanningVideos,
-                            sortField = settings.videoSortField,
-                            sortAscending = settings.videoSortAscending,
-                            onChangeSort = { field, asc -> viewModel.setVideoSort(field, asc) },
-                            onRequestVideoPermission = { videoPermissionLauncher.launch(videoPermissionName) },
-                            onRefreshVideos = { viewModel.scanVideos() },
-                            onPickSafVideo = { safVideoPicker.launch(arrayOf("video/*")) },
-                            onOpenVideo = { viewModel.openVideo(it) },
-                            onShareVideo = { video ->
-                                ShareUtils.shareMedia(context, video.title, video.uri, video.mimeType)
-                            },
-                            onHideVideoToPrivate = { viewModel.hideVideoToPrivate(it) },
-                            onExtractAudio = { video ->
-                                viewModel.prepareVideoToAudioFromVideo(video)
-                                showVideoToAudioDialog = true
-                            },
-                            contentBottomPadding = bottomPaddingForLists
-                        )
-                    }
-
-                    composable<NetworkRoute> {
-                        NetworkScreen(
-                            savedStreams = savedStreams,
-                            recentStreams = recentStreams,
-                            streamPlaylists = streamPlaylists,
-                            xtreamServers = xtreamServers,
-                            xtreamState = xtreamState,
-                            defaultEngine = settings.defaultNetworkEngine,
-                            isImportingM3u = isImportingM3u,
-                            isRefreshing = isRefreshingNetwork,
-                            onRefreshAll = { viewModel.refreshNetworkPlaylistsAndStreams() },
-                            onPlayStreamUrl = { url, name, engine, save, ua, ref ->
-                                viewModel.playNetworkStream(url, name, engine, save, ua, ref)
-                            },
-                            onSaveStreamOnly = { url, name, engine ->
-                                viewModel.saveStreamOnly(url, name, engine)
-                            },
-                            onDeleteStream = { viewModel.deleteNetworkStream(it) },
-                            onCreateStreamPlaylist = { viewModel.createStreamPlaylist(it) },
-                            onDeleteStreamPlaylist = { viewModel.deleteStreamPlaylist(it) },
-                            onRefreshStreamPlaylist = { viewModel.refreshStreamPlaylist(it) },
-                            onAddStreamToPlaylist = { plId, name, url, engine ->
-                                viewModel.addStreamToPlaylist(plId, name, url, engine)
-                            },
-                            onDeleteStreamPlaylistItem = { viewModel.deleteStreamPlaylistItem(it) },
-                            onImportM3uUrl = { name, url, engine ->
-                                viewModel.importM3uPlaylistFromUrl(name, url, engine)
-                            },
-                            onPickM3uFile = {
-                                safM3uPicker.launch(
-                                    arrayOf(
-                                        "audio/x-mpegurl",
-                                        "application/vnd.apple.mpegurl",
-                                        "text/plain",
-                                        "*/*"
-                                    )
-                                )
-                            },
-                            onConnectXtreamServer = { name, url, user, pass ->
-                                viewModel.connectAndSaveXtreamServer(name, url, user, pass)
-                            },
-                            onConnectSavedXtream = { viewModel.connectSavedXtreamServer(it) },
-                            onDeleteXtreamServer = { viewModel.deleteXtreamServer(it) },
-                            onSwitchXtreamContentType = { viewModel.switchXtreamContentType(it) },
-                            onRefreshXtreamSection = { viewModel.refreshXtreamSection() },
-                            onSelectXtreamCategory = { viewModel.selectXtreamCategory(it) },
-                            onSearchXtreamQuery = { viewModel.updateXtreamSearchQuery(it) },
-                            onToggleXtreamLiveFormat = { viewModel.toggleXtreamLiveFormat() },
-                            onOpenXtreamSeries = { viewModel.openXtreamSeries(it) },
-                            onCloseXtreamSeries = { viewModel.closeXtreamSeries() },
-                            onDisconnectXtreamServer = { viewModel.disconnectXtreamServer() },
-                            onPlayXtreamStream = { name, url ->
-                                viewModel.playXtreamStream(name, url)
-                            },
-                            onOpenDownloads = { navController.navigate(DownloadsRoute) },
-                            onShareStream = { name, url ->
-                                ShareUtils.shareStream(context, name, url)
-                            },
-                            contentBottomPadding = bottomPaddingForLists
-                        )
-                    }
-
-                    composable<DownloadsRoute> {
-                        DownloadsScreen(
-                            downloads = downloads,
-                            inspectedMedia = inspectedMedia,
-                            isInspecting = isInspectingDownload,
-                            isStartingDownload = isStartingDownload,
-                            inspectError = inspectError,
-                            serverBaseUrl = settings.downloaderServerUrl,
-                            onBack = { navController.popBackStack() },
-                            onFetchMedia = { viewModel.fetchMediaInfo(it) },
-                            onClearInspected = { viewModel.clearInspectedMedia() },
-                            onSaveServerUrl = { viewModel.saveDownloaderServerUrl(it) },
-                            onStartDownload = { info, opt ->
-                                viewModel.startDownload(info, opt)
-                            },
-                            onPauseDownload = { viewModel.pauseDownload(it) },
-                            onResumeDownload = { viewModel.resumeDownload(it) },
-                            onCancelDownload = { viewModel.cancelDownload(it) },
-                            onDeleteDownload = { viewModel.deleteDownload(it) },
-                            onClearFinishedHistory = { viewModel.clearFinishedDownloads() },
-                            onPlayDownloadedItem = { item ->
-                                if (item.mediaType == com.example.model.DownloadMediaType.AUDIO.name) {
-                                    requestNotificationPermissionIfNeeded()
-                                }
-                                viewModel.playDownloadedItem(item)
-                            }
-                        )
-                    }
-
-                    composable<PrivateFolderRoute> {
-                        PrivateFolderScreen(
-                            hasLockConfigured = !settings.privatePinHash.isNullOrBlank(),
-                            lockType = settings.privateLockType,
-                            touchLockEnabled = settings.privateTouchLockEnabled,
-                            securityQuestion = settings.privateSecurityQuestion,
-                            isUnlocked = isPrivateUnlocked,
-                            items = privateMedia,
-                            onBack = { navController.popBackStack() },
-                            onSetupLock = { type, secret, q, a ->
-                                viewModel.setupPrivateLock(type, secret, q, a)
-                            },
-                            onUnlockWithSecret = { viewModel.unlockPrivateFolder(it) },
-                            onUnlockWithBiometric = { triggerPrivateBiometricUnlock() },
-                            onToggleTouchLock = { viewModel.setPrivateTouchLockEnabled(it) },
-                            onResetLockWithAnswer = { ans, newType, newSecret ->
-                                viewModel.resetPrivatePinWithSecurityAnswer(ans, newSecret, newType)
-                            },
-                            onLockFolder = { viewModel.lockPrivateFolder() },
-                            onImportAudio = { safPrivateAudioPicker.launch(arrayOf("audio/*")) },
-                            onImportVideo = { safPrivateVideoPicker.launch(arrayOf("video/*")) },
-                            onPlayItem = { item ->
-                                if (item.mediaType == "AUDIO") {
-                                    requestNotificationPermissionIfNeeded()
-                                }
-                                viewModel.playPrivateItem(item)
-                            },
-                            onShareItem = { item ->
-                                ShareUtils.shareMedia(context, item.title, item.uri, item.mimeType)
-                            },
-                            onUnhideItem = { viewModel.unhidePrivateMedia(it) }
-                        )
-                    }
-
-                    composable<SettingsRoute> {
-                        SettingsScreen(
-                            settings = settings,
-                            onBack = { navController.popBackStack() },
-                            onChangeThemeMode = { viewModel.setThemeMode(it) },
-                            onChangeBackgroundPreset = { viewModel.setBackgroundPreset(it) },
-                            onChangeAccentPreset = { viewModel.setAccentPreset(it) },
-                            onChangeCustomAccentHex = { viewModel.setCustomAccentHex(it) },
-                            onPickBackgroundPhoto = {
-                                bgPhotoPicker.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            },
-                            onClearBackgroundPhoto = { viewModel.setCustomBackgroundPhoto(null) },
-                            onChangeNetworkEngine = { viewModel.setDefaultNetworkEngine(it) },
-                            onChangeDefaultSpeed = { viewModel.setDefaultVideoSpeed(it) },
-                            onToggleResumeVideo = { viewModel.setResumeVideoPlayback(it) },
-                            onToggleResumeAudio = { viewModel.setResumeAudioPlayback(it) },
-                            onToggleVideoBackgroundPlay = { viewModel.setVideoBackgroundPlay(it) },
-                            onToggleAutoPlayNext = { viewModel.setAutoPlayNextAudio(it) },
-                            onToggleGestureControls = { viewModel.setGestureControlsEnabled(it) },
-                            onToggleVlcHwAccel = { viewModel.setVlcHardwareAcceleration(it) },
-                            onOpenPrivateFolder = { navController.navigate(PrivateFolderRoute) },
-                            onOpenAudioOutput = {
-                                viewModel.refreshAudioDevices()
-                                showAudioOutputDialog = true
-                            },
-                            onOpenSleepTimer = { showSleepTimerDialog = true },
-                            onRescanLibraries = {
-                                if (hasAudioPermission) viewModel.scanAudio()
-                                if (hasVideoPermission) viewModel.scanVideos()
-                                if (!hasAudioPermission || !hasVideoPermission) {
-                                    val perms = arrayOf(audioPermissionName, videoPermissionName).distinct().toTypedArray()
-                                    allMediaPermissionLauncher.launch(perms)
-                                }
-                            },
-                            appUpdateState = appUpdateState,
-                            onSaveUpdateUrl = { viewModel.setUpdateManifestUrl(it) },
-                            onToggleAutoCheckUpdates = { viewModel.setAutoCheckUpdates(it) },
-                            onToggleSnowfallOnRefresh = { viewModel.setSnowfallOnRefresh(it) },
-                            onCheckForUpdates = { url -> viewModel.checkForUpdates(manual = true, overrideUrl = url) },
-                            onCopiedUpdateTemplate = { viewModel.showMessage("Copied version.json template") }
-                        )
-                    }
+                if (customBgFile != null) {
+                    AsyncImage(
+                        model = customBgFile,
+                        contentDescription = "Custom Player Background",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(palette.background.copy(alpha = if (palette.isDark) 0.56f else 0.50f))
+                    )
                 }
 
-                // Floating Liquid Glass Mini-Player + Bottom Nav
-                if (!isSubScreen && activeVideoRequest == null) {
-                    Column(
+                Scaffold(
+                    containerColor = Color.Transparent,
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0)
+                ) { innerPadding ->
+                    Box(
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
+                            .fillMaxSize()
+                            .padding(innerPadding)
                     ) {
-                        AnimatedVisibility(
-                            visible = showMiniPlayer,
-                            enter = slideInVertically { it } + fadeIn(),
-                            exit = slideOutVertically { it } + fadeOut()
+                        val navSlideSpec = spring<IntOffset>(
+                            dampingRatio = 0.88f,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                        NavHost(
+                            navController = navController,
+                            startDestination = MainTabsRoute,
+                            enterTransition = { slideInHorizontally(navSlideSpec) { it } + fadeIn(tween(260)) },
+                            exitTransition = { slideOutHorizontally(navSlideSpec) { -it / 4 } + fadeOut(tween(200)) },
+                            popEnterTransition = { slideInHorizontally(navSlideSpec) { -it / 4 } + fadeIn(tween(260)) },
+                            popExitTransition = { slideOutHorizontally(navSlideSpec) { it } + fadeOut(tween(240)) },
+                            modifier = Modifier.fillMaxSize()
                         ) {
-                            Column {
-                                AudioMiniPlayerBar(
-                                    playbackState = audioState,
-                                    onExpand = { showFullAudioSheet = true },
-                                    onTogglePlayPause = { viewModel.audioController.togglePlayPause() },
-                                    onNext = { viewModel.audioController.next() },
-                                    onReturnToVideo = { viewModel.returnBackgroundVideoToPlayer() }
+                            composable<MainTabsRoute> {
+                                BackHandler(enabled = pagerState.currentPage != 0) {
+                                    navigateToTab(MainTab.HOME)
+                                }
+
+                                HorizontalPager(
+                                    state = pagerState,
+                                    beyondViewportPageCount = 1,
+                                    modifier = Modifier.fillMaxSize()
+                                ) { pageIndex ->
+                                    val pageOffset = ((pagerState.currentPage - pageIndex) +
+                                        pagerState.currentPageOffsetFraction).coerceIn(-1f, 1f)
+                                    val absOffset = abs(pageOffset)
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer {
+                                                val scale = 1f - absOffset * 0.055f
+                                                scaleX = scale
+                                                scaleY = scale
+                                                alpha = 1f - absOffset * 0.34f
+                                                translationX = pageOffset * size.width * 0.08f
+                                            }
+                                    ) {
+                                    when (MainTab.entries[pageIndex]) {
+                                        MainTab.HOME -> HomeScreen(
+                                            musicCount = audioTracks.size,
+                                            videoCount = videos.size,
+                                            streamCount = savedStreams.size,
+                                            isRefreshing = isRefreshingHome,
+                                            recentVideos = recentVideoProgress,
+                                            favoriteTracks = favoriteTracks,
+                                            recentStreams = recentStreams,
+                                            onToggleDarkWhite = {
+                                                val next = if (palette.isDark) AppThemeMode.WHITE else AppThemeMode.DARK
+                                                viewModel.setThemeMode(next)
+                                            },
+                                            onOpenSettings = { navController.navigate(SettingsRoute) },
+                                            onOpenDownloads = { navController.navigate(DownloadsRoute) },
+                                            onOpenVideoToAudio = {
+                                                viewModel.resetVideoToAudio()
+                                                showVideoToAudioDialog = true
+                                            },
+                                            onOpenAudioOutput = {
+                                                viewModel.refreshAudioDevices()
+                                                showAudioOutputDialog = true
+                                            },
+                                            onOpenSleepTimer = { showSleepTimerDialog = true },
+                                            onNavigateTab = ::navigateToTab,
+                                            onRefresh = {
+                                                viewModel.refreshHomeAndLibraries(hasAudioPermission, hasVideoPermission)
+                                            },
+                                            onPickAudioSaf = { safAudioPicker.launch(arrayOf("audio/*")) },
+                                            onPickVideoSaf = { safVideoPicker.launch(arrayOf("video/*")) },
+                                            onResumeVideo = { progress ->
+                                                viewModel.openVideoByUri(
+                                                    uri = progress.mediaUri,
+                                                    title = progress.title,
+                                                    startPosMs = progress.positionMs
+                                                )
+                                            },
+                                            onPlayFavorite = { queue, index ->
+                                                requestNotificationPermissionIfNeeded()
+                                                viewModel.playAudioQueue(queue, index)
+                                            },
+                                            onToggleFavorite = { viewModel.toggleFavorite(it) },
+                                            onShareTrack = { track ->
+                                                ShareUtils.shareMedia(context, track.title, track.uri, track.mimeType)
+                                            },
+                                            onPlayStream = { stream ->
+                                                val engine = runCatching { PlaybackEngine.valueOf(stream.preferredEngine) }
+                                                    .getOrDefault(settings.defaultNetworkEngine)
+                                                viewModel.playNetworkStream(stream.url, stream.name, engine, false)
+                                            },
+                                            onShareStream = { stream ->
+                                                ShareUtils.shareStream(context, stream.name, stream.url)
+                                            },
+                                            onEditStream = { id, name, url, engine ->
+                                                viewModel.editNetworkStream(id, name, url, engine)
+                                            },
+                                            onDeleteStream = { viewModel.deleteNetworkStream(it) },
+                                            contentBottomPadding = bottomPaddingForLists
+                                        )
+
+                                        MainTab.MUSIC -> MusicScreen(
+                                            tracks = audioTracks,
+                                            albums = albums,
+                                            artists = artists,
+                                            playlists = playlists,
+                                            favorites = favoriteTracks,
+                                            favoriteUris = favoriteUris,
+                                            activeTrackUri = audioState.currentTrack?.uri,
+                                            hasAudioPermission = hasAudioPermission,
+                                            isScanning = isScanningAudio,
+                                            sortField = settings.musicSortField,
+                                            sortAscending = settings.musicSortAscending,
+                                            draftPlaylistCoverUri = draftPlaylistCoverUri,
+                                            onPickPlaylistCover = {
+                                                playlistCoverPicker.launch(
+                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                                )
+                                            },
+                                            onSetDraftPlaylistCover = { draftPlaylistCoverUri = it },
+                                            onChangeSort = { field, asc -> viewModel.setMusicSort(field, asc) },
+                                            onRequestAudioPermission = { audioPermissionLauncher.launch(audioPermissionName) },
+                                            onRefreshAudio = { viewModel.scanAudio(notifyCompletion = true) },
+                                            onPickSafAudio = { safAudioPicker.launch(arrayOf("audio/*")) },
+                                            onPlayQueue = { queue, index ->
+                                                requestNotificationPermissionIfNeeded()
+                                                viewModel.playAudioQueue(queue, index)
+                                            },
+                                            onPlayPlaylist = { pl, index ->
+                                                requestNotificationPermissionIfNeeded()
+                                                viewModel.playPlaylist(pl, index)
+                                            },
+                                            onToggleFavorite = { viewModel.toggleFavorite(it) },
+                                            onShareTrack = { track ->
+                                                ShareUtils.shareMedia(context, track.title, track.uri, track.mimeType)
+                                            },
+                                            onHideTrackToPrivate = { viewModel.hideAudioToPrivate(it) },
+                                            onHideTracksToPrivate = { viewModel.hideAudioTracksToPrivate(it) },
+                                            onDeleteTracks = { viewModel.requestDeleteAudioTracks(it) },
+                                            onCreatePlaylist = { name, coverUri -> viewModel.createPlaylist(name, coverUri) },
+                                            onEditPlaylist = { id, name, coverUri -> viewModel.editPlaylist(id, name, coverUri) },
+                                            onDeletePlaylist = { viewModel.deletePlaylist(it) },
+                                            onAddTrackToPlaylist = { plId, track -> viewModel.addTrackToPlaylist(plId, track) },
+                                            onAddTracksToPlaylist = { plId, tracksList -> viewModel.addTracksToPlaylist(plId, tracksList) },
+                                            onRemoveTrackFromPlaylist = { plId, uri -> viewModel.removeTrackFromPlaylist(plId, uri) },
+                                            onRemoveTracksFromPlaylist = { plId, uris -> viewModel.removeTracksFromPlaylist(plId, uris) },
+                                            contentBottomPadding = bottomPaddingForLists
+                                        )
+
+                                        MainTab.VIDEOS -> VideosScreen(
+                                            videos = videos,
+                                            folders = videoFolders,
+                                            hasVideoPermission = hasVideoPermission,
+                                            isScanning = isScanningVideos,
+                                            sortField = settings.videoSortField,
+                                            sortAscending = settings.videoSortAscending,
+                                            onChangeSort = { field, asc -> viewModel.setVideoSort(field, asc) },
+                                            onRequestVideoPermission = { videoPermissionLauncher.launch(videoPermissionName) },
+                                            onRefreshVideos = { viewModel.scanVideos(notifyCompletion = true) },
+                                            onPickSafVideo = { safVideoPicker.launch(arrayOf("video/*")) },
+                                            onOpenVideo = { viewModel.openVideo(it) },
+                                            onShareVideo = { video ->
+                                                ShareUtils.shareMedia(context, video.title, video.uri, video.mimeType)
+                                            },
+                                            onHideVideoToPrivate = { viewModel.hideVideoToPrivate(it) },
+                                            onHideVideosToPrivate = { viewModel.hideVideosToPrivate(it) },
+                                            onDeleteVideos = { viewModel.requestDeleteVideos(it) },
+                                            onExtractAudio = { video ->
+                                                viewModel.prepareVideoToAudioFromVideo(video)
+                                                showVideoToAudioDialog = true
+                                            },
+                                            contentBottomPadding = bottomPaddingForLists
+                                        )
+
+                                        MainTab.NETWORK -> NetworkScreen(
+                                            savedStreams = savedStreams,
+                                            recentStreams = recentStreams,
+                                            streamPlaylists = streamPlaylists,
+                                            xtreamServers = xtreamServers,
+                                            xtreamState = xtreamState,
+                                            defaultEngine = settings.defaultNetworkEngine,
+                                            isImportingM3u = isImportingM3u,
+                                            isRefreshing = isRefreshingNetwork,
+                                            onRefreshAll = { viewModel.refreshNetworkPlaylistsAndStreams() },
+                                            onPlayStreamUrl = { url, name, engine, save, ua, ref ->
+                                                viewModel.playNetworkStream(url, name, engine, save, ua, ref)
+                                            },
+                                            onSaveStreamOnly = { url, name, engine ->
+                                                viewModel.saveStreamOnly(url, name, engine)
+                                            },
+                                            onEditStream = { id, name, url, engine ->
+                                                viewModel.editNetworkStream(id, name, url, engine)
+                                            },
+                                            onDeleteStream = { viewModel.deleteNetworkStream(it) },
+                                            onDeleteStreams = { viewModel.deleteNetworkStreams(it) },
+                                            onCreateStreamPlaylist = { viewModel.createStreamPlaylist(it) },
+                                            onEditStreamPlaylist = { id, name, sourceUrl, refresh ->
+                                                viewModel.editStreamPlaylist(id, name, sourceUrl, refresh)
+                                            },
+                                            onDeleteStreamPlaylist = { viewModel.deleteStreamPlaylist(it) },
+                                            onDeleteStreamPlaylists = { viewModel.deleteStreamPlaylists(it) },
+                                            onRefreshStreamPlaylist = { viewModel.refreshStreamPlaylist(it) },
+                                            onAddStreamToPlaylist = { plId, name, url, engine ->
+                                                viewModel.addStreamToPlaylist(plId, name, url, engine)
+                                            },
+                                            onDeleteStreamPlaylistItem = { viewModel.deleteStreamPlaylistItem(it) },
+                                            onDeleteStreamPlaylistItems = { viewModel.deleteStreamPlaylistItems(it) },
+                                            onImportM3uUrl = { name, url, engine ->
+                                                viewModel.importM3uPlaylistFromUrl(name, url, engine)
+                                            },
+                                            onPickM3uFile = {
+                                                safM3uPicker.launch(
+                                                    arrayOf(
+                                                        "audio/x-mpegurl",
+                                                        "application/vnd.apple.mpegurl",
+                                                        "text/plain",
+                                                        "*/*"
+                                                    )
+                                                )
+                                            },
+                                            onConnectXtreamServer = { name, url, user, pass ->
+                                                viewModel.connectAndSaveXtreamServer(name, url, user, pass)
+                                            },
+                                            onConnectSavedXtream = { viewModel.connectSavedXtreamServer(it) },
+                                            onEditXtreamServer = { id, name, url, user, pass, reconnect ->
+                                                viewModel.editXtreamServer(id, name, url, user, pass, reconnect)
+                                            },
+                                            onDeleteXtreamServer = { viewModel.deleteXtreamServer(it) },
+                                            onDeleteXtreamServers = { viewModel.deleteXtreamServers(it) },
+                                            onSwitchXtreamContentType = { viewModel.switchXtreamContentType(it) },
+                                            onRefreshXtreamSection = { viewModel.refreshXtreamSection() },
+                                            onSelectXtreamCategory = { viewModel.selectXtreamCategory(it) },
+                                            onSearchXtreamQuery = { viewModel.updateXtreamSearchQuery(it) },
+                                            onToggleXtreamLiveFormat = { viewModel.toggleXtreamLiveFormat() },
+                                            onOpenXtreamSeries = { viewModel.openXtreamSeries(it) },
+                                            onCloseXtreamSeries = { viewModel.closeXtreamSeries() },
+                                            onDisconnectXtreamServer = { viewModel.disconnectXtreamServer() },
+                                            onPlayXtreamStream = { name, url ->
+                                                viewModel.playXtreamStream(name, url)
+                                            },
+                                            onOpenDownloads = { navController.navigate(DownloadsRoute) },
+                                            onShareStream = { name, url ->
+                                                ShareUtils.shareStream(context, name, url)
+                                            },
+                                            contentBottomPadding = bottomPaddingForLists
+                                        )
+                                    }
+                                    }
+                                }
+                            }
+
+                            composable<DownloadsRoute> {
+                                DownloadsScreen(
+                                    downloads = downloads,
+                                    inspectedMedia = inspectedMedia,
+                                    isInspecting = isInspectingDownload,
+                                    isStartingDownload = isStartingDownload,
+                                    inspectError = inspectError,
+                                    serverBaseUrl = settings.downloaderServerUrl,
+                                    onBack = { navController.popBackStack() },
+                                    onFetchMedia = { viewModel.fetchMediaInfo(it) },
+                                    onClearInspected = { viewModel.clearInspectedMedia() },
+                                    onSaveServerUrl = { viewModel.saveDownloaderServerUrl(it) },
+                                    onStartDownload = { info, opt ->
+                                        viewModel.startDownload(info, opt)
+                                    },
+                                    onPauseDownload = { viewModel.pauseDownload(it) },
+                                    onResumeDownload = { viewModel.resumeDownload(it) },
+                                    onCancelDownload = { viewModel.cancelDownload(it) },
+                                    onDeleteDownload = { viewModel.deleteDownload(it) },
+                                    onClearFinishedHistory = { viewModel.clearFinishedDownloads() },
+                                    onPlayDownloadedItem = { item ->
+                                        if (item.mediaType == com.example.model.DownloadMediaType.AUDIO.name) {
+                                            requestNotificationPermissionIfNeeded()
+                                        }
+                                        viewModel.playDownloadedItem(item)
+                                    }
                                 )
-                                Spacer(modifier = Modifier.height(6.dp))
+                            }
+
+                            composable<PrivateFolderRoute> {
+                                PrivateFolderScreen(
+                                    hasLockConfigured = !settings.privatePinHash.isNullOrBlank(),
+                                    lockType = settings.privateLockType,
+                                    touchLockEnabled = settings.privateTouchLockEnabled,
+                                    securityQuestion = settings.privateSecurityQuestion,
+                                    isUnlocked = isPrivateUnlocked,
+                                    items = privateMedia,
+                                    onBack = { navController.popBackStack() },
+                                    onSetupLock = { type, secret, q, a ->
+                                        viewModel.setupPrivateLock(type, secret, q, a)
+                                    },
+                                    onUnlockWithSecret = { viewModel.unlockPrivateFolder(it) },
+                                    onUnlockWithBiometric = { triggerPrivateBiometricUnlock() },
+                                    onToggleTouchLock = { viewModel.setPrivateTouchLockEnabled(it) },
+                                    onResetLockWithAnswer = { ans, newType, newSecret ->
+                                        viewModel.resetPrivatePinWithSecurityAnswer(ans, newSecret, newType)
+                                    },
+                                    onLockFolder = { viewModel.lockPrivateFolder() },
+                                    onImportAudio = { safPrivateAudioPicker.launch(arrayOf("audio/*")) },
+                                    onImportVideo = { safPrivateVideoPicker.launch(arrayOf("video/*")) },
+                                    onPlayItem = { item ->
+                                        if (item.mediaType == "AUDIO") {
+                                            requestNotificationPermissionIfNeeded()
+                                        }
+                                        viewModel.playPrivateItem(item)
+                                    },
+                                    onShareItem = { item ->
+                                        ShareUtils.shareMedia(context, item.title, item.uri, item.mimeType)
+                                    },
+                                    onUnhideItem = { viewModel.unhidePrivateMedia(it) }
+                                )
+                            }
+
+                            composable<SettingsRoute> {
+                                SettingsScreen(
+                                    settings = settings,
+                                    onBack = { navController.popBackStack() },
+                                    onChangeThemeMode = { viewModel.setThemeMode(it) },
+                                    onChangeBackgroundPreset = { viewModel.setBackgroundPreset(it) },
+                                    onChangeAccentPreset = { viewModel.setAccentPreset(it) },
+                                    onChangeCustomAccentHex = { viewModel.setCustomAccentHex(it) },
+                                    onPickBackgroundPhoto = {
+                                        bgPhotoPicker.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    },
+                                    onClearBackgroundPhoto = { viewModel.setCustomBackgroundPhoto(null) },
+                                    onChangeNetworkEngine = { viewModel.setDefaultNetworkEngine(it) },
+                                    onChangeDefaultSpeed = { viewModel.setDefaultVideoSpeed(it) },
+                                    onToggleResumeVideo = { viewModel.setResumeVideoPlayback(it) },
+                                    onToggleResumeAudio = { viewModel.setResumeAudioPlayback(it) },
+                                    onToggleVideoBackgroundPlay = { viewModel.setVideoBackgroundPlay(it) },
+                                    onToggleAutoPlayNext = { viewModel.setAutoPlayNextAudio(it) },
+                                    onToggleGestureControls = { viewModel.setGestureControlsEnabled(it) },
+                                    onToggleVlcHwAccel = { viewModel.setVlcHardwareAcceleration(it) },
+                                    onOpenPrivateFolder = { navController.navigate(PrivateFolderRoute) },
+                                    onOpenAudioOutput = {
+                                        viewModel.refreshAudioDevices()
+                                        showAudioOutputDialog = true
+                                    },
+                                    onOpenSleepTimer = { showSleepTimerDialog = true },
+                                    onRescanLibraries = {
+                                        if (hasAudioPermission) viewModel.scanAudio(notifyCompletion = true)
+                                        if (hasVideoPermission) viewModel.scanVideos(notifyCompletion = true)
+                                        if (!hasAudioPermission || !hasVideoPermission) {
+                                            val perms = arrayOf(audioPermissionName, videoPermissionName).distinct().toTypedArray()
+                                            allMediaPermissionLauncher.launch(perms)
+                                        }
+                                    },
+                                    appUpdateState = appUpdateState,
+                                    onSaveUpdateUrl = { viewModel.setUpdateManifestUrl(it) },
+                                    onToggleAutoCheckUpdates = { viewModel.setAutoCheckUpdates(it) },
+                                    onToggleSnowfallOnRefresh = { viewModel.setSnowfallOnRefresh(it) },
+                                    onCheckForUpdates = { url -> viewModel.checkForUpdates(manual = true, overrideUrl = url) },
+                                    onCopiedUpdateTemplate = { viewModel.showMessage("Copied version.json template") }
+                                )
                             }
                         }
 
-                        GlassBottomNavBar(
-                            selectedTab = selectedTab,
-                            onSelectTab = ::navigateToTab,
-                            onLongPressHome = { navController.navigate(PrivateFolderRoute) }
-                        )
+                        // Floating Liquid Glass Mini-Player + Bottom Nav with real-time gliding indicator pill
+                        if (!isSubScreen && activeVideoRequest == null) {
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                            ) {
+                                AnimatedVisibility(
+                                    visible = showMiniPlayer,
+                                    enter = slideInVertically { it } + fadeIn(),
+                                    exit = slideOutVertically { it } + fadeOut()
+                                ) {
+                                    Column {
+                                        AudioMiniPlayerBar(
+                                            playbackState = audioState,
+                                            onExpand = { showFullAudioSheet = true },
+                                            onTogglePlayPause = { viewModel.audioController.togglePlayPause() },
+                                            onNext = { viewModel.audioController.next() },
+                                            onReturnToVideo = { viewModel.returnBackgroundVideoToPlayer() }
+                                        )
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                    }
+                                }
+
+                                GlassBottomNavBar(
+                                    selectedTab = selectedTab,
+                                    onSelectTab = ::navigateToTab,
+                                    onLongPressHome = { navController.navigate(PrivateFolderRoute) },
+                                    pageOffsetFloat = pageOffsetFloat
+                                )
+                            }
+                        }
                     }
                 }
             }
-        }
 
-        // Fullscreen Now Playing Audio Sheet
-        AnimatedVisibility(
-            visible = showFullAudioSheet && audioState.currentTrack != null && activeVideoRequest == null,
-            enter = slideInVertically { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut()
-        ) {
-            val currentTrack = audioState.currentTrack
-            MusicPlayerSheet(
-                state = audioState,
-                isFavorite = currentTrack != null && favoriteUris.contains(currentTrack.uri),
-                sleepTimerState = sleepTimerState,
-                hasCustomAudioOutput = selectedAudioDeviceId != null,
-                onDismiss = { showFullAudioSheet = false },
-                onTogglePlayPause = { viewModel.audioController.togglePlayPause() },
-                onNext = { viewModel.audioController.next() },
-                onPrevious = { viewModel.audioController.previous() },
-                onSeekTo = { viewModel.audioController.seekTo(it) },
-                onToggleShuffle = { viewModel.audioController.toggleShuffle() },
-                onCycleRepeat = { viewModel.audioController.cycleRepeatMode() },
-                onToggleFavorite = { viewModel.toggleFavorite(it) },
-                onShareTrack = { track ->
-                    ShareUtils.shareMedia(context, track.title, track.uri, track.mimeType)
-                },
-                onOpenAudioOutput = {
-                    viewModel.refreshAudioDevices()
-                    showAudioOutputDialog = true
-                },
-                onOpenSleepTimer = { showSleepTimerDialog = true },
-                onReturnToVideo = { viewModel.returnBackgroundVideoToPlayer() }
-            )
-        }
+            // Fullscreen Now Playing Audio Sheet
+            AnimatedVisibility(
+                visible = showFullAudioSheet && audioState.currentTrack != null && activeVideoRequest == null,
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut()
+            ) {
+                val currentTrack = audioState.currentTrack
+                MusicPlayerSheet(
+                    state = audioState,
+                    isFavorite = currentTrack != null && favoriteUris.contains(currentTrack.uri),
+                    sleepTimerState = sleepTimerState,
+                    hasCustomAudioOutput = selectedAudioDeviceId != null,
+                    onDismiss = { showFullAudioSheet = false },
+                    onTogglePlayPause = { viewModel.audioController.togglePlayPause() },
+                    onNext = { viewModel.audioController.next() },
+                    onPrevious = { viewModel.audioController.previous() },
+                    onSeekTo = { viewModel.audioController.seekTo(it) },
+                    onToggleShuffle = { viewModel.audioController.toggleShuffle() },
+                    onCycleRepeat = { viewModel.audioController.cycleRepeatMode() },
+                    onToggleFavorite = { viewModel.toggleFavorite(it) },
+                    onShareTrack = { track ->
+                        ShareUtils.shareMedia(context, track.title, track.uri, track.mimeType)
+                    },
+                    onOpenAudioOutput = {
+                        viewModel.refreshAudioDevices()
+                        showAudioOutputDialog = true
+                    },
+                    onOpenSleepTimer = { showSleepTimerDialog = true },
+                    onReturnToVideo = { viewModel.returnBackgroundVideoToPlayer() }
+                )
+            }
 
-        if (activeVideoRequest == null) {
-            SnowfallOverlay(
-                triggerId = snowfallTriggerId,
-                isRefreshing = isRefreshingHome || isRefreshingNetwork || isScanningAudio || isScanningVideos || isImportingM3u,
-                enabled = settings.snowfallOnRefresh,
-                isDarkTheme = palette.isDark,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
+            if (activeVideoRequest == null) {
+                SnowfallOverlay(
+                    triggerId = snowfallTriggerId,
+                    isRefreshing = isRefreshingHome || isRefreshingNetwork || isScanningAudio || isScanningVideos || isImportingM3u,
+                    enabled = settings.snowfallOnRefresh,
+                    isDarkTheme = palette.isDark,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
 
-        // Fullscreen Video & Network Stream Player
-        activeVideoRequest?.let { videoReq ->
-            VideoPlayerScreen(
-                request = videoReq,
-                defaultSpeed = settings.defaultVideoSpeed,
-                vlcHwAccel = settings.vlcHardwareAcceleration,
-                gestureControlsEnabled = settings.gestureControlsEnabled,
-                resumePlaybackEnabled = settings.resumeVideoPlayback,
-                backgroundPlayEnabled = settings.videoBackgroundPlay,
-                selectedAudioDeviceId = selectedAudioDeviceId,
-                sleepTimerState = sleepTimerState,
-                sleepStopEvents = viewModel.sleepStopEvents,
-                onSaveProgress = { uri, title, isStream, pos, dur ->
-                    viewModel.saveVideoProgress(uri, title, isStream, pos, dur)
-                },
-                onStreamStatus = { url, name, engine, error ->
-                    viewModel.recordStreamStatus(url, name, engine, error)
-                },
-                onSwitchToBackground = { posMs, speed ->
-                    requestNotificationPermissionIfNeeded()
-                    viewModel.switchVideoToBackgroundAudio(videoReq, posMs, speed)
-                },
-                onShareVideo = { uri, title ->
-                    ShareUtils.shareMedia(context, title, uri, "video/*")
-                },
-                onOpenAudioOutput = {
-                    viewModel.refreshAudioDevices()
-                    showAudioOutputDialog = true
-                },
-                onOpenSleepTimer = { showSleepTimerDialog = true },
-                onClose = { viewModel.closeVideoPlayer() }
-            )
-        }
+            // Top Floating Liquid Glass Pop-up System matching reference video
+            if (!showLaunchSplash && activeVideoRequest == null) {
+                val resolvedTopPopup: TopGlassPopupState? = when {
+                    appUpdateState is AppUpdateUiState.Checking ->
+                        TopGlassPopupState("Checking for updates...", isLoading = true)
+                    isRefreshingHome ->
+                        TopGlassPopupState("Refreshing library...", isLoading = true)
+                    isRefreshingNetwork ->
+                        TopGlassPopupState("Refreshing streams & playlists...", isLoading = true)
+                    isImportingM3u ->
+                        TopGlassPopupState("Importing M3U playlist...", isLoading = true)
+                    isScanningAudio ->
+                        TopGlassPopupState("Scanning music library...", isLoading = true)
+                    isScanningVideos ->
+                        TopGlassPopupState("Scanning video library...", isLoading = true)
+                    else -> activeInfoPopup
+                }
+                LiquidGlassTopPopup(
+                    popupState = resolvedTopPopup,
+                    onDismiss = { activeInfoPopup = null },
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+            }
 
-        if (showSleepTimerDialog) {
-            SleepTimerDialog(
-                state = sleepTimerState,
-                onSelectMinutes = { viewModel.startSleepTimer(it) },
-                onSelectEndOfTrack = { viewModel.setSleepTimerEndOfTrack() },
-                onCancelTimer = { viewModel.cancelSleepTimer() },
-                onDismiss = { showSleepTimerDialog = false }
-            )
-        }
+            // Fullscreen Video & Network Stream Player
+            activeVideoRequest?.let { videoReq ->
+                VideoPlayerScreen(
+                    request = videoReq,
+                    defaultSpeed = settings.defaultVideoSpeed,
+                    vlcHwAccel = settings.vlcHardwareAcceleration,
+                    gestureControlsEnabled = settings.gestureControlsEnabled,
+                    resumePlaybackEnabled = settings.resumeVideoPlayback,
+                    backgroundPlayEnabled = settings.videoBackgroundPlay,
+                    selectedAudioDeviceId = selectedAudioDeviceId,
+                    sleepTimerState = sleepTimerState,
+                    sleepStopEvents = viewModel.sleepStopEvents,
+                    onSaveProgress = { uri, title, isStream, pos, dur ->
+                        viewModel.saveVideoProgress(uri, title, isStream, pos, dur)
+                    },
+                    onStreamStatus = { url, name, engine, error ->
+                        viewModel.recordStreamStatus(url, name, engine, error)
+                    },
+                    onSwitchToBackground = { posMs, speed ->
+                        requestNotificationPermissionIfNeeded()
+                        viewModel.switchVideoToBackgroundAudio(videoReq, posMs, speed)
+                    },
+                    onShareVideo = { uri, title ->
+                        ShareUtils.shareMedia(context, title, uri, "video/*")
+                    },
+                    onOpenAudioOutput = {
+                        viewModel.refreshAudioDevices()
+                        showAudioOutputDialog = true
+                    },
+                    onOpenSleepTimer = { showSleepTimerDialog = true },
+                    onClose = { viewModel.closeVideoPlayer() }
+                )
+            }
 
-        if (showAudioOutputDialog) {
-            AudioOutputDialog(
-                devices = audioOutputDevices,
-                selectedDeviceId = selectedAudioDeviceId,
-                onSelectDevice = { viewModel.selectAudioOutputDevice(it) },
-                onRefresh = { viewModel.refreshAudioDevices() },
-                onDismiss = { showAudioOutputDialog = false }
-            )
-        }
+            if (showSleepTimerDialog) {
+                SleepTimerDialog(
+                    state = sleepTimerState,
+                    onSelectMinutes = { viewModel.startSleepTimer(it) },
+                    onSelectEndOfTrack = { viewModel.setSleepTimerEndOfTrack() },
+                    onCancelTimer = { viewModel.cancelSleepTimer() },
+                    onDismiss = { showSleepTimerDialog = false }
+                )
+            }
 
-        if (showVideoToAudioDialog) {
-            VideoToAudioDialog(
-                state = videoToAudioState,
-                videos = videos,
-                onPickVideoFile = { safConvertVideoPicker.launch(arrayOf("video/*")) },
-                onSelectVideo = { viewModel.prepareVideoToAudioFromVideo(it) },
-                onUpdateOutputName = { viewModel.updateVideoToAudioOutputName(it) },
-                onSelectFormat = { viewModel.selectVideoToAudioFormat(it) },
-                onStartConvert = { viewModel.startVideoToAudioConversion(hasAudioPermission) },
-                onCancelConvert = { viewModel.cancelVideoToAudioConversion() },
-                onPlayResult = { res ->
-                    requestNotificationPermissionIfNeeded()
-                    viewModel.playConvertedAudio(res)
-                    showVideoToAudioDialog = false
-                },
-                onShareResult = { res ->
-                    ShareUtils.shareMedia(
-                        context = context,
-                        title = res.displayName,
-                        uriString = res.outputUri,
-                        mimeType = res.format.mimeType
-                    )
-                },
-                onConvertAnother = { viewModel.resetVideoToAudio() },
-                onDismiss = { showVideoToAudioDialog = false }
-            )
-        }
+            if (showAudioOutputDialog) {
+                AudioOutputDialog(
+                    devices = audioOutputDevices,
+                    selectedDeviceId = selectedAudioDeviceId,
+                    onSelectDevice = { viewModel.selectAudioOutputDevice(it) },
+                    onRefresh = { viewModel.refreshAudioDevices() },
+                    onDismiss = { showAudioOutputDialog = false }
+                )
+            }
 
-        if (appUpdateState is AppUpdateUiState.UpdateAvailable ||
-            appUpdateState is AppUpdateUiState.Downloading ||
-            appUpdateState is AppUpdateUiState.ReadyToInstall ||
-            appUpdateState is AppUpdateUiState.Error
-        ) {
-            AppUpdateDialog(
-                state = appUpdateState,
-                onStartDownload = { viewModel.downloadAndInstallUpdate() },
-                onInstallApk = { apkPath ->
-                    runCatching {
-                        val intent = AppUpdateManager.buildInstallApkIntent(context, File(apkPath))
-                        context.startActivity(intent)
-                    }.onFailure { err ->
-                        viewModel.showMessage(err.localizedMessage ?: "Unable to launch package installer")
-                    }
-                },
-                onRequestInstallPermission = {
-                    runCatching {
-                        context.startActivity(AppUpdateManager.buildUnknownSourcesIntent(context))
-                    }.onFailure { err ->
-                        viewModel.showMessage(err.localizedMessage ?: "Open Settings to allow APK installs")
-                    }
-                },
-                onRetryCheck = { viewModel.checkForUpdates(manual = true) },
-                onCancelDownload = { viewModel.cancelUpdateDownload() },
-                onDismiss = { viewModel.dismissUpdateDialog() }
-            )
-        }
+            if (showVideoToAudioDialog) {
+                VideoToAudioDialog(
+                    state = videoToAudioState,
+                    videos = videos,
+                    onPickVideoFile = { safConvertVideoPicker.launch(arrayOf("video/*")) },
+                    onSelectVideo = { viewModel.prepareVideoToAudioFromVideo(it) },
+                    onUpdateOutputName = { viewModel.updateVideoToAudioOutputName(it) },
+                    onSelectFormat = { viewModel.selectVideoToAudioFormat(it) },
+                    onStartConvert = { viewModel.startVideoToAudioConversion(hasAudioPermission) },
+                    onCancelConvert = { viewModel.cancelVideoToAudioConversion() },
+                    onPlayResult = { res ->
+                        requestNotificationPermissionIfNeeded()
+                        viewModel.playConvertedAudio(res)
+                        showVideoToAudioDialog = false
+                    },
+                    onShareResult = { res ->
+                        ShareUtils.shareMedia(
+                            context = context,
+                            title = res.displayName,
+                            uriString = res.outputUri,
+                            mimeType = res.format.mimeType
+                        )
+                    },
+                    onConvertAnother = { viewModel.resetVideoToAudio() },
+                    onDismiss = { showVideoToAudioDialog = false }
+                )
+            }
 
-        // YouTube-inspired app startup animation
-        AnimatedVisibility(
-            visible = showLaunchSplash,
-            enter = fadeIn(tween(120)),
-            exit = fadeOut(tween(340))
-        ) {
-            AbirYouTubeSplashOverlay(
-                onFinished = { showLaunchSplash = false }
-            )
+            if (appUpdateState is AppUpdateUiState.UpdateAvailable ||
+                appUpdateState is AppUpdateUiState.Downloading ||
+                appUpdateState is AppUpdateUiState.ReadyToInstall ||
+                appUpdateState is AppUpdateUiState.Error
+            ) {
+                AppUpdateDialog(
+                    state = appUpdateState,
+                    onStartDownload = { viewModel.downloadAndInstallUpdate() },
+                    onInstallApk = { apkPath ->
+                        runCatching {
+                            val intent = AppUpdateManager.buildInstallApkIntent(context, File(apkPath))
+                            context.startActivity(intent)
+                        }.onFailure { err ->
+                            viewModel.showMessage(err.localizedMessage ?: "Unable to launch package installer")
+                        }
+                    },
+                    onRequestInstallPermission = {
+                        runCatching {
+                            context.startActivity(AppUpdateManager.buildUnknownSourcesIntent(context))
+                        }.onFailure { err ->
+                            viewModel.showMessage(err.localizedMessage ?: "Open Settings to allow APK installs")
+                        }
+                    },
+                    onRetryCheck = { viewModel.checkForUpdates(manual = true) },
+                    onCancelDownload = { viewModel.cancelUpdateDownload() },
+                    onDismiss = { viewModel.dismissUpdateDialog() }
+                )
+            }
+
+            // Lyrically OLED Black Launch Splash with pulsing emblem & 0%->100% progress
+            AnimatedVisibility(
+                visible = showLaunchSplash,
+                enter = fadeIn(tween(120)),
+                exit = fadeOut(tween(340))
+            ) {
+                AbirYouTubeSplashOverlay(
+                    onFinished = { showLaunchSplash = false }
+                )
+            }
         }
     }
 }
@@ -1026,6 +1216,17 @@ private fun AbirYouTubeSplashOverlay(
     val barProgress = remember { Animatable(0f) }
     val titleAlpha = remember { Animatable(0f) }
 
+    val pulseTransition = rememberInfiniteTransition(label = "splashPulse")
+    val auraPulse by pulseTransition.animateFloat(
+        initialValue = 0.88f,
+        targetValue = 1.14f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "auraScale"
+    )
+
     LaunchedEffect(Unit) {
         launch {
             logoAlpha.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
@@ -1039,19 +1240,25 @@ private fun AbirYouTubeSplashOverlay(
                 )
             )
         }
-        delay(200)
-        launch {
-            titleAlpha.animateTo(1f, tween(280, easing = FastOutSlowInEasing))
-        }
-        barProgress.animateTo(1f, tween(780, easing = FastOutSlowInEasing))
         delay(180)
+        launch {
+            titleAlpha.animateTo(1f, tween(260, easing = FastOutSlowInEasing))
+        }
+        barProgress.animateTo(1f, tween(820, easing = FastOutSlowInEasing))
+        delay(160)
         onFinished()
+    }
+
+    val splashBg = if (palette.isDark) {
+        Brush.verticalGradient(listOf(Color(0xFF000000), Color(0xFF050508), Color(0xFF000000)))
+    } else {
+        Brush.linearGradient(palette.backgroundGradient)
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.linearGradient(palette.backgroundGradient))
+            .background(splashBg)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -1064,21 +1271,42 @@ private fun AbirYouTubeSplashOverlay(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = Color(0xFF140204),
-                shadowElevation = 18.dp,
-                modifier = Modifier
-                    .size(112.dp)
-                    .scale(logoScale.value)
-                    .alpha(logoAlpha.value)
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.ic_abir_red_logo_1796217276226),
-                    contentDescription = "ABIR PLAYER",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+            Box(contentAlignment = Alignment.Center) {
+                // Soft pulsing ambient glow
+                Box(
+                    modifier = Modifier
+                        .size(144.dp)
+                        .scale(auraPulse)
+                        .alpha(0.32f * logoAlpha.value)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                listOf(palette.accent.copy(alpha = 0.55f), Color.Transparent)
+                            )
+                        )
                 )
+
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = Color(0xFF000000),
+                    shadowElevation = 20.dp,
+                    modifier = Modifier
+                        .size(110.dp)
+                        .scale(logoScale.value)
+                        .alpha(logoAlpha.value)
+                        .border(
+                            1.1.dp,
+                            if (palette.isDark) Color.White.copy(alpha = 0.22f) else palette.glassBorder,
+                            RoundedCornerShape(28.dp)
+                        )
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_abir_app_logo),
+                        contentDescription = "ABIR PLAYER",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(22.dp))
@@ -1091,14 +1319,25 @@ private fun AbirYouTubeSplashOverlay(
                 modifier = Modifier.alpha(titleAlpha.value)
             )
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+
+            val percent = (barProgress.value * 100).toInt().coerceIn(0, 100)
+            Text(
+                text = "$percent%",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = palette.textSecondary,
+                modifier = Modifier.alpha(titleAlpha.value)
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
 
             Box(
                 modifier = Modifier
-                    .width(156.dp)
+                    .width(164.dp)
                     .height(4.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(palette.textSecondary.copy(alpha = 0.22f))
+                    .background(palette.textSecondary.copy(alpha = 0.20f))
                     .alpha(titleAlpha.value)
             ) {
                 Box(
@@ -1106,7 +1345,11 @@ private fun AbirYouTubeSplashOverlay(
                         .fillMaxWidth(barProgress.value)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(2.dp))
-                        .background(palette.accent)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(palette.accent, palette.accent.copy(alpha = 0.65f))
+                            )
+                        )
                 )
             }
         }

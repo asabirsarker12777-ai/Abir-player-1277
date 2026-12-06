@@ -82,9 +82,9 @@ fun SnowfallOverlay(
         elapsedSec = 0f
         globalAlpha = 1f
         var lastNanos = 0L
-        var postRefreshElapsed = 0f
-        val minDurationSec = 3.4f
-        val fadeOutSec = 0.95f
+        val fadeInSec = 0.15f
+        val fadeOutStartSec = 1.50f
+        val fadeOutSec = 0.50f
 
         while (isActive) {
             withFrameNanos { frameNanos ->
@@ -96,23 +96,15 @@ fun SnowfallOverlay(
                 lastNanos = frameNanos
                 elapsedSec += dt
 
-                if (isRefreshing) {
-                    postRefreshElapsed = 0f
-                } else {
-                    postRefreshElapsed += dt
-                }
-
-                val fadeIn = (elapsedSec / 0.25f).coerceIn(0f, 1f)
-                val readyToFade = !isRefreshing && elapsedSec >= minDurationSec
-                val fadeOut = if (readyToFade) {
-                    val over = (elapsedSec - minDurationSec).coerceAtMost(postRefreshElapsed)
-                    (1f - over / fadeOutSec).coerceIn(0f, 1f)
+                val fadeIn = (elapsedSec / fadeInSec).coerceIn(0f, 1f)
+                val fadeOut = if (elapsedSec >= fadeOutStartSec) {
+                    (1f - (elapsedSec - fadeOutStartSec) / fadeOutSec).coerceIn(0f, 1f)
                 } else {
                     1f
                 }
 
                 globalAlpha = fadeIn * fadeOut
-                if (readyToFade && fadeOut <= 0.005f) {
+                if (elapsedSec >= fadeOutStartSec + fadeOutSec || (elapsedSec >= fadeOutStartSec && fadeOut <= 0.005f)) {
                     isActive = false
                 }
             }

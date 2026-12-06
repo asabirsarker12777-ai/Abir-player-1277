@@ -3,271 +3,293 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ABIR PLAYER — Download Official Android APK</title>
+  <title>ABIR PLAYER — Liquid Glass Media &amp; IPTV Player</title>
   <meta
     name="description"
-    content="Download ABIR PLAYER v1.3.0 for Android. 4K H.265 local player, Video to Audio Converter (M4A/WAV), FFmpeg Dolby/DTS audio, Snowfall on Refresh, auto-updating Xtream IPTV & M3U playlists, and Premium Dark Blue Liquid Glass UI."
+    content="Download ABIR PLAYER for Android. Pure AMOLED Liquid Glass media &amp; IPTV player with tactile haptic menus, multi-select batch actions, live Xtream &amp; M3U editing, 4K FFmpeg playback, Video-to-Audio converter, and Private Vault."
   />
-  <meta name="theme-color" content="#1e40af" />
+  <meta name="theme-color" content="#000000" />
   <link rel="icon" type="image/jpeg" href="assets/logo.jpg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap"
     rel="stylesheet"
   />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="ambient-bg" aria-hidden="true"></div>
+  <div class="amoled-backdrop" aria-hidden="true">
+    <span class="ambient-glow glow-top"></span>
+    <span class="ambient-glow glow-left"></span>
+    <span class="ambient-glow glow-right"></span>
+  </div>
 
-  <div class="navbar-wrap">
-    <nav class="navbar glass" aria-label="Primary navigation">
+  <!-- Dynamic-Island Floating Liquid Glass Toast -->
+  <div id="glass-toast" class="glass-toast" role="status" aria-live="polite" hidden>
+    <span class="toast-dot" aria-hidden="true"></span>
+    <span id="glass-toast-text">Copied to clipboard</span>
+  </div>
+
+  <header class="navbar-wrap">
+    <nav class="navbar glass-pill" aria-label="Primary navigation">
       <a href="#top" class="brand">
-        <img src="assets/logo.jpg" alt="ABIR PLAYER Logo" />
+        <img src="assets/logo.jpg" alt="ABIR PLAYER Icon" />
         <span>ABIR PLAYER</span>
       </a>
       <div class="nav-links">
         <a href="#features">Features</a>
-        <a href="#release">Release Notes</a>
-        <a href="#install">How to Install</a>
+        <a href="#whats-new">What's New</a>
+        <a href="#install">Install</a>
       </div>
       <a
+        id="nav-download-btn"
         href="https://github.com/asabirsarker12777-ai/Abir-player-1277/releases/latest"
         class="nav-cta"
-        target="_blank"
         rel="noopener noreferrer"
       >
-        Releases
+        Get app
       </a>
     </nav>
-  </div>
+  </header>
 
   <main id="top" class="container">
+    <!-- Minimal Centered AMOLED Liquid Glass Hero -->
     <section class="hero">
-      <div class="hero-grid">
-        <div>
-          <div class="version-pill">
-            <span class="pulse-dot" aria-hidden="true"></span>
-            <span id="version-badge">v1.3.0 · Android 7.0+</span>
-          </div>
-          <h1>
-            Cinema-Grade Playback.
-            <span class="gradient-text">Premium Dark Blue Glass.</span>
-          </h1>
-          <p class="hero-sub">
-            Play 4K local videos &amp; lossless music, auto-sync Xtream Codes IPTV &amp; M3U playlists,
-            and stream HLS, MPEG-DASH, RTSP, and RTMP links — wrapped in bold, colorful Liquid Glass themes
-            with Touch Lock &amp; multi-mode Private Vault protection.
-          </p>
+      <div class="hero-center">
+        <div class="app-icon-stage">
+          <div class="icon-halo" aria-hidden="true"></div>
+          <img
+            src="assets/logo.jpg"
+            alt="ABIR PLAYER App Logo"
+            class="hero-app-icon"
+          />
+        </div>
 
-          <div class="hero-actions">
-            <a
-              id="download-apk-btn"
-              href="https://github.com/asabirsarker12777-ai/Abir-player-1277/releases/latest"
-              rel="noopener noreferrer"
-              class="btn-primary"
-            >
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path
-                  d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 19h16"
-                  stroke="currentColor"
-                  stroke-width="2.3"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
-              <span id="download-btn-label">Download APK (v1.3.0 · 24.9 MB)</span>
-            </a>
+        <div class="status-pill">
+          <span class="pulse-dot" aria-hidden="true"></span>
+          <span id="release-badge">LATEST OFFICIAL RELEASE · ANDROID</span>
+        </div>
 
-            <a
-              href="https://github.com/asabirsarker12777-ai/Abir-player-1277"
-              class="btn-secondary"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              View on GitHub
-            </a>
-          </div>
+        <h1>ABIR PLAYER</h1>
+        <p class="hero-sub">
+          Pure AMOLED Liquid Glass media &amp; IPTV player for Android. Stream 4K H.265 videos,
+          lossless music, Xtream Codes &amp; M3U playlists with crisp haptic menus, live server editing,
+          and built-in auto-updates.
+        </p>
 
-          <div class="mirror-actions">
-            <a
-              id="mirror-apk-btn"
-              href="https://github.com/asabirsarker12777-ai/Abir-player-1277/releases"
-              rel="noopener noreferrer"
-              class="mirror-link"
-            >
-              All Releases / Mirror
-            </a>
-            <button id="copy-apk-btn" type="button" class="text-action-btn">
-              Copy Direct APK Link
-            </button>
-          </div>
+        <div class="hero-actions">
+          <a
+            id="download-apk-btn"
+            href="https://github.com/asabirsarker12777-ai/Abir-player-1277/releases/latest"
+            rel="noopener noreferrer"
+            class="btn-primary-pill"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 19h16"
+                stroke="currentColor"
+                stroke-width="2.3"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <span id="download-btn-label">Download Latest APK</span>
+          </a>
 
-          <div id="webview-notice" class="webview-banner" hidden>
-            In-app browser detected (Messenger/WhatsApp/Telegram). If download fails, tap Menu (⋮) → Open in Chrome or copy the link above.
-          </div>
+          <a
+            id="mirror-apk-btn"
+            href="https://github.com/asabirsarker12777-ai/Abir-player-1277/releases"
+            class="btn-glass-pill"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub Releases
+          </a>
+        </div>
 
-          <p id="release-status-hint" class="release-hint">
-            Checking latest release...
-          </p>
+        <div class="utility-links">
+          <button id="copy-apk-btn" type="button" class="text-action-btn">
+            Copy direct APK link
+          </button>
+          <span class="dot-sep" aria-hidden="true">·</span>
+          <a
+            href="https://github.com/asabirsarker12777-ai/Abir-player-1277"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="text-link"
+          >
+            Source Repository
+          </a>
+        </div>
 
-          <div class="meta-strip">
-            <span>Size: <strong id="apk-size-meta">24.9 MB</strong></span>
-            <span>Arch: <strong>armeabi-v7a / arm64-v8a / x86_64</strong></span>
-            <span id="release-date-meta">Direct APK · Auto In-App Updates</span>
+        <div id="webview-notice" class="webview-banner" hidden>
+          In-app browser detected (Messenger / WhatsApp / Telegram). Tap <strong>⋮ → Open in Chrome</strong> if the download pauses.
+        </div>
+
+        <p id="release-status-hint" class="release-hint">
+          Always synced directly with the latest official GitHub Release.
+        </p>
+
+        <div class="meta-strip">
+          <span class="meta-chip">Package: <strong id="apk-size-meta">Latest Build</strong></span>
+          <span class="meta-chip">Android: <strong>7.0+ Universal APK</strong></span>
+          <span class="meta-chip" id="release-date-meta">Direct APK · Auto-Update Ready</span>
+        </div>
+      </div>
+
+      <!-- Showcase Glass Card -->
+      <div class="showcase-shell glass-surface">
+        <div class="showcase-banner">
+          <img src="assets/banner.jpg" alt="ABIR PLAYER Obsidian Showcase" />
+          <div class="showcase-overlay">
+            <div class="showcase-identity">
+              <img src="assets/logo.jpg" alt="ABIR PLAYER Emblem" class="showcase-logo" />
+              <div>
+                <div class="showcase-title">ABIR PLAYER</div>
+                <div class="showcase-sub">Obsidian Liquid Glass · Heavy Haptics · Live IPTV</div>
+              </div>
+            </div>
+            <span class="showcase-chip">Universal Build</span>
           </div>
         </div>
 
-        <aside class="showcase-card glass" aria-label="ABIR PLAYER preview">
-          <div class="banner-wrap">
-            <img src="assets/banner.jpg" alt="ABIR PLAYER Cinema Banner" />
-            <div class="banner-overlay">
-              <img class="banner-logo" src="assets/logo.jpg" alt="ABIR PLAYER Icon" />
-              <div>
-                <div class="banner-title">ABIR PLAYER</div>
-                <div class="banner-tag">Dark Blue Liquid Glass + FFmpeg + IPTV Auto-Sync</div>
-              </div>
-            </div>
+        <div class="showcase-pills">
+          <div class="mini-glass-tile">
+            <strong>3-Dot &amp; Hold Glass</strong>
+            <span>Translucent rounded menus with crisp haptic feedback</span>
           </div>
-
-          <div class="spec-pills">
-            <div class="spec-pill">
-              <strong>Dolby &amp; DTS Ready</strong>
-              <span>Built-in FFmpeg multi-track decoder</span>
-            </div>
-            <div class="spec-pill">
-              <strong>Auto-Sync Xtream + M3U</strong>
-              <span>Auto updates on open + pull to refresh</span>
-            </div>
-            <div class="spec-pill">
-              <strong>Touch Lock &amp; Gestures</strong>
-              <span>Screen Touch Lock, swipe seek &amp; 2x hold</span>
-            </div>
-            <div class="spec-pill">
-              <strong>Multi-Lock Private Vault</strong>
-              <span>PIN, Pattern, Password + Fingerprint</span>
-            </div>
+          <div class="mini-glass-tile">
+            <strong>Multi-Select Delete</strong>
+            <span>Batch pick tracks, videos, M3U &amp; Xtream servers</span>
           </div>
-        </aside>
+          <div class="mini-glass-tile">
+            <strong>Live Server Editor</strong>
+            <span>Update link, name, username &amp; password anytime</span>
+          </div>
+          <div class="mini-glass-tile">
+            <strong>In-App Auto Update</strong>
+            <span>One-tap Settings check with live progress sheet</span>
+          </div>
+        </div>
       </div>
     </section>
 
+    <!-- Bento Features -->
     <section id="features">
       <div class="section-header">
-        <h2>Everything Built for Smooth Playback</h2>
-        <p>Bold typography, per-option gradient glass cards, tough codecs, and smart privacy controls.</p>
+        <span class="eyebrow">DESIGNED FOR FLUIDITY</span>
+        <h2>Built Around Pure AMOLED Liquid Glass</h2>
+        <p>True #000000 black depth, luminous glass pills, smooth animations, and responsive tactile haptics.</p>
       </div>
 
-      <div class="features-grid">
-        <article class="feature-card glass">
+      <div class="bento-grid">
+        <article class="bento-card glass-surface bento-wide">
           <div class="feature-icon" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-              <path d="M5 4l14 8-14 8V4z" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="5" r="1.8" fill="currentColor" />
+              <circle cx="12" cy="12" r="1.8" fill="currentColor" />
+              <circle cx="12" cy="19" r="1.8" fill="currentColor" />
             </svg>
           </div>
-          <h3>H.265 &amp; FFmpeg Audio</h3>
-          <p>Hardware-accelerated 4K video paired with software FFmpeg decoding for AC3, EAC3, DTS, TrueHD, and multi-audio tracks.</p>
+          <h3>Translucent 3-Dot &amp; Press-and-Hold Menus</h3>
+          <p>Tap any 3-dot button or press and hold a song, video, playlist, or server to open a rounded translucent Liquid Glass menu paired with tactile haptic vibration.</p>
         </article>
 
-        <article class="feature-card glass">
+        <article class="bento-card glass-surface">
           <div class="feature-icon" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-              <path d="M4 6h16M4 12h16M4 18h10" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+              <path d="M5 7h14M9 7V5h6v2m-7 4v6m4-6v6m4-6v6M7 7l1 13h8l1-13" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </div>
-          <h3>Auto-Sync IPTV &amp; Pull Refresh</h3>
-          <p>Remote M3U &amp; Xtream Codes playlists update automatically when you open the app, plus swipe-down pull-to-refresh everywhere.</p>
+          <h3>Multi-Select Batch Delete</h3>
+          <p>Select multiple tracks, videos, channels, or Xtream servers at once for instant playlist curation, vault hiding, or clean deletion.</p>
         </article>
 
-        <article class="feature-card glass">
+        <article class="bento-card glass-surface">
           <div class="feature-icon" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-              <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" />
-              <path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18" stroke="currentColor" stroke-width="1.8" />
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+              <path d="M4 20h4l10.5-10.5a2.1 2.1 0 00-3-3L5 17v3z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" />
             </svg>
           </div>
-          <h3>All Network Protocols</h3>
-          <p>Stream HTTPS, HLS (.m3u8), MPEG-DASH (.mpd), RTSP, RTMP, and signed CDN streams with smart user-agent retry.</p>
+          <h3>Edit Xtream &amp; M3U Details Live</h3>
+          <p>Modify Xtream server name, host link, username, password, M3U URLs, or custom playlist cover artwork directly in place.</p>
         </article>
 
-        <article class="feature-card glass">
+        <article class="bento-card glass-surface">
           <div class="feature-icon" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-              <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+              <path d="M9 18V6l10-2v12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+              <circle cx="6.5" cy="18.5" r="2.5" stroke="currentColor" stroke-width="2" />
+              <circle cx="16.5" cy="16.5" r="2.5" stroke="currentColor" stroke-width="2" />
             </svg>
           </div>
-          <h3>Pro Gestures &amp; Touch Lock</h3>
-          <p>Lock the player screen with one tap to prevent accidental touches, or swipe for seek, brightness, volume, pinch zoom &amp; 2x speed.</p>
+          <h3>4K FFmpeg &amp; Video to Audio</h3>
+          <p>Extract crisp M4A or WAV audio from local videos and play AC3, EAC3, DTS, TrueHD, HLS, DASH, RTSP &amp; RTMP streams effortlessly.</p>
         </article>
 
-        <article class="feature-card glass">
+        <article class="bento-card glass-surface bento-wide">
           <div class="feature-icon" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
               <rect x="5" y="11" width="14" height="10" rx="2" stroke="currentColor" stroke-width="2" />
               <path d="M8 11V7a4 4 0 118 0v4" stroke="currentColor" stroke-width="2" />
             </svg>
           </div>
-          <h3>PIN, Pattern, Password &amp; Touch Lock</h3>
-          <p>Secure Private Folder media with a 4-digit PIN, 3x3 Pattern, Alphanumeric password, or Biometric Touch Lock plus security recovery.</p>
-        </article>
-
-        <article class="feature-card glass">
-          <div class="feature-icon" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-              <path d="M4 12a8 8 0 0114.9-4M20 4v4h-4M20 12a8 8 0 01-14.9 4M4 20v-4h4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-          </div>
-          <h3>Dark Blue Themes &amp; Auto Updates</h3>
-          <p>Switch between Premium Dark Blue, Royal Indigo, Pastel, and White themes with bold gradient cards and seamless GitHub in-app updates.</p>
+          <h3>Private Vault, Dual Themes &amp; Top Floating Pop-ups</h3>
+          <p>Protect private videos with PIN, Pattern, Password, or Biometrics, switch smoothly between glowing Dark and crisp Light Liquid Glass modes, and enjoy top Dynamic-Island status alerts.</p>
         </article>
       </div>
     </section>
 
-    <section id="release">
+    <!-- What's New & 3-Step Install -->
+    <section id="whats-new">
       <div class="split-grid">
-        <div class="panel-card glass">
-          <h2 id="changelog-title" style="margin:0 0 6px;">Latest Release (v1.3.0)</h2>
-          <p style="margin:0;color:var(--text-secondary);font-size:0.92rem;">
-            Synced automatically from GitHub Releases.
+        <div class="panel-card glass-surface">
+          <span class="eyebrow">WHAT'S NEW</span>
+          <h2 id="changelog-title">Latest Release Highlights</h2>
+          <p class="panel-sub">
+            Automatically synced with the newest GitHub Release — zero manual page updates required.
           </p>
-          <div id="changelog-body" class="changelog-box">- Video to Audio Converter: extract M4A (AAC) or lossless WAV audio from any video
-- Universal ARM32 (armeabi-v7a), ARM64 (arm64-v8a) &amp; x86_64 support for old &amp; new Android phones
-- Snowfall animation on Pull-to-Refresh across Home, Music, Videos &amp; Network (toggleable in Settings)
-- Multi-source rate-limit-free In-App Updater supporting any .apk release filename &amp; HTTP/1.1 retry
-- Clearer Settings Save URL contrast, Dark Blue Liquid Glass themes &amp; Private Vault multi-lock</div>
-          <div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;">
-            <button id="copy-repo-btn" type="button" class="btn-secondary" style="min-height:44px;padding:10px 16px;">
-              Copy Update URL
+          <ul id="changelog-list" class="whats-new-list">
+            <li>Pure AMOLED Dark &amp; Light Liquid Glass redesign with Poppins bold typography</li>
+            <li>Dynamic-Island top floating pop-ups with heavy tactile haptic feedback</li>
+            <li>Translucent 3-dot &amp; press-and-hold menus across songs, videos &amp; servers</li>
+            <li>Multi-select batch delete and live Xtream / M3U credential editing</li>
+            <li>Full-screen In-App Auto-Updater powered by GitHub Releases</li>
+          </ul>
+          <div class="panel-actions">
+            <button id="copy-repo-btn" type="button" class="btn-glass-pill compact-pill">
+              Copy Auto-Update Repo URL
             </button>
           </div>
         </div>
 
-        <div id="install" class="panel-card glass">
-          <h2 style="margin:0 0 6px;">How to Install on Android</h2>
-          <p style="margin:0;color:var(--text-secondary);font-size:0.92rem;">
-            Takes less than 30 seconds — no Play Store required.
+        <div id="install" class="panel-card glass-surface">
+          <span class="eyebrow">QUICK SETUP</span>
+          <h2>Install in 3 Simple Steps</h2>
+          <p class="panel-sub">
+            Install once from here — future updates arrive inside the app automatically.
           </p>
           <ol class="steps-list">
             <li>
               <span class="step-num">1</span>
               <div>
-                <strong>Download the APK</strong>
-                <span>Tap the Download APK button above to save the installer to your phone.</span>
+                <strong>Download Latest APK</strong>
+                <span>Tap the Download button above to get the newest official Android package.</span>
               </div>
             </li>
             <li>
               <span class="step-num">2</span>
               <div>
-                <strong>Allow Unknown Apps</strong>
-                <span>Open the downloaded file and allow your browser to install apps when Android asks.</span>
+                <strong>Allow Install Permission</strong>
+                <span>Open the downloaded APK and grant your browser Install Unknown Apps access.</span>
               </div>
             </li>
             <li>
               <span class="step-num">3</span>
               <div>
-                <strong>Install &amp; Auto-Update</strong>
-                <span>Tap Install, then enjoy automatic future updates right inside Settings → App Updates.</span>
+                <strong>Stay Updated In-App</strong>
+                <span>Open Settings → Check for updates inside ABIR PLAYER whenever a new release drops.</span>
               </div>
             </li>
           </ol>
@@ -278,9 +300,10 @@
 
   <footer>
     <div class="container footer-row">
-      <span>© 2026 ABIR PLAYER · Built for Android</span>
+      <span>ABIR PLAYER · Pure AMOLED Liquid Glass for Android</span>
       <div class="footer-links">
         <a href="https://github.com/asabirsarker12777-ai/Abir-player-1277" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/asabirsarker12777-ai/Abir-player-1277/releases/latest" target="_blank" rel="noopener noreferrer">Latest Release</a>
         <a href="https://github.com/asabirsarker12777-ai/Abir-player-1277/releases" target="_blank" rel="noopener noreferrer">All Releases</a>
       </div>
     </div>

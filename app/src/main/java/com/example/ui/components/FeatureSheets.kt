@@ -1,14 +1,18 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,8 +29,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,6 +62,8 @@ fun SleepTimerDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = palette.glassSurfaceElevated,
+        titleContentColor = palette.textPrimary,
+        textContentColor = palette.textSecondary,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
@@ -63,7 +75,8 @@ fun SleepTimerDialog(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "Sleep Timer",
-                    fontWeight = FontWeight.ExtraBold
+                    fontWeight = FontWeight.ExtraBold,
+                    color = palette.textPrimary
                 )
             }
         },
@@ -74,7 +87,9 @@ fun SleepTimerDialog(
                         shape = RoundedCornerShape(14.dp),
                         color = palette.accentContainer,
                         border = BorderStroke(1.dp, palette.accent),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .accentGlowHalo(palette.accentGlow, cornerRadius = 14.dp, spread = 4.dp)
                     ) {
                         Text(
                             text = if (state.stopAtEndOfTrack) {
@@ -91,16 +106,19 @@ fun SleepTimerDialog(
                 }
 
                 presets.forEach { mins ->
+                    val interaction = remember { MutableInteractionSource() }
                     Surface(
                         onClick = {
                             onSelectMinutes(mins)
                             onDismiss()
                         },
-                        shape = RoundedCornerShape(14.dp),
+                        interactionSource = interaction,
+                        shape = RoundedCornerShape(16.dp),
                         color = palette.glassSurface,
-                        border = BorderStroke(1.dp, palette.glassBorder),
+                        border = BorderStroke(0.95.dp, palette.glassHighlight),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .springPressScale(interaction, pressedScale = 0.97f)
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("sleep_timer_${mins}m")
                     ) {
@@ -125,19 +143,28 @@ fun SleepTimerDialog(
                     }
                 }
 
+                val eotInteraction = remember { MutableInteractionSource() }
                 Surface(
                     onClick = {
                         onSelectEndOfTrack()
                         onDismiss()
                     },
-                    shape = RoundedCornerShape(14.dp),
+                    interactionSource = eotInteraction,
+                    shape = RoundedCornerShape(16.dp),
                     color = if (state.stopAtEndOfTrack) palette.accentContainer else palette.glassSurface,
                     border = BorderStroke(
                         1.dp,
-                        if (state.stopAtEndOfTrack) palette.accent else palette.glassBorder
+                        if (state.stopAtEndOfTrack) palette.accent else palette.glassHighlight
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .accentGlowHalo(
+                            glowColor = palette.accentGlow,
+                            enabled = state.stopAtEndOfTrack,
+                            cornerRadius = 16.dp,
+                            spread = 4.dp
+                        )
+                        .springPressScale(eotInteraction, pressedScale = 0.97f)
                         .defaultMinSize(minHeight = 48.dp)
                         .testTag("sleep_timer_end_of_track")
                 ) {
@@ -181,7 +208,7 @@ fun SleepTimerDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close", fontWeight = FontWeight.Bold)
+                Text("Close", fontWeight = FontWeight.Bold, color = palette.textPrimary)
             }
         }
     )
@@ -200,6 +227,8 @@ fun AudioOutputDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = palette.glassSurfaceElevated,
+        titleContentColor = palette.textPrimary,
+        textContentColor = palette.textSecondary,
         title = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -214,7 +243,7 @@ fun AudioOutputDialog(
                         modifier = Modifier.size(22.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Audio Output", fontWeight = FontWeight.ExtraBold)
+                    Text("Audio Output", fontWeight = FontWeight.ExtraBold, color = palette.textPrimary)
                 }
                 IconButton(onClick = onRefresh) {
                     Icon(
@@ -236,19 +265,28 @@ fun AudioOutputDialog(
                         AudioOutputType.WIRED -> AbirIcons.Headphones
                         AudioOutputType.AUTO -> AbirIcons.VolumeUp
                     }
+                    val interaction = remember { MutableInteractionSource() }
                     Surface(
                         onClick = {
                             onSelectDevice(device)
                             onDismiss()
                         },
-                        shape = RoundedCornerShape(14.dp),
+                        interactionSource = interaction,
+                        shape = RoundedCornerShape(16.dp),
                         color = if (isSelected) palette.accentContainer else palette.glassSurface,
                         border = BorderStroke(
                             1.dp,
-                            if (isSelected) palette.accent else palette.glassBorder
+                            if (isSelected) palette.accent else palette.glassHighlight
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .accentGlowHalo(
+                                glowColor = palette.accentGlow,
+                                enabled = isSelected,
+                                cornerRadius = 16.dp,
+                                spread = 4.dp
+                            )
+                            .springPressScale(interaction, pressedScale = 0.97f)
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("audio_output_${device.type.name.lowercase()}")
                     ) {
@@ -288,7 +326,7 @@ fun AudioOutputDialog(
         confirmButton = {},
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close", fontWeight = FontWeight.Bold)
+                Text("Close", fontWeight = FontWeight.Bold, color = palette.textPrimary)
             }
         }
     )
@@ -302,14 +340,41 @@ fun SortSelectorBar(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalAbirPalette.current
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val barShape = RoundedCornerShape(22.dp)
+    val dirInteraction = remember { MutableInteractionSource() }
+
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .clip(barShape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        palette.glassSurface,
+                        palette.glassSurfaceElevated.copy(alpha = 0.78f)
+                    )
+                )
+            )
+            .border(
+                width = 0.95.dp,
+                brush = Brush.verticalGradient(
+                    listOf(
+                        palette.glassHighlight.copy(alpha = if (palette.isDark) 0.65f else 0.95f),
+                        palette.glassBorder
+                    )
+                ),
+                shape = barShape
+            )
+            .padding(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         LazyRow(
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 16.dp, end = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            contentPadding = PaddingValues(end = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             items(SortField.entries) { field ->
                 val active = field == selectedField
@@ -328,15 +393,44 @@ fun SortSelectorBar(
                 )
             }
         }
-        Surface(
-            onClick = { onSelectSort(selectedField, !ascending) },
-            shape = RoundedCornerShape(16.dp),
-            color = palette.glassSurface,
-            border = BorderStroke(1.dp, palette.glassBorder),
+        val dirShape = RoundedCornerShape(18.dp)
+        Box(
             modifier = Modifier
-                .padding(end = 16.dp)
+                .accentGlowHalo(
+                    glowColor = palette.accentGlow.copy(alpha = palette.accentGlow.alpha * 0.65f),
+                    cornerRadius = 18.dp,
+                    spread = 3.dp
+                )
+                .springPressScale(dirInteraction, pressedScale = 0.94f)
                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                .testTag("sort_direction_toggle")
+                .clip(dirShape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            palette.accentContainer.copy(alpha = (palette.accentContainer.alpha + 0.06f).coerceAtMost(0.32f)),
+                            palette.glassSurfaceElevated
+                        )
+                    )
+                )
+                .border(
+                    width = 0.95.dp,
+                    brush = Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (palette.isDark) 0.45f else 0.95f),
+                            palette.accent.copy(alpha = 0.35f)
+                        )
+                    ),
+                    shape = dirShape
+                )
+                .clickable(
+                    interactionSource = dirInteraction,
+                    indication = androidx.compose.material3.ripple()
+                ) {
+                    performTapVibration(context, haptics)
+                    onSelectSort(selectedField, !ascending)
+                }
+                .testTag("sort_direction_toggle"),
+            contentAlignment = Alignment.Center
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -353,8 +447,8 @@ fun SortSelectorBar(
                 Text(
                     text = if (ascending) "Asc" else "Desc",
                     style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.textPrimary
+                    fontWeight = FontWeight.ExtraBold,
+                    color = palette.accent
                 )
             }
         }

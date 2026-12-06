@@ -41,8 +41,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -78,6 +76,9 @@ import com.example.ui.components.AbirIcons
 import com.example.ui.components.EmptyStateGlassCard
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
+import com.example.ui.components.LiquidGlassSegmentedBar
+import com.example.ui.components.LiquidGlassToggle
+import com.example.ui.components.accentGlowHalo
 import com.example.ui.components.rememberBoundaryVibrationState
 import com.example.ui.theme.AbirOptionColors
 import com.example.ui.theme.ErrorCoral
@@ -243,8 +244,8 @@ fun PrivateFolderScreen(
             }
             Text(
                 text = "Private Folder",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.ExtraBold,
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Black,
                 color = palette.textPrimary,
                 modifier = Modifier.weight(1f)
             )
@@ -333,27 +334,19 @@ fun PrivateFolderScreen(
 
                 if (isSettingUp) {
                     Spacer(modifier = Modifier.height(14.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(PrivateLockType.entries) { mode ->
-                            LiquidGlassChip(
-                                label = mode.label,
-                                selected = mode == draftLockType,
-                                icon = when (mode) {
-                                    PrivateLockType.PIN -> AbirIcons.Lock
-                                    PrivateLockType.PATTERN -> AbirIcons.PatternGrid
-                                    PrivateLockType.ALPHANUMERIC -> AbirIcons.Key
-                                },
-                                onClick = {
-                                    draftLockType = mode
-                                    pinBuffer = ""
-                                    patternNodes = emptyList()
-                                    passwordInput = ""
-                                    errorText = null
-                                },
-                                modifier = Modifier.testTag("private_mode_${mode.name.lowercase()}")
-                            )
-                        }
-                    }
+                    LiquidGlassSegmentedBar(
+                        options = PrivateLockType.entries,
+                        selectedOption = draftLockType,
+                        labelFor = { it.label },
+                        onSelectOption = { mode ->
+                            draftLockType = mode
+                            pinBuffer = ""
+                            patternNodes = emptyList()
+                            passwordInput = ""
+                            errorText = null
+                        },
+                        testTagFor = { "private_mode_${it.name.lowercase()}" }
+                    )
                 }
 
                 if (errorText != null) {
@@ -518,6 +511,11 @@ fun PrivateFolderScreen(
                                     },
                                     shape = RoundedCornerShape(14.dp),
                                     colors = OutlinedTextFieldDefaults.colors(
+                                        focusedTextColor = palette.textPrimary,
+                                        unfocusedTextColor = palette.textPrimary,
+                                        cursorColor = palette.accent,
+                                        focusedLabelColor = palette.accent,
+                                        unfocusedLabelColor = palette.textSecondary,
                                         focusedBorderColor = palette.accent,
                                         unfocusedBorderColor = palette.glassBorder,
                                         focusedContainerColor = palette.glassSurface,
@@ -661,13 +659,10 @@ fun PrivateFolderScreen(
                                     color = vaultTint.accent
                                 )
                             }
-                            Switch(
+                            LiquidGlassToggle(
                                 checked = touchLockEnabled,
                                 onCheckedChange = onToggleTouchLock,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = palette.onAccent,
-                                    checkedTrackColor = vaultTint.accent
-                                ),
+                                accentColor = vaultTint.accent,
                                 modifier = Modifier.testTag("private_touch_lock_switch")
                             )
                         }
@@ -802,9 +797,22 @@ fun PrivateFolderScreen(
     }
 
     if (showForgotDialog) {
+        val recoveryFieldColors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = palette.textPrimary,
+            unfocusedTextColor = palette.textPrimary,
+            cursorColor = palette.accent,
+            focusedLabelColor = palette.accent,
+            unfocusedLabelColor = palette.textSecondary,
+            focusedBorderColor = palette.accent,
+            unfocusedBorderColor = palette.glassBorder,
+            focusedContainerColor = palette.glassSurface,
+            unfocusedContainerColor = palette.glassSurface
+        )
         AlertDialog(
             onDismissRequest = { showForgotDialog = false },
             containerColor = palette.glassSurfaceElevated,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
@@ -814,7 +822,7 @@ fun PrivateFolderScreen(
                         modifier = Modifier.size(22.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Recover Lock", fontWeight = FontWeight.ExtraBold)
+                    Text("Recover Lock", fontWeight = FontWeight.ExtraBold, color = palette.textPrimary)
                 }
             },
             text = {
@@ -857,6 +865,7 @@ fun PrivateFolderScreen(
                             label = { Text("Your Answer", fontWeight = FontWeight.Bold) },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
+                            colors = recoveryFieldColors,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("private_recovery_answer_input")
@@ -888,6 +897,7 @@ fun PrivateFolderScreen(
                                     visualTransformation = PasswordVisualTransformation(),
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                                     shape = RoundedCornerShape(14.dp),
+                                    colors = recoveryFieldColors,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("private_recovery_new_pin_input")
@@ -931,6 +941,7 @@ fun PrivateFolderScreen(
                                         }
                                     },
                                     shape = RoundedCornerShape(14.dp),
+                                    colors = recoveryFieldColors,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
@@ -1023,6 +1034,11 @@ private fun SecurityRecoverySetupCard(
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = palette.textPrimary,
+                    unfocusedTextColor = palette.textPrimary,
+                    cursorColor = palette.accent,
+                    focusedLabelColor = palette.accent,
+                    unfocusedLabelColor = palette.textSecondary,
                     focusedBorderColor = palette.accent,
                     unfocusedBorderColor = palette.glassBorder,
                     focusedContainerColor = palette.glassSurface,
@@ -1039,6 +1055,11 @@ private fun SecurityRecoverySetupCard(
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = palette.textPrimary,
+                    unfocusedTextColor = palette.textPrimary,
+                    cursorColor = palette.accent,
+                    focusedLabelColor = palette.accent,
+                    unfocusedLabelColor = palette.textSecondary,
                     focusedBorderColor = palette.accent,
                     unfocusedBorderColor = palette.glassBorder,
                     focusedContainerColor = palette.glassSurface,

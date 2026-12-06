@@ -7,6 +7,8 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.example.model.AudioOutputDevice
 import com.example.model.AudioOutputType
@@ -82,6 +84,7 @@ class AudioOutputHelper(private val context: Context) {
         _devices.value = result
     }
 
+    @OptIn(UnstableApi::class)
     fun selectDevice(device: AudioOutputDevice, exoPlayer: ExoPlayer? = null) {
         val targetId = if (device.type == AudioOutputType.AUTO || device.id <= 0) null else device.id
         _selectedDeviceId.value = targetId

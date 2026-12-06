@@ -22,7 +22,8 @@ data class FavoriteTrackEntity(
 data class PlaylistEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val name: String,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val coverUri: String? = null
 )
 
 @Entity(

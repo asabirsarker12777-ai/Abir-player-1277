@@ -9,6 +9,7 @@ enum class AppThemeMode(val label: String) {
 }
 
 enum class AccentPreset(val label: String, val colorHex: Long, val dimHex: Long) {
+    MONOCHROME_GLOW("Liquid Glow", 0xFFFFFFFF, 0xFF0A0B10),
     RED("Red", 0xFFFF1E38, 0xFFD10F27),
     ROYAL_BLUE("Royal Indigo", 0xFF5B3DE8, 0xFF4228BA),
     EMERALD("Emerald", 0xFF00D69A, 0xFF00A375),
@@ -81,13 +82,13 @@ enum class BackgroundPreset(
         lightEndHex = 0xFFF8EBFF
     ),
     OBSIDIAN_BLACK(
-        label = "Midnight",
-        darkStartHex = 0xFF020305,
-        darkMidHex = 0xFF090C14,
-        darkEndHex = 0xFF121826,
-        lightStartHex = 0xFFF7F8FC,
-        lightMidHex = 0xFFEDF0F7,
-        lightEndHex = 0xFFE7ECF5
+        label = "Obsidian OLED",
+        darkStartHex = 0xFF000000,
+        darkMidHex = 0xFF000000,
+        darkEndHex = 0xFF030305,
+        lightStartHex = 0xFFECEFF6,
+        lightMidHex = 0xFFE3E8F4,
+        lightEndHex = 0xFFF3F6FC
     )
 }
 

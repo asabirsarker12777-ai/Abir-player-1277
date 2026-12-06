@@ -1,8 +1,8 @@
 {
-  "versionCode": 5,
-  "versionName": "1.3.0",
+  "versionCode": 6,
+  "versionName": "1.4.0",
   "apkUrl": "https://raw.githubusercontent.com/asabirsarker12777-ai/Abir-player-1277/main/app-debug.apk",
   "fallbackApkUrl": "https://github.com/asabirsarker12777-ai/Abir-player-1277/releases/latest/download/app-debug.apk",
-  "sizeBytes": 26064938,
-  "changelog": "- Video to Audio Converter: extract M4A (AAC) or lossless WAV audio from any video\n- Universal ARM32 (armeabi-v7a), ARM64 (arm64-v8a) & x86_64 support for old & new Android phones\n- Snowfall animation on Pull-to-Refresh across Home, Music, Videos & Network\n- Multi-source rate-limit-free In-App Updater supporting any .apk release filename\n- Clearer Settings Save URL contrast & Private Folder PIN/Pattern/Password/Biometric lock"
+  "sizeBytes": 24097440,
+  "changelog": "- Liquid Glass Obsidian UI overhaul across Home, Music, Videos, Network & Settings\n- Translucent rounded Liquid Glass 3-dot & Press-and-Hold action menu with haptic vibration\n- Single & Multi-Select Delete across tracks, playlists, videos, streams & Xtream servers\n- Live Edit Details for Xtream servers (name, URL, username, password), M3U playlists, network streams & music playlists\n- Version-free obsidian web portal synced automatically with GitHub Releases"
 }

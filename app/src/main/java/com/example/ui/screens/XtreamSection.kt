@@ -2,11 +2,13 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -41,6 +43,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -55,8 +61,12 @@ import com.example.model.XtreamStreamItem
 import com.example.ui.components.AbirIcons
 import com.example.ui.components.ArtworkThumbnail
 import com.example.ui.components.EmptyStateGlassCard
+import com.example.ui.components.FrostedCircleIconButton
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
+import com.example.ui.components.accentGlowHalo
+import com.example.ui.components.performTapVibration
+import com.example.ui.theme.AbirOptionColors
 import com.example.ui.theme.ErrorCoral
 import com.example.ui.theme.LocalAbirPalette
 
@@ -75,7 +85,11 @@ fun LazyListScope.xtreamServerItems(
     onToggleShowPassword: () -> Unit,
     onConnectAndSave: () -> Unit,
     onConnectSaved: (XtreamServerEntity) -> Unit,
-    onDeleteServer: (Long) -> Unit,
+    onOpenServerMenu: (XtreamServerEntity) -> Unit,
+    onEditActiveServer: (XtreamServerEntity) -> Unit,
+    isMultiSelectMode: Boolean,
+    selectedServerIds: Set<Long>,
+    onToggleSelectServer: (Long) -> Unit,
     onSwitchContentType: (XtreamContentType) -> Unit,
     onRefreshSection: () -> Unit,
     onSelectCategory: (String?) -> Unit,
@@ -84,181 +98,189 @@ fun LazyListScope.xtreamServerItems(
     onPlayStream: (name: String, url: String) -> Unit,
     onOpenSeries: (XtreamStreamItem) -> Unit,
     onDisconnect: () -> Unit,
-    onShareStream: (name: String, url: String) -> Unit
+    onOpenItemMenu: (XtreamStreamItem) -> Unit
 ) {
     val activeServer = xtreamState.activeServer
     if (activeServer == null) {
-        item(key = "xtream_login_card") {
-            val palette = LocalAbirPalette.current
-            LiquidGlassCard(
-                cornerRadius = 24.dp,
-                highlighted = true
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(palette.accentGlow),
-                            contentAlignment = Alignment.Center
+        if (!isMultiSelectMode) {
+            item(key = "xtream_login_card") {
+                val palette = LocalAbirPalette.current
+                LiquidGlassCard(cornerRadius = 24.dp) {
+                    Column(modifier = Modifier.padding(18.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = AbirIcons.Language,
-                                contentDescription = null,
-                                tint = palette.accent
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "Xtreme Server Login",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = palette.textPrimary
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    OutlinedTextField(
-                        value = serverNameInput,
-                        onValueChange = onServerNameChange,
-                        label = { Text("Server Name", fontWeight = FontWeight.Bold) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = palette.accent,
-                            unfocusedBorderColor = palette.glassBorder,
-                            focusedContainerColor = palette.glassSurface,
-                            unfocusedContainerColor = palette.glassSurface
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("xtream_name_input")
-                    )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    OutlinedTextField(
-                        value = serverUrlInput,
-                        onValueChange = onServerUrlChange,
-                        label = { Text("Server URL", fontWeight = FontWeight.Bold) },
-                        placeholder = { Text("http://example.com:8080") },
-                        leadingIcon = {
-                            Icon(AbirIcons.Link, contentDescription = null, tint = palette.accent)
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = palette.accent,
-                            unfocusedBorderColor = palette.glassBorder,
-                            focusedContainerColor = palette.glassSurface,
-                            unfocusedContainerColor = palette.glassSurface
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("xtream_url_input")
-                    )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    OutlinedTextField(
-                        value = usernameInput,
-                        onValueChange = onUsernameChange,
-                        label = { Text("Username", fontWeight = FontWeight.Bold) },
-                        leadingIcon = {
-                            Icon(AbirIcons.Person, contentDescription = null, tint = palette.accent)
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = palette.accent,
-                            unfocusedBorderColor = palette.glassBorder,
-                            focusedContainerColor = palette.glassSurface,
-                            unfocusedContainerColor = palette.glassSurface
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("xtream_user_input")
-                    )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    OutlinedTextField(
-                        value = passwordInput,
-                        onValueChange = onPasswordChange,
-                        label = { Text("Password", fontWeight = FontWeight.Bold) },
-                        leadingIcon = {
-                            Icon(AbirIcons.Lock, contentDescription = null, tint = palette.accent)
-                        },
-                        trailingIcon = {
-                            TextButton(onClick = onToggleShowPassword) {
-                                Text(
-                                    text = if (showPassword) "Hide" else "Show",
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.accent
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(AbirOptionColors.MusicRose, AbirOptionColors.MusicPlum)
+                                        )
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = AbirIcons.Language,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
-                        },
-                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Xtreme Codes IPTV",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = palette.textPrimary
+                                )
+                                Text(
+                                    text = "Connect Live TV, Movies & Series",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = palette.textSecondary
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        val xtreamFieldColors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = palette.textPrimary,
+                            unfocusedTextColor = palette.textPrimary,
+                            cursorColor = palette.accent,
+                            focusedLabelColor = palette.accent,
+                            unfocusedLabelColor = palette.textSecondary,
                             focusedBorderColor = palette.accent,
                             unfocusedBorderColor = palette.glassBorder,
                             focusedContainerColor = palette.glassSurface,
                             unfocusedContainerColor = palette.glassSurface
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("xtream_pass_input")
-                    )
+                        )
 
-                    xtreamState.errorMessage?.let { err ->
+                        OutlinedTextField(
+                            value = serverNameInput,
+                            onValueChange = onServerNameChange,
+                            label = { Text("Server Name", fontWeight = FontWeight.SemiBold) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = xtreamFieldColors,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("xtream_name_input")
+                        )
+
                         Spacer(modifier = Modifier.height(10.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = AbirIcons.ErrorOutline,
-                                contentDescription = null,
-                                tint = ErrorCoral,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = err,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = ErrorCoral
-                            )
+
+                        OutlinedTextField(
+                            value = serverUrlInput,
+                            onValueChange = onServerUrlChange,
+                            label = { Text("Server URL", fontWeight = FontWeight.SemiBold) },
+                            placeholder = { Text("http://example.com:8080") },
+                            leadingIcon = {
+                                Icon(AbirIcons.Link, contentDescription = null, tint = palette.textSecondary)
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = xtreamFieldColors,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("xtream_url_input")
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        OutlinedTextField(
+                            value = usernameInput,
+                            onValueChange = onUsernameChange,
+                            label = { Text("Username", fontWeight = FontWeight.SemiBold) },
+                            leadingIcon = {
+                                Icon(AbirIcons.Person, contentDescription = null, tint = palette.textSecondary)
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = xtreamFieldColors,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("xtream_user_input")
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        OutlinedTextField(
+                            value = passwordInput,
+                            onValueChange = onPasswordChange,
+                            label = { Text("Password", fontWeight = FontWeight.SemiBold) },
+                            leadingIcon = {
+                                Icon(AbirIcons.Lock, contentDescription = null, tint = palette.textSecondary)
+                            },
+                            trailingIcon = {
+                                TextButton(onClick = onToggleShowPassword) {
+                                    Text(
+                                        text = if (showPassword) "Hide" else "Show",
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.textPrimary
+                                    )
+                                }
+                            },
+                            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = xtreamFieldColors,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("xtream_pass_input")
+                        )
+
+                        xtreamState.errorMessage?.let { err ->
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = AbirIcons.ErrorOutline,
+                                    contentDescription = null,
+                                    tint = ErrorCoral,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = err,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ErrorCoral
+                                )
+                            }
                         }
-                    }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
 
-                    Button(
-                        onClick = onConnectAndSave,
-                        enabled = !xtreamState.isConnecting,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = palette.accent,
-                            contentColor = palette.onAccent
-                        ),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("xtream_connect_button")
-                    ) {
-                        if (xtreamState.isConnecting) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                color = palette.onAccent,
-                                strokeWidth = 2.dp
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Connecting...", fontWeight = FontWeight.Bold)
-                        } else {
-                            Icon(AbirIcons.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Connect & Play", fontWeight = FontWeight.Bold)
+                        Button(
+                            onClick = onConnectAndSave,
+                            enabled = !xtreamState.isConnecting,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.accent,
+                                contentColor = palette.onAccent
+                            ),
+                            shape = RoundedCornerShape(24.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .accentGlowHalo(palette.accentGlow, cornerRadius = 24.dp, spread = 4.dp)
+                                .defaultMinSize(minHeight = 50.dp)
+                                .testTag("xtream_connect_button")
+                        ) {
+                            if (xtreamState.isConnecting) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    color = palette.onAccent,
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Connecting...", fontWeight = FontWeight.ExtraBold)
+                            } else {
+                                Icon(AbirIcons.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Connect & Play", fontWeight = FontWeight.ExtraBold)
+                            }
                         }
                     }
                 }
@@ -270,7 +292,7 @@ fun LazyListScope.xtreamServerItems(
             Text(
                 text = "Saved Xtreme Servers",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.ExtraBold,
                 color = palette.textPrimary
             )
         }
@@ -285,55 +307,107 @@ fun LazyListScope.xtreamServerItems(
         } else {
             items(xtreamServers, key = { "xserver_${it.id}" }) { server ->
                 val palette = LocalAbirPalette.current
+                val context = LocalContext.current
+                val haptics = LocalHapticFeedback.current
+                val isSelected = selectedServerIds.contains(server.id)
                 LiquidGlassCard(
-                    cornerRadius = 20.dp,
-                    onClick = { onConnectSaved(server) }
+                    cornerRadius = 22.dp,
+                    highlighted = isSelected,
+                    onClick = {
+                        if (isMultiSelectMode) {
+                            performTapVibration(context, haptics)
+                            onToggleSelectServer(server.id)
+                        } else {
+                            onConnectSaved(server)
+                        }
+                    },
+                    onLongClick = {
+                        if (isMultiSelectMode) {
+                            onToggleSelectServer(server.id)
+                        } else {
+                            onOpenServerMenu(server)
+                        }
+                    },
+                    modifier = Modifier.testTag("xtream_server_card_${server.id}")
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(14.dp),
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(palette.accentGlow),
-                            contentAlignment = Alignment.Center
-                        ) {
+                        if (isMultiSelectMode) {
                             Icon(
-                                imageVector = AbirIcons.PlayArrow,
-                                contentDescription = "Connect",
-                                tint = palette.accent
+                                imageVector = if (isSelected) AbirIcons.CheckCircle else AbirIcons.RadioButtonUnchecked,
+                                contentDescription = if (isSelected) "Selected" else "Not selected",
+                                tint = if (isSelected) palette.accent else palette.textSecondary,
+                                modifier = Modifier.size(26.dp)
                             )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(AbirOptionColors.MusicRose, AbirOptionColors.MusicPlum)
+                                        )
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = AbirIcons.PlayArrow,
+                                    contentDescription = "Connect",
+                                    tint = Color.White
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = server.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(
-                            onClick = { onConnectSaved(server) },
-                            modifier = Modifier.testTag("xtream_refresh_${server.id}")
-                        ) {
-                            Icon(
-                                imageVector = AbirIcons.Refresh,
-                                contentDescription = "Update Server",
-                                tint = palette.accent
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = server.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = palette.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${server.serverUrl} · ${server.username}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        IconButton(onClick = { onDeleteServer(server.id) }) {
-                            Icon(
-                                imageVector = AbirIcons.DeleteOutline,
-                                contentDescription = "Delete Server",
-                                tint = palette.textSecondary
-                            )
+                        if (!isMultiSelectMode) {
+                            IconButton(
+                                onClick = {
+                                    performTapVibration(context, haptics)
+                                    onConnectSaved(server)
+                                },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("xtream_refresh_${server.id}")
+                            ) {
+                                Icon(
+                                    imageVector = AbirIcons.Refresh,
+                                    contentDescription = "Connect & Refresh Server",
+                                    tint = palette.textPrimary
+                                )
+                            }
+                            IconButton(
+                                onClick = { onOpenServerMenu(server) },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("xtream_server_menu_${server.id}")
+                            ) {
+                                Icon(
+                                    imageVector = AbirIcons.MoreVert,
+                                    contentDescription = "Server options",
+                                    tint = palette.textSecondary
+                                )
+                            }
                         }
                     }
                 }
@@ -343,7 +417,7 @@ fun LazyListScope.xtreamServerItems(
         // Connected Xtreme Server Browser
         item(key = "xtream_active_header") {
             val palette = LocalAbirPalette.current
-            LiquidGlassCard(cornerRadius = 22.dp, highlighted = true) {
+            LiquidGlassCard(cornerRadius = 24.dp, highlighted = true) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -362,47 +436,64 @@ fun LazyListScope.xtreamServerItems(
                                 Text(
                                     text = "${info.status} · Exp ${info.expiryLabel}",
                                     style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = palette.accent
                                 )
                             }
                         }
-                        IconButton(onClick = onRefreshSection) {
-                            Icon(
-                                imageVector = AbirIcons.Refresh,
-                                contentDescription = "Refresh Channels",
-                                tint = palette.accent
-                            )
-                        }
+                        FrostedCircleIconButton(
+                            icon = AbirIcons.Edit,
+                            contentDescription = "Edit Server Details",
+                            onClick = { onEditActiveServer(activeServer) },
+                            modifier = Modifier.testTag("xtream_active_edit_button")
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        FrostedCircleIconButton(
+                            icon = AbirIcons.Refresh,
+                            contentDescription = "Refresh Channels",
+                            onClick = onRefreshSection
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
                         OutlinedButton(
                             onClick = onDisconnect,
                             border = BorderStroke(1.dp, palette.glassBorder),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.testTag("xtream_disconnect_button")
+                            shape = RoundedCornerShape(20.dp),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("xtream_disconnect_button")
                         ) {
                             Text("Exit", fontWeight = FontWeight.Bold, color = palette.textPrimary)
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(XtreamContentType.entries) { type ->
-                            LiquidGlassChip(
-                                label = type.label,
-                                selected = type == xtreamState.contentType,
-                                onClick = { onSwitchContentType(type) },
-                                modifier = Modifier.testTag("xtream_type_${type.name.lowercase()}")
-                            )
-                        }
-                        if (xtreamState.contentType == XtreamContentType.LIVE) {
-                            item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(palette.glassSurface)
+                            .border(0.95.dp, palette.glassBorder, RoundedCornerShape(22.dp))
+                            .padding(4.dp)
+                    ) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(XtreamContentType.entries) { type ->
                                 LiquidGlassChip(
-                                    label = if (xtreamState.useHlsForLive) "HLS" else "TS",
-                                    selected = true,
-                                    onClick = onToggleLiveFormat,
-                                    modifier = Modifier.testTag("xtream_live_format_toggle")
+                                    label = type.label,
+                                    selected = type == xtreamState.contentType,
+                                    onClick = { onSwitchContentType(type) },
+                                    modifier = Modifier.testTag("xtream_type_${type.name.lowercase()}")
                                 )
+                            }
+                            if (xtreamState.contentType == XtreamContentType.LIVE) {
+                                item {
+                                    LiquidGlassChip(
+                                        label = if (xtreamState.useHlsForLive) "HLS" else "TS",
+                                        selected = true,
+                                        onClick = onToggleLiveFormat,
+                                        modifier = Modifier.testTag("xtream_live_format_toggle")
+                                    )
+                                }
                             }
                         }
                     }
@@ -416,8 +507,8 @@ fun LazyListScope.xtreamServerItems(
                 OutlinedTextField(
                     value = xtreamState.searchQuery,
                     onValueChange = onSearchQueryChange,
-                    label = { Text("Search ${xtreamState.contentType.label}", fontWeight = FontWeight.Bold) },
-                    leadingIcon = { Icon(AbirIcons.Search, contentDescription = null, tint = palette.accent) },
+                    placeholder = { Text("Search ${xtreamState.contentType.label}...", color = palette.textSecondary) },
+                    leadingIcon = { Icon(AbirIcons.Search, contentDescription = null, tint = palette.textSecondary) },
                     trailingIcon = {
                         if (xtreamState.searchQuery.isNotEmpty()) {
                             IconButton(onClick = { onSearchQueryChange("") }) {
@@ -426,8 +517,11 @@ fun LazyListScope.xtreamServerItems(
                         }
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(26.dp),
                     colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = palette.textPrimary,
+                        unfocusedTextColor = palette.textPrimary,
+                        cursorColor = palette.accent,
                         focusedBorderColor = palette.accent,
                         unfocusedBorderColor = palette.glassBorder,
                         focusedContainerColor = palette.glassSurface,
@@ -485,12 +579,13 @@ fun LazyListScope.xtreamServerItems(
                         Spacer(modifier = Modifier.height(10.dp))
                         Button(
                             onClick = onRefreshSection,
+                            shape = RoundedCornerShape(22.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = palette.accent,
                                 contentColor = palette.onAccent
                             )
                         ) {
-                            Text("Retry", fontWeight = FontWeight.Bold)
+                            Text("Retry", fontWeight = FontWeight.ExtraBold)
                         }
                     }
                 }
@@ -524,12 +619,13 @@ fun LazyListScope.xtreamServerItems(
                             } else {
                                 onPlayStream(item.name, item.streamUrl)
                             }
-                        }
+                        },
+                        onLongClick = { onOpenItemMenu(item) }
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(12.dp),
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             ArtworkThumbnail(
@@ -550,8 +646,8 @@ fun LazyListScope.xtreamServerItems(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = palette.accentGlow
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (palette.isDark) Color(0xFF23232C) else palette.accentGlow
                             ) {
                                 Text(
                                     text = if (item.contentType == XtreamContentType.SERIES) {
@@ -561,18 +657,19 @@ fun LazyListScope.xtreamServerItems(
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = palette.accent,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    color = palette.textPrimary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
                             }
-                            if (item.contentType != XtreamContentType.SERIES) {
-                                IconButton(onClick = { onShareStream(item.name, item.streamUrl) }) {
-                                    Icon(
-                                        imageVector = AbirIcons.Share,
-                                        contentDescription = "Share Stream",
-                                        tint = palette.textSecondary
-                                    )
-                                }
+                            IconButton(
+                                onClick = { onOpenItemMenu(item) },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = AbirIcons.MoreVert,
+                                    contentDescription = "Channel options",
+                                    tint = palette.textSecondary
+                                )
                             }
                         }
                     }
@@ -596,10 +693,13 @@ fun XtreamSeriesEpisodesDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = palette.glassSurfaceElevated,
+        titleContentColor = palette.textPrimary,
+        textContentColor = palette.textSecondary,
         title = {
             Text(
                 text = series.title,
                 fontWeight = FontWeight.ExtraBold,
+                color = palette.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

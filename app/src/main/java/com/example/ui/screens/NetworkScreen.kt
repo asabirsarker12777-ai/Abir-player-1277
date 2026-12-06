@@ -1,20 +1,32 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -48,13 +60,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.data.local.NetworkStreamEntity
+import com.example.data.local.StreamPlaylistEntity
+import com.example.data.local.StreamPlaylistItemEntity
 import com.example.data.local.StreamPlaylistWithItems
 import com.example.data.local.XtreamServerEntity
 import com.example.model.PlaybackEngine
@@ -64,10 +81,22 @@ import com.example.model.XtreamContentType
 import com.example.model.XtreamStreamItem
 import com.example.ui.components.AbirIcons
 import com.example.ui.components.ArtworkThumbnail
+import com.example.ui.components.ConfirmDeleteGlassDialog
+import com.example.ui.components.EditNetworkStreamDialog
+import com.example.ui.components.EditStreamPlaylistDialog
+import com.example.ui.components.EditXtreamServerDialog
 import com.example.ui.components.EmptyStateGlassCard
+import com.example.ui.components.FrostedCircleIconButton
+import com.example.ui.components.GlassMenuOption
+import com.example.ui.components.LiquidGlassActionDialog
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
+import com.example.ui.components.LiquidGlassSegmentedBar
+import com.example.ui.components.MultiSelectGlassBar
+import com.example.ui.components.accentGlowHalo
+import com.example.ui.components.performTapVibration
 import com.example.ui.components.rememberBoundaryVibrationState
+import com.example.ui.components.springPressScale
 import com.example.ui.theme.AbirOptionColors
 import com.example.ui.theme.ErrorCoral
 import com.example.ui.theme.LocalAbirPalette
@@ -76,6 +105,21 @@ private enum class NetworkSubTab(val label: String) {
     STREAMS("Streams"),
     PLAYLISTS("Playlists"),
     XTREME("Xtreme")
+}
+
+private sealed interface NetworkMenuTarget {
+    data class Stream(val stream: NetworkStreamEntity) : NetworkMenuTarget
+    data class StreamPlaylist(val pl: StreamPlaylistWithItems) : NetworkMenuTarget
+    data class StreamChannel(val channel: StreamPlaylistItemEntity) : NetworkMenuTarget
+    data class XtreamServer(val server: XtreamServerEntity) : NetworkMenuTarget
+    data class XtreamItem(val item: XtreamStreamItem) : NetworkMenuTarget
+}
+
+private sealed interface NetworkPendingDelete {
+    data class Streams(val ids: List<Long>, val label: String) : NetworkPendingDelete
+    data class Playlists(val ids: List<Long>, val label: String) : NetworkPendingDelete
+    data class Channels(val ids: List<Long>, val label: String) : NetworkPendingDelete
+    data class XtreamServers(val ids: List<Long>, val label: String) : NetworkPendingDelete
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -92,17 +136,24 @@ fun NetworkScreen(
     onRefreshAll: () -> Unit,
     onPlayStreamUrl: (url: String, name: String, engine: PlaybackEngine, save: Boolean, userAgent: String?, referrer: String?) -> String?,
     onSaveStreamOnly: (url: String, name: String, engine: PlaybackEngine) -> String?,
+    onEditStream: (id: Long, name: String, url: String, engine: PlaybackEngine) -> String?,
     onDeleteStream: (Long) -> Unit,
+    onDeleteStreams: (List<Long>) -> Unit,
     onCreateStreamPlaylist: (String) -> Unit,
+    onEditStreamPlaylist: (playlistId: Long, name: String, sourceUrl: String?, refreshAfterSave: Boolean) -> Unit,
     onDeleteStreamPlaylist: (Long) -> Unit,
+    onDeleteStreamPlaylists: (List<Long>) -> Unit,
     onRefreshStreamPlaylist: (Long) -> Unit,
     onAddStreamToPlaylist: (Long, String, String, PlaybackEngine) -> Unit,
     onDeleteStreamPlaylistItem: (Long) -> Unit,
+    onDeleteStreamPlaylistItems: (List<Long>) -> Unit,
     onImportM3uUrl: (name: String, url: String, engine: PlaybackEngine) -> Unit,
     onPickM3uFile: () -> Unit,
     onConnectXtreamServer: (name: String, url: String, user: String, pass: String) -> Unit,
     onConnectSavedXtream: (XtreamServerEntity) -> Unit,
+    onEditXtreamServer: (id: Long, name: String, serverUrl: String, username: String, password: String, reconnectAfterSave: Boolean) -> String?,
     onDeleteXtreamServer: (Long) -> Unit,
+    onDeleteXtreamServers: (List<Long>) -> Unit,
     onSwitchXtreamContentType: (XtreamContentType) -> Unit,
     onRefreshXtreamSection: () -> Unit,
     onSelectXtreamCategory: (String?) -> Unit,
@@ -117,7 +168,9 @@ fun NetworkScreen(
     contentBottomPadding: Dp
 ) {
     val palette = LocalAbirPalette.current
-    val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+
     var selectedTab by remember { mutableStateOf(NetworkSubTab.STREAMS) }
     var selectedPlaylistId by remember { mutableStateOf<Long?>(null) }
 
@@ -144,17 +197,67 @@ fun NetworkScreen(
     var playlistSearchQuery by remember(selectedPlaylistId) { mutableStateOf("") }
     var selectedPlaylistCategory by remember(selectedPlaylistId) { mutableStateOf<String?>(null) }
 
+    // Context Menu, Edit Dialogs, Multi-Select & Delete Confirmations
+    var activeMenuTarget by remember { mutableStateOf<NetworkMenuTarget?>(null) }
+    var editingStream by remember { mutableStateOf<NetworkStreamEntity?>(null) }
+    var editingStreamPlaylist by remember { mutableStateOf<StreamPlaylistEntity?>(null) }
+    var editingXtreamServer by remember { mutableStateOf<XtreamServerEntity?>(null) }
+    var pendingDelete by remember { mutableStateOf<NetworkPendingDelete?>(null) }
+
+    var isMultiSelectMode by remember { mutableStateOf(false) }
+    var selectedStreamIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var selectedPlaylistIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var selectedChannelIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var selectedServerIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+
+    fun exitMultiSelect() {
+        isMultiSelectMode = false
+        selectedStreamIds = emptySet()
+        selectedPlaylistIds = emptySet()
+        selectedChannelIds = emptySet()
+        selectedServerIds = emptySet()
+    }
+
     val selectedPlaylist = remember(streamPlaylists, selectedPlaylistId) {
         streamPlaylists.firstOrNull { it.playlist.id == selectedPlaylistId }
     }
 
+    val allVisibleStreams = remember(savedStreams, recentStreams) {
+        (savedStreams + recentStreams).distinctBy { it.id }
+    }
+
+    val filteredPlaylistChannels = remember(selectedPlaylist, playlistSearchQuery, selectedPlaylistCategory) {
+        if (selectedPlaylist == null) {
+            emptyList()
+        } else {
+            val q = playlistSearchQuery.trim().lowercase()
+            selectedPlaylist.items.filter { ch ->
+                (selectedPlaylistCategory == null || ch.category.trim() == selectedPlaylistCategory) &&
+                    (q.isEmpty() || ch.name.lowercase().contains(q) || ch.category.lowercase().contains(q))
+            }
+        }
+    }
+
+    val canMultiSelectCurrent = when {
+        selectedPlaylist != null -> filteredPlaylistChannels.isNotEmpty()
+        selectedTab == NetworkSubTab.STREAMS -> allVisibleStreams.isNotEmpty()
+        selectedTab == NetworkSubTab.PLAYLISTS -> streamPlaylists.isNotEmpty()
+        selectedTab == NetworkSubTab.XTREME && xtreamState.activeServer == null -> xtreamServers.isNotEmpty()
+        else -> false
+    }
+
     BackHandler(
-        enabled = selectedPlaylist != null ||
+        enabled = isMultiSelectMode ||
+            selectedPlaylist != null ||
             (selectedTab == NetworkSubTab.XTREME &&
                 (xtreamState.selectedSeries != null || xtreamState.activeServer != null))
     ) {
         when {
-            selectedPlaylist != null -> selectedPlaylistId = null
+            isMultiSelectMode -> exitMultiSelect()
+            selectedPlaylist != null -> {
+                exitMultiSelect()
+                selectedPlaylistId = null
+            }
             xtreamState.selectedSeries != null -> onCloseXtreamSeries()
             xtreamState.activeServer != null -> onDisconnectXtreamServer()
         }
@@ -165,108 +268,243 @@ fun NetworkScreen(
             .fillMaxSize()
             .background(Color.Transparent)
     ) {
-        // Header
+        // Lyrically Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .statusBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (selectedPlaylist != null) {
-                IconButton(onClick = { selectedPlaylistId = null }) {
-                    Icon(
-                        imageVector = AbirIcons.ArrowBack,
-                        contentDescription = "Back",
-                        tint = palette.accent
-                    )
-                }
+                FrostedCircleIconButton(
+                    icon = AbirIcons.ArrowBack,
+                    contentDescription = "Back",
+                    onClick = {
+                        exitMultiSelect()
+                        selectedPlaylistId = null
+                    }
+                )
+                Spacer(modifier = Modifier.width(12.dp))
             }
-            Text(
-                text = selectedPlaylist?.playlist?.name ?: "Network",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.ExtraBold,
-                color = palette.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            if (selectedPlaylist != null) {
-                IconButton(
-                    onClick = { showAddToPlaylistDialog = true },
-                    modifier = Modifier.testTag("playlist_add_url_button")
-                ) {
-                    Icon(
-                        imageVector = AbirIcons.Add,
-                        contentDescription = "Add URL to Playlist",
-                        tint = palette.accent
-                    )
-                }
-            }
-            if (selectedPlaylist != null && !selectedPlaylist.playlist.sourceUrl.isNullOrBlank()) {
-                IconButton(
-                    onClick = { onRefreshStreamPlaylist(selectedPlaylist.playlist.id) },
-                    enabled = !isImportingM3u,
-                    modifier = Modifier.testTag("playlist_detail_refresh_button")
-                ) {
-                    if (isImportingM3u) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            color = palette.accent,
-                            strokeWidth = 2.dp
-                        )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = selectedPlaylist?.playlist?.name ?: "Network",
+                    style = MaterialTheme.typography.headlineLarge,
+                    fontWeight = FontWeight.Black,
+                    color = palette.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (selectedPlaylist != null) {
+                        "${selectedPlaylist.items.size} channels · Hold for options"
                     } else {
-                        Icon(
-                            imageVector = AbirIcons.Refresh,
-                            contentDescription = "Update Playlist",
-                            tint = palette.accent
-                        )
+                        "Streams, M3U playlists & Xtreme IPTV"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (canMultiSelectCurrent) {
+                    FrostedCircleIconButton(
+                        icon = if (isMultiSelectMode) AbirIcons.Close else AbirIcons.SelectAll,
+                        contentDescription = if (isMultiSelectMode) "Exit multi-select" else "Select multiple",
+                        tint = if (isMultiSelectMode) palette.accent else palette.textPrimary,
+                        onClick = {
+                            if (isMultiSelectMode) exitMultiSelect() else isMultiSelectMode = true
+                        },
+                        modifier = Modifier.testTag("network_select_mode_button")
+                    )
+                }
+                if (selectedPlaylist != null && !isMultiSelectMode) {
+                    FrostedCircleIconButton(
+                        icon = AbirIcons.Add,
+                        contentDescription = "Add URL to Playlist",
+                        onClick = { showAddToPlaylistDialog = true },
+                        modifier = Modifier.testTag("playlist_add_url_button")
+                    )
+                }
+                if (selectedPlaylist != null && !selectedPlaylist.playlist.sourceUrl.isNullOrBlank() && !isMultiSelectMode) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(if (palette.isDark) Color(0x9914141C) else Color(0xE0FFFFFF))
+                            .border(0.9.dp, if (palette.isDark) palette.glassHighlight else palette.glassBorder, CircleShape)
+                            .clickable(enabled = !isImportingM3u) {
+                                performTapVibration(context, haptics)
+                                onRefreshStreamPlaylist(selectedPlaylist.playlist.id)
+                            }
+                            .testTag("playlist_detail_refresh_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isImportingM3u) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                color = palette.accent,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = AbirIcons.Refresh,
+                                contentDescription = "Update Playlist",
+                                tint = palette.textPrimary,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
                     }
                 }
-            }
-            if (selectedTab == NetworkSubTab.PLAYLISTS && selectedPlaylist == null) {
-                IconButton(onClick = onPickM3uFile) {
-                    Icon(
-                        imageVector = AbirIcons.FolderOpen,
+                if (selectedTab == NetworkSubTab.PLAYLISTS && selectedPlaylist == null && !isMultiSelectMode) {
+                    FrostedCircleIconButton(
+                        icon = AbirIcons.FolderOpen,
                         contentDescription = "Import M3U File",
-                        tint = palette.accent
+                        onClick = onPickM3uFile
                     )
                 }
-            }
-            IconButton(
-                onClick = onOpenDownloads,
-                modifier = Modifier.testTag("network_open_downloads_button")
-            ) {
-                Icon(
-                    imageVector = AbirIcons.Download,
+                FrostedCircleIconButton(
+                    icon = AbirIcons.Download,
                     contentDescription = "Downloads",
-                    tint = palette.accent
+                    onClick = onOpenDownloads,
+                    modifier = Modifier.testTag("network_open_downloads_button")
                 )
             }
         }
 
-        if (selectedPlaylist == null) {
+        if (isMultiSelectMode) {
+            val activeIdsCount: Int
+            val allSelected: Boolean
+            val toggleAllAction: () -> Unit
+            val deleteAction: () -> Unit
+            when {
+                selectedPlaylist != null -> {
+                    val visibleIds = filteredPlaylistChannels.map { it.id }.toSet()
+                    activeIdsCount = selectedChannelIds.size
+                    allSelected = visibleIds.isNotEmpty() && selectedChannelIds.containsAll(visibleIds)
+                    toggleAllAction = {
+                        selectedChannelIds = if (allSelected) emptySet() else visibleIds
+                    }
+                    deleteAction = {
+                        val ids = selectedChannelIds.toList()
+                        if (ids.isNotEmpty()) {
+                            pendingDelete = NetworkPendingDelete.Channels(ids, "${ids.size} channel(s)")
+                        }
+                    }
+                }
+                selectedTab == NetworkSubTab.PLAYLISTS -> {
+                    val visibleIds = streamPlaylists.map { it.playlist.id }.toSet()
+                    activeIdsCount = selectedPlaylistIds.size
+                    allSelected = visibleIds.isNotEmpty() && selectedPlaylistIds.containsAll(visibleIds)
+                    toggleAllAction = {
+                        selectedPlaylistIds = if (allSelected) emptySet() else visibleIds
+                    }
+                    deleteAction = {
+                        val ids = selectedPlaylistIds.toList()
+                        if (ids.isNotEmpty()) {
+                            pendingDelete = NetworkPendingDelete.Playlists(ids, "${ids.size} playlist(s)")
+                        }
+                    }
+                }
+                selectedTab == NetworkSubTab.XTREME && xtreamState.activeServer == null -> {
+                    val visibleIds = xtreamServers.map { it.id }.toSet()
+                    activeIdsCount = selectedServerIds.size
+                    allSelected = visibleIds.isNotEmpty() && selectedServerIds.containsAll(visibleIds)
+                    toggleAllAction = {
+                        selectedServerIds = if (allSelected) emptySet() else visibleIds
+                    }
+                    deleteAction = {
+                        val ids = selectedServerIds.toList()
+                        if (ids.isNotEmpty()) {
+                            pendingDelete = NetworkPendingDelete.XtreamServers(ids, "${ids.size} Xtreme server(s)")
+                        }
+                    }
+                }
+                else -> {
+                    val visibleIds = allVisibleStreams.map { it.id }.toSet()
+                    activeIdsCount = selectedStreamIds.size
+                    allSelected = visibleIds.isNotEmpty() && selectedStreamIds.containsAll(visibleIds)
+                    toggleAllAction = {
+                        selectedStreamIds = if (allSelected) emptySet() else visibleIds
+                    }
+                    deleteAction = {
+                        val ids = selectedStreamIds.toList()
+                        if (ids.isNotEmpty()) {
+                            pendingDelete = NetworkPendingDelete.Streams(ids, "${ids.size} stream(s)")
+                        }
+                    }
+                }
+            }
+
+            MultiSelectGlassBar(
+                selectedCount = activeIdsCount,
+                allSelected = allSelected,
+                onToggleSelectAll = toggleAllAction,
+                onClose = { exitMultiSelect() },
+                onDeleteSelected = deleteAction,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+        } else if (selectedPlaylist == null) {
+            // Lyrically Radio/Mix Style Top 3 Gradient Bento Mode Cards
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                NetworkSubTab.entries.forEach { tab ->
-                    LiquidGlassChip(
-                        label = tab.label,
-                        selected = tab == selectedTab,
-                        onClick = { selectedTab = tab },
-                        modifier = Modifier.testTag("network_tab_${tab.name.lowercase()}")
-                    )
-                }
+                NetworkModeBentoCard(
+                    title = NetworkSubTab.STREAMS.label,
+                    countLabel = "${allVisibleStreams.size} saved",
+                    icon = AbirIcons.Link,
+                    selected = selectedTab == NetworkSubTab.STREAMS,
+                    gradientColors = listOf(Color(0xFF4F46E5), Color(0xFF8B5CF6)),
+                    onClick = {
+                        exitMultiSelect()
+                        selectedTab = NetworkSubTab.STREAMS
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("network_tab_streams")
+                )
+                NetworkModeBentoCard(
+                    title = NetworkSubTab.PLAYLISTS.label,
+                    countLabel = "${streamPlaylists.size} lists",
+                    icon = AbirIcons.QueueMusic,
+                    selected = selectedTab == NetworkSubTab.PLAYLISTS,
+                    gradientColors = listOf(Color(0xFF0072FF), Color(0xFF00C6FF)),
+                    onClick = {
+                        exitMultiSelect()
+                        selectedTab = NetworkSubTab.PLAYLISTS
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("network_tab_playlists")
+                )
+                NetworkModeBentoCard(
+                    title = NetworkSubTab.XTREME.label,
+                    countLabel = "${xtreamServers.size} servers",
+                    icon = AbirIcons.Language,
+                    selected = selectedTab == NetworkSubTab.XTREME,
+                    gradientColors = listOf(Color(0xFFD91E41), Color(0xFF7B2FF7)),
+                    onClick = {
+                        exitMultiSelect()
+                        selectedTab = NetworkSubTab.XTREME
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("network_tab_xtreme")
+                )
             }
             Spacer(modifier = Modifier.height(10.dp))
         }
 
         val pullState = rememberPullToRefreshState()
-        val channelTint = palette.optionTint(AbirOptionColors.AudioFileEmerald, AbirOptionColors.VideoBlue)
-        val playlistTint = palette.optionTint(AbirOptionColors.DownloadCyan, AbirOptionColors.DownloadIndigo)
-        val streamFormTint = palette.optionTint(AbirOptionColors.NetworkIndigo, AbirOptionColors.NetworkSky)
 
         PullToRefreshBox(
             isRefreshing = isRefreshing,
@@ -283,580 +521,1084 @@ fun NetworkScreen(
             },
             modifier = Modifier.fillMaxSize()
         ) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .nestedScroll(boundaryNestedScroll),
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 4.dp,
-                    bottom = contentBottomPadding
-                ),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-            when {
-                selectedPlaylist != null -> {
-                    val playlistCategories = selectedPlaylist.items
-                        .map { it.category.trim() }
-                        .filter { it.isNotBlank() }
-                        .distinct()
-                    val q = playlistSearchQuery.trim().lowercase()
-                    val filteredChannels = selectedPlaylist.items.filter { ch ->
-                        (selectedPlaylistCategory == null || ch.category.trim() == selectedPlaylistCategory) &&
-                            (q.isEmpty() || ch.name.lowercase().contains(q) || ch.category.lowercase().contains(q))
-                    }
+            val viewKey = if (selectedPlaylist != null) {
+                "playlist_${selectedPlaylist.playlist.id}"
+            } else {
+                selectedTab.name
+            }
 
-                    if (selectedPlaylist.items.isNotEmpty()) {
-                        item(key = "playlist_search_cats") {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                OutlinedTextField(
-                                    value = playlistSearchQuery,
-                                    onValueChange = { playlistSearchQuery = it },
-                                    label = { Text("Search channels", fontWeight = FontWeight.Bold) },
-                                    leadingIcon = { Icon(AbirIcons.Search, contentDescription = null, tint = palette.accent) },
-                                    trailingIcon = {
-                                        if (playlistSearchQuery.isNotEmpty()) {
-                                            IconButton(onClick = { playlistSearchQuery = "" }) {
-                                                Icon(AbirIcons.Close, contentDescription = "Clear", tint = palette.textSecondary)
-                                            }
-                                        }
-                                    },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = palette.accent,
-                                        unfocusedBorderColor = palette.glassBorder,
-                                        focusedContainerColor = palette.glassSurface,
-                                        unfocusedContainerColor = palette.glassSurface
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("playlist_search_input")
-                                )
-
-                                if (playlistCategories.isNotEmpty()) {
-                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        item {
-                                            LiquidGlassChip(
-                                                label = "All",
-                                                selected = selectedPlaylistCategory == null,
-                                                onClick = { selectedPlaylistCategory = null }
-                                            )
-                                        }
-                                        items(playlistCategories, key = { "plcat_$it" }) { cat ->
-                                            LiquidGlassChip(
-                                                label = cat,
-                                                selected = selectedPlaylistCategory == cat,
-                                                onClick = { selectedPlaylistCategory = cat }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (filteredChannels.isEmpty()) {
-                        item {
-                            EmptyStateGlassCard(
-                                icon = AbirIcons.QueueMusic,
-                                title = if (selectedPlaylist.items.isEmpty()) "Empty Playlist" else "No Channels Found"
-                            )
-                        }
-                    } else {
-                        items(filteredChannels, key = { it.id }) { channel ->
-                            val proto = runCatching { StreamProtocol.valueOf(channel.protocol) }
-                                .getOrDefault(StreamProtocol.detect(channel.url))
-                            LiquidGlassCard(
-                                cornerRadius = 20.dp,
-                                gradientColors = channelTint.gradientColors,
-                                borderAccentColor = channelTint.accent,
-                                onClick = {
-                                    val engine = runCatching { PlaybackEngine.valueOf(channel.preferredEngine) }
-                                        .getOrDefault(defaultEngine)
-                                    onPlayStreamUrl(
-                                        channel.url,
-                                        channel.name,
-                                        engine,
-                                        false,
-                                        channel.userAgent,
-                                        channel.referrer
-                                    )
-                                }
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    ArtworkThumbnail(
-                                        artworkUri = channel.logoUrl,
-                                        contentDescription = channel.name,
-                                        modifier = Modifier.size(46.dp),
-                                        cornerRadius = 12.dp
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = channel.name,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = palette.textPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        if (channel.category.isNotBlank()) {
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            Text(
-                                                text = channel.category,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = palette.textSecondary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = palette.accentGlow
-                                    ) {
-                                        Text(
-                                            text = proto.badge,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = palette.accent,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                    IconButton(onClick = { onShareStream(channel.name, channel.url) }) {
-                                        Icon(
-                                            imageVector = AbirIcons.Share,
-                                            contentDescription = "Share Stream",
-                                            tint = palette.textSecondary
-                                        )
-                                    }
-                                    IconButton(onClick = { onDeleteStreamPlaylistItem(channel.id) }) {
-                                        Icon(
-                                            imageVector = AbirIcons.DeleteOutline,
-                                            contentDescription = "Remove",
-                                            tint = palette.textSecondary
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                selectedTab == NetworkSubTab.PLAYLISTS -> {
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Button(
-                                onClick = { showCreatePlaylistDialog = true },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = palette.accent,
-                                    contentColor = palette.onAccent
-                                ),
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("network_create_playlist_button")
-                            ) {
-                                Icon(AbirIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("New Playlist", fontWeight = FontWeight.Bold)
-                            }
-                            OutlinedButton(
-                                onClick = { showImportM3uDialog = true },
-                                border = BorderStroke(1.dp, palette.glassBorder),
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("network_import_m3u_button")
-                            ) {
-                                if (isImportingM3u) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(16.dp),
-                                        color = palette.accent,
-                                        strokeWidth = 2.dp
-                                    )
-                                } else {
-                                    Icon(AbirIcons.Link, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Import M3U", fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                                }
-                            }
-                        }
-                    }
-
-                    if (streamPlaylists.isEmpty()) {
-                        item {
-                            EmptyStateGlassCard(
-                                icon = AbirIcons.QueueMusic,
-                                title = "No Stream Playlists",
-                                actionLabel = "Import M3U",
-                                onAction = { showImportM3uDialog = true }
-                            )
-                        }
-                    } else {
-                        items(streamPlaylists, key = { it.playlist.id }) { pl ->
-                            LiquidGlassCard(
-                                cornerRadius = 20.dp,
-                                gradientColors = playlistTint.gradientColors,
-                                borderAccentColor = playlistTint.accent,
-                                onClick = { selectedPlaylistId = pl.playlist.id }
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(
-                                                Brush.linearGradient(
-                                                    listOf(AbirOptionColors.DownloadCyan, AbirOptionColors.DownloadIndigo)
-                                                )
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = AbirIcons.QueueMusic,
-                                            contentDescription = null,
-                                            tint = Color.White
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = pl.playlist.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = palette.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = "${pl.items.size}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = playlistTint.accent
-                                    )
-                                    if (!pl.playlist.sourceUrl.isNullOrBlank()) {
-                                        IconButton(
-                                            onClick = { onRefreshStreamPlaylist(pl.playlist.id) },
-                                            enabled = !isImportingM3u,
-                                            modifier = Modifier.testTag("playlist_refresh_${pl.playlist.id}")
-                                        ) {
-                                            Icon(
-                                                imageVector = AbirIcons.Refresh,
-                                                contentDescription = "Update Playlist",
-                                                tint = palette.accent
-                                            )
-                                        }
-                                    }
-                                    IconButton(onClick = { onDeleteStreamPlaylist(pl.playlist.id) }) {
-                                        Icon(
-                                            imageVector = AbirIcons.DeleteOutline,
-                                            contentDescription = "Delete Playlist",
-                                            tint = palette.textSecondary
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                selectedTab == NetworkSubTab.XTREME -> {
-                    xtreamServerItems(
-                        xtreamServers = xtreamServers,
-                        xtreamState = xtreamState,
-                        serverNameInput = xtreamServerName,
-                        onServerNameChange = { xtreamServerName = it },
-                        serverUrlInput = xtreamServerUrl,
-                        onServerUrlChange = { xtreamServerUrl = it },
-                        usernameInput = xtreamUsername,
-                        onUsernameChange = { xtreamUsername = it },
-                        passwordInput = xtreamPassword,
-                        onPasswordChange = { xtreamPassword = it },
-                        showPassword = showXtreamPassword,
-                        onToggleShowPassword = { showXtreamPassword = !showXtreamPassword },
-                        onConnectAndSave = {
-                            onConnectXtreamServer(
-                                xtreamServerName,
-                                xtreamServerUrl,
-                                xtreamUsername,
-                                xtreamPassword
-                            )
-                        },
-                        onConnectSaved = onConnectSavedXtream,
-                        onDeleteServer = onDeleteXtreamServer,
-                        onSwitchContentType = onSwitchXtreamContentType,
-                        onRefreshSection = onRefreshXtreamSection,
-                        onSelectCategory = onSelectXtreamCategory,
-                        onSearchQueryChange = onSearchXtreamQuery,
-                        onToggleLiveFormat = onToggleXtreamLiveFormat,
-                        onPlayStream = onPlayXtreamStream,
-                        onOpenSeries = onOpenXtreamSeries,
-                        onDisconnect = onDisconnectXtreamServer,
-                        onShareStream = onShareStream
+            AnimatedContent(
+                targetState = viewKey,
+                transitionSpec = {
+                    val targetIsDetail = targetState.startsWith("playlist_")
+                    val slideSpec = spring<androidx.compose.ui.unit.IntOffset>(
+                        dampingRatio = 0.86f,
+                        stiffness = Spring.StiffnessMediumLow
                     )
-                }
+                    val isForward = when {
+                        targetIsDetail -> true
+                        initialState.startsWith("playlist_") -> false
+                        else -> runCatching {
+                            NetworkSubTab.valueOf(targetState).ordinal > NetworkSubTab.valueOf(initialState).ordinal
+                        }.getOrDefault(true)
+                    }
+                    if (isForward) {
+                        (slideInHorizontally(slideSpec) { it / 3 } + fadeIn())
+                            .togetherWith(slideOutHorizontally(slideSpec) { -it / 4 } + fadeOut())
+                    } else {
+                        (slideInHorizontally(slideSpec) { -it / 3 } + fadeIn())
+                            .togetherWith(slideOutHorizontally(slideSpec) { it / 4 } + fadeOut())
+                    }
+                },
+                label = "networkContentSlide"
+            ) { currentKey ->
+                val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .nestedScroll(boundaryNestedScroll),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 4.dp,
+                        bottom = contentBottomPadding
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    when {
+                        currentKey.startsWith("playlist_") && selectedPlaylist != null -> {
+                            val playlistCategories = selectedPlaylist.items
+                                .map { it.category.trim() }
+                                .filter { it.isNotBlank() }
+                                .distinct()
 
-                else -> {
-                    // Add Stream Card
-                    item {
-                        LiquidGlassCard(
-                            cornerRadius = 24.dp,
-                            gradientColors = streamFormTint.gradientColors,
-                            borderAccentColor = streamFormTint.accent
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(74.dp)
-                                    .background(
-                                        Brush.linearGradient(
-                                            listOf(
-                                                AbirOptionColors.NetworkIndigo,
-                                                AbirOptionColors.NetworkSky,
-                                                AbirOptionColors.OutputMagenta.copy(alpha = 0.85f)
-                                            )
+                            if (selectedPlaylist.items.isNotEmpty()) {
+                                item(key = "playlist_search_cats") {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        OutlinedTextField(
+                                            value = playlistSearchQuery,
+                                            onValueChange = { playlistSearchQuery = it },
+                                            placeholder = { Text("Search channels...", color = palette.textSecondary) },
+                                            leadingIcon = { Icon(AbirIcons.Search, contentDescription = null, tint = palette.textSecondary) },
+                                            trailingIcon = {
+                                                if (playlistSearchQuery.isNotEmpty()) {
+                                                    IconButton(onClick = { playlistSearchQuery = "" }) {
+                                                        Icon(AbirIcons.Close, contentDescription = "Clear", tint = palette.textSecondary)
+                                                    }
+                                                }
+                                            },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(26.dp),
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedTextColor = palette.textPrimary,
+                                                unfocusedTextColor = palette.textPrimary,
+                                                cursorColor = palette.accent,
+                                                focusedBorderColor = palette.accent,
+                                                unfocusedBorderColor = palette.glassBorder,
+                                                focusedContainerColor = palette.glassSurface,
+                                                unfocusedContainerColor = palette.glassSurface
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("playlist_search_input")
                                         )
-                                    )
-                            ) {
-                                Text(
-                                    text = "Open Stream URL",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = Color.White,
-                                    modifier = Modifier
-                                        .align(Alignment.BottomStart)
-                                        .padding(horizontal = 18.dp, vertical = 14.dp)
-                                )
+
+                                        if (playlistCategories.isNotEmpty()) {
+                                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                item {
+                                                    LiquidGlassChip(
+                                                        label = "All",
+                                                        selected = selectedPlaylistCategory == null,
+                                                        onClick = { selectedPlaylistCategory = null }
+                                                    )
+                                                }
+                                                items(playlistCategories, key = { "plcat_$it" }) { cat ->
+                                                    LiquidGlassChip(
+                                                        label = cat,
+                                                        selected = selectedPlaylistCategory == cat,
+                                                        onClick = { selectedPlaylistCategory = cat }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
 
-                            Column(modifier = Modifier.padding(18.dp)) {
-                                OutlinedTextField(
-                                    value = streamName,
-                                    onValueChange = { streamName = it },
-                                    label = { Text("Stream Name", fontWeight = FontWeight.Bold) },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = palette.accent,
-                                        unfocusedBorderColor = palette.glassBorder,
-                                        focusedContainerColor = palette.glassSurface,
-                                        unfocusedContainerColor = palette.glassSurface
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("network_stream_name_input")
-                                )
-
-                                Spacer(modifier = Modifier.height(10.dp))
-
-                                OutlinedTextField(
-                                    value = streamUrl,
-                                    onValueChange = {
-                                        streamUrl = it
-                                        if (validationError != null) validationError = null
-                                    },
-                                    label = { Text("Stream URL", fontWeight = FontWeight.Bold) },
-                                    placeholder = { Text("http / https / m3u8 / mpd / rtsp / rtmp") },
-                                    leadingIcon = {
-                                        Icon(AbirIcons.Link, contentDescription = null, tint = palette.accent)
-                                    },
-                                    singleLine = true,
-                                    isError = validationError != null,
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = palette.accent,
-                                        unfocusedBorderColor = palette.glassBorder,
-                                        focusedContainerColor = palette.glassSurface,
-                                        unfocusedContainerColor = palette.glassSurface
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("network_stream_url_input")
-                                )
-
-                                validationError?.let { err ->
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = AbirIcons.ErrorOutline,
-                                            contentDescription = null,
-                                            tint = ErrorCoral,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = err,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = ErrorCoral
-                                        )
-                                    }
+                            if (filteredPlaylistChannels.isEmpty()) {
+                                item {
+                                    EmptyStateGlassCard(
+                                        icon = AbirIcons.QueueMusic,
+                                        title = if (selectedPlaylist.items.isEmpty()) "Empty Playlist" else "No Channels Found"
+                                    )
                                 }
-
-                                Spacer(modifier = Modifier.height(12.dp))
-
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(PlaybackEngine.entries) { engine ->
-                                        LiquidGlassChip(
-                                            label = engine.label,
-                                            selected = engine == selectedEngine,
-                                            onClick = { selectedEngine = engine }
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(14.dp))
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Button(
+                            } else {
+                                items(filteredPlaylistChannels, key = { it.id }) { channel ->
+                                    val proto = runCatching { StreamProtocol.valueOf(channel.protocol) }
+                                        .getOrDefault(StreamProtocol.detect(channel.url))
+                                    val isSelected = selectedChannelIds.contains(channel.id)
+                                    LiquidGlassCard(
+                                        cornerRadius = 20.dp,
+                                        highlighted = isSelected,
                                         onClick = {
-                                            val err = onPlayStreamUrl(streamUrl, streamName, selectedEngine, true, null, null)
-                                            if (err != null) validationError = err
-                                        },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = palette.accent,
-                                            contentColor = palette.onAccent
-                                        ),
-                                        shape = RoundedCornerShape(16.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("network_play_save_button")
-                                    ) {
-                                        Icon(AbirIcons.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Save & Play", fontWeight = FontWeight.Bold)
-                                    }
-
-                                    OutlinedButton(
-                                        onClick = {
-                                            val err = onSaveStreamOnly(streamUrl, streamName, selectedEngine)
-                                            if (err != null) {
-                                                validationError = err
+                                            if (isMultiSelectMode) {
+                                                performTapVibration(context, haptics)
+                                                selectedChannelIds = if (isSelected) {
+                                                    selectedChannelIds - channel.id
+                                                } else {
+                                                    selectedChannelIds + channel.id
+                                                }
                                             } else {
-                                                streamUrl = ""
-                                                streamName = ""
+                                                val engine = runCatching { PlaybackEngine.valueOf(channel.preferredEngine) }
+                                                    .getOrDefault(defaultEngine)
+                                                onPlayStreamUrl(
+                                                    channel.url,
+                                                    channel.name,
+                                                    engine,
+                                                    false,
+                                                    channel.userAgent,
+                                                    channel.referrer
+                                                )
                                             }
                                         },
-                                        border = BorderStroke(1.dp, palette.glassBorder),
-                                        shape = RoundedCornerShape(16.dp),
-                                        modifier = Modifier.testTag("network_save_only_button")
+                                        onLongClick = {
+                                            if (isMultiSelectMode) {
+                                                selectedChannelIds = if (isSelected) {
+                                                    selectedChannelIds - channel.id
+                                                } else {
+                                                    selectedChannelIds + channel.id
+                                                }
+                                            } else {
+                                                activeMenuTarget = NetworkMenuTarget.StreamChannel(channel)
+                                            }
+                                        }
                                     ) {
-                                        Icon(
-                                            imageVector = AbirIcons.BookmarkAdd,
-                                            contentDescription = "Save Stream",
-                                            tint = palette.accent,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Save", fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            if (isMultiSelectMode) {
+                                                Icon(
+                                                    imageVector = if (isSelected) AbirIcons.CheckCircle else AbirIcons.RadioButtonUnchecked,
+                                                    contentDescription = if (isSelected) "Selected" else "Not selected",
+                                                    tint = if (isSelected) palette.accent else palette.textSecondary,
+                                                    modifier = Modifier.size(26.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(10.dp))
+                                            }
+                                            ArtworkThumbnail(
+                                                artworkUri = channel.logoUrl,
+                                                contentDescription = channel.name,
+                                                modifier = Modifier.size(46.dp),
+                                                cornerRadius = 12.dp
+                                            )
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = channel.name,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = palette.textPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (channel.category.isNotBlank()) {
+                                                    Spacer(modifier = Modifier.height(2.dp))
+                                                    Text(
+                                                        text = channel.category,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = palette.textSecondary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = if (palette.isDark) Color(0xFF23232C) else palette.accentGlow
+                                            ) {
+                                                Text(
+                                                    text = proto.badge,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = palette.textPrimary,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                )
+                                            }
+                                            if (!isMultiSelectMode) {
+                                                IconButton(
+                                                    onClick = { activeMenuTarget = NetworkMenuTarget.StreamChannel(channel) },
+                                                    modifier = Modifier
+                                                        .size(48.dp)
+                                                        .testTag("stream_channel_menu_${channel.id}")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = AbirIcons.MoreVert,
+                                                        contentDescription = "Channel options",
+                                                        tint = palette.textSecondary
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
 
-                    // Saved Streams
-                    item {
-                        Text(
-                            text = "Saved Streams",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.textPrimary
-                        )
-                    }
-                    if (savedStreams.isEmpty()) {
-                        item {
-                            EmptyStateGlassCard(
-                                icon = AbirIcons.Language,
-                                title = "No Saved Streams"
-                            )
+                        currentKey == NetworkSubTab.PLAYLISTS.name -> {
+                            if (!isMultiSelectMode) {
+                                item {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Button(
+                                            onClick = { showCreatePlaylistDialog = true },
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = palette.accent,
+                                                contentColor = palette.onAccent
+                                            ),
+                                            shape = RoundedCornerShape(24.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .accentGlowHalo(palette.accentGlow, cornerRadius = 24.dp, spread = 4.dp)
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("network_create_playlist_button")
+                                        ) {
+                                            Icon(AbirIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("New Playlist", fontWeight = FontWeight.ExtraBold)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { showImportM3uDialog = true },
+                                            border = BorderStroke(1.dp, palette.glassBorder),
+                                            shape = RoundedCornerShape(24.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("network_import_m3u_button")
+                                        ) {
+                                            if (isImportingM3u) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(16.dp),
+                                                    color = palette.accent,
+                                                    strokeWidth = 2.dp
+                                                )
+                                            } else {
+                                                Icon(AbirIcons.Link, contentDescription = null, tint = palette.textPrimary, modifier = Modifier.size(18.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text("Import M3U", fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (streamPlaylists.isEmpty()) {
+                                item {
+                                    EmptyStateGlassCard(
+                                        icon = AbirIcons.QueueMusic,
+                                        title = "No Stream Playlists",
+                                        actionLabel = "Import M3U",
+                                        onAction = { showImportM3uDialog = true }
+                                    )
+                                }
+                            } else {
+                                items(streamPlaylists, key = { it.playlist.id }) { pl ->
+                                    val isSelected = selectedPlaylistIds.contains(pl.playlist.id)
+                                    LiquidGlassCard(
+                                        cornerRadius = 22.dp,
+                                        highlighted = isSelected,
+                                        onClick = {
+                                            if (isMultiSelectMode) {
+                                                performTapVibration(context, haptics)
+                                                selectedPlaylistIds = if (isSelected) {
+                                                    selectedPlaylistIds - pl.playlist.id
+                                                } else {
+                                                    selectedPlaylistIds + pl.playlist.id
+                                                }
+                                            } else {
+                                                selectedPlaylistId = pl.playlist.id
+                                            }
+                                        },
+                                        onLongClick = {
+                                            if (isMultiSelectMode) {
+                                                selectedPlaylistIds = if (isSelected) {
+                                                    selectedPlaylistIds - pl.playlist.id
+                                                } else {
+                                                    selectedPlaylistIds + pl.playlist.id
+                                                }
+                                            } else {
+                                                activeMenuTarget = NetworkMenuTarget.StreamPlaylist(pl)
+                                            }
+                                        }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            if (isMultiSelectMode) {
+                                                Icon(
+                                                    imageVector = if (isSelected) AbirIcons.CheckCircle else AbirIcons.RadioButtonUnchecked,
+                                                    contentDescription = if (isSelected) "Selected" else "Not selected",
+                                                    tint = if (isSelected) palette.accent else palette.textSecondary,
+                                                    modifier = Modifier.size(26.dp)
+                                                )
+                                            } else {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(46.dp)
+                                                        .clip(RoundedCornerShape(14.dp))
+                                                        .background(
+                                                            Brush.linearGradient(
+                                                                listOf(AbirOptionColors.DownloadCyan, AbirOptionColors.DownloadIndigo)
+                                                            )
+                                                        ),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = AbirIcons.QueueMusic,
+                                                        contentDescription = null,
+                                                        tint = Color.White
+                                                    )
+                                                }
+                                            }
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = pl.playlist.name,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = palette.textPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = buildString {
+                                                        append("${pl.items.size} channels")
+                                                        if (!pl.playlist.sourceUrl.isNullOrBlank()) {
+                                                            append(" · M3U link")
+                                                        }
+                                                    },
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = palette.textSecondary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            if (!isMultiSelectMode) {
+                                                if (!pl.playlist.sourceUrl.isNullOrBlank()) {
+                                                    IconButton(
+                                                        onClick = { onRefreshStreamPlaylist(pl.playlist.id) },
+                                                        enabled = !isImportingM3u,
+                                                        modifier = Modifier
+                                                            .size(48.dp)
+                                                            .testTag("playlist_refresh_${pl.playlist.id}")
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = AbirIcons.Refresh,
+                                                            contentDescription = "Update Playlist",
+                                                            tint = palette.textPrimary
+                                                        )
+                                                    }
+                                                }
+                                                IconButton(
+                                                    onClick = { activeMenuTarget = NetworkMenuTarget.StreamPlaylist(pl) },
+                                                    modifier = Modifier
+                                                        .size(48.dp)
+                                                        .testTag("stream_playlist_menu_${pl.playlist.id}")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = AbirIcons.MoreVert,
+                                                        contentDescription = "Playlist options",
+                                                        tint = palette.textSecondary
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
-                    } else {
-                        items(savedStreams, key = { "saved_${it.id}" }) { stream ->
-                            StreamRowCard(
-                                stream = stream,
-                                onPlay = {
-                                    val engine = runCatching { PlaybackEngine.valueOf(stream.preferredEngine) }
-                                        .getOrDefault(PlaybackEngine.AUTO)
-                                    onPlayStreamUrl(stream.url, stream.name, engine, false, null, null)
+
+                        currentKey == NetworkSubTab.XTREME.name -> {
+                            xtreamServerItems(
+                                xtreamServers = xtreamServers,
+                                xtreamState = xtreamState,
+                                serverNameInput = xtreamServerName,
+                                onServerNameChange = { xtreamServerName = it },
+                                serverUrlInput = xtreamServerUrl,
+                                onServerUrlChange = { xtreamServerUrl = it },
+                                usernameInput = xtreamUsername,
+                                onUsernameChange = { xtreamUsername = it },
+                                passwordInput = xtreamPassword,
+                                onPasswordChange = { xtreamPassword = it },
+                                showPassword = showXtreamPassword,
+                                onToggleShowPassword = { showXtreamPassword = !showXtreamPassword },
+                                onConnectAndSave = {
+                                    onConnectXtreamServer(
+                                        xtreamServerName,
+                                        xtreamServerUrl,
+                                        xtreamUsername,
+                                        xtreamPassword
+                                    )
                                 },
-                                onShare = { onShareStream(stream.name, stream.url) },
-                                onAddToPlaylist = { streamPendingPlaylist = stream },
-                                onDelete = { onDeleteStream(stream.id) }
+                                onConnectSaved = onConnectSavedXtream,
+                                onOpenServerMenu = { server ->
+                                    activeMenuTarget = NetworkMenuTarget.XtreamServer(server)
+                                },
+                                onEditActiveServer = { server ->
+                                    editingXtreamServer = server
+                                },
+                                isMultiSelectMode = isMultiSelectMode,
+                                selectedServerIds = selectedServerIds,
+                                onToggleSelectServer = { id ->
+                                    selectedServerIds = if (selectedServerIds.contains(id)) {
+                                        selectedServerIds - id
+                                    } else {
+                                        selectedServerIds + id
+                                    }
+                                },
+                                onSwitchContentType = onSwitchXtreamContentType,
+                                onRefreshSection = onRefreshXtreamSection,
+                                onSelectCategory = onSelectXtreamCategory,
+                                onSearchQueryChange = onSearchXtreamQuery,
+                                onToggleLiveFormat = onToggleXtreamLiveFormat,
+                                onPlayStream = onPlayXtreamStream,
+                                onOpenSeries = onOpenXtreamSeries,
+                                onDisconnect = onDisconnectXtreamServer,
+                                onOpenItemMenu = { item ->
+                                    activeMenuTarget = NetworkMenuTarget.XtreamItem(item)
+                                }
                             )
                         }
-                    }
 
-                    // Recent Streams
-                    if (recentStreams.isNotEmpty()) {
-                        item {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = AbirIcons.History,
-                                    contentDescription = null,
-                                    tint = palette.accent,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
+                        else -> {
+                            if (!isMultiSelectMode) {
+                                item {
+                                    LiquidGlassCard(cornerRadius = 24.dp) {
+                                        Column(modifier = Modifier.padding(18.dp)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(40.dp)
+                                                        .clip(RoundedCornerShape(14.dp))
+                                                        .background(
+                                                            Brush.linearGradient(
+                                                                listOf(AbirOptionColors.NetworkIndigo, AbirOptionColors.NetworkSky)
+                                                            )
+                                                        ),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = AbirIcons.Link,
+                                                        contentDescription = null,
+                                                        tint = Color.White,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.width(12.dp))
+                                                Column {
+                                                    Text(
+                                                        text = "Open Stream URL",
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        color = palette.textPrimary
+                                                    )
+                                                    Text(
+                                                        text = "HLS, DASH, RTSP, RTMP & Direct Video",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = palette.textSecondary
+                                                    )
+                                                }
+                                            }
+
+                                            Spacer(modifier = Modifier.height(14.dp))
+
+                                            OutlinedTextField(
+                                                value = streamName,
+                                                onValueChange = { streamName = it },
+                                                label = { Text("Stream Name", fontWeight = FontWeight.SemiBold) },
+                                                singleLine = true,
+                                                shape = RoundedCornerShape(16.dp),
+                                                colors = OutlinedTextFieldDefaults.colors(
+                                                    focusedTextColor = palette.textPrimary,
+                                                    unfocusedTextColor = palette.textPrimary,
+                                                    cursorColor = palette.accent,
+                                                    focusedLabelColor = palette.accent,
+                                                    unfocusedLabelColor = palette.textSecondary,
+                                                    focusedBorderColor = palette.accent,
+                                                    unfocusedBorderColor = palette.glassBorder,
+                                                    focusedContainerColor = palette.glassSurface,
+                                                    unfocusedContainerColor = palette.glassSurface
+                                                ),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("network_stream_name_input")
+                                            )
+
+                                            Spacer(modifier = Modifier.height(10.dp))
+
+                                            OutlinedTextField(
+                                                value = streamUrl,
+                                                onValueChange = {
+                                                    streamUrl = it
+                                                    if (validationError != null) validationError = null
+                                                },
+                                                label = { Text("Stream URL", fontWeight = FontWeight.SemiBold) },
+                                                placeholder = { Text("http / https / m3u8 / mpd / rtsp / rtmp") },
+                                                leadingIcon = {
+                                                    Icon(AbirIcons.Link, contentDescription = null, tint = palette.textSecondary)
+                                                },
+                                                singleLine = true,
+                                                isError = validationError != null,
+                                                shape = RoundedCornerShape(16.dp),
+                                                colors = OutlinedTextFieldDefaults.colors(
+                                                    focusedTextColor = palette.textPrimary,
+                                                    unfocusedTextColor = palette.textPrimary,
+                                                    cursorColor = palette.accent,
+                                                    focusedLabelColor = palette.accent,
+                                                    unfocusedLabelColor = palette.textSecondary,
+                                                    focusedBorderColor = palette.accent,
+                                                    unfocusedBorderColor = palette.glassBorder,
+                                                    focusedContainerColor = palette.glassSurface,
+                                                    unfocusedContainerColor = palette.glassSurface
+                                                ),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("network_stream_url_input")
+                                            )
+
+                                            validationError?.let { err ->
+                                                Spacer(modifier = Modifier.height(8.dp))
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Icon(
+                                                        imageVector = AbirIcons.ErrorOutline,
+                                                        contentDescription = null,
+                                                        tint = ErrorCoral,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text(
+                                                        text = err,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = ErrorCoral
+                                                    )
+                                                }
+                                            }
+
+                                            Spacer(modifier = Modifier.height(12.dp))
+
+                                            LiquidGlassSegmentedBar(
+                                                options = PlaybackEngine.entries,
+                                                selectedOption = selectedEngine,
+                                                labelFor = { it.label },
+                                                onSelectOption = { selectedEngine = it }
+                                            )
+
+                                            Spacer(modifier = Modifier.height(14.dp))
+
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Button(
+                                                    onClick = {
+                                                        val err = onPlayStreamUrl(streamUrl, streamName, selectedEngine, true, null, null)
+                                                        if (err != null) validationError = err
+                                                    },
+                                                    colors = ButtonDefaults.buttonColors(
+                                                        containerColor = palette.accent,
+                                                        contentColor = palette.onAccent
+                                                    ),
+                                                    shape = RoundedCornerShape(24.dp),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .accentGlowHalo(palette.accentGlow, cornerRadius = 24.dp, spread = 4.dp)
+                                                        .defaultMinSize(minHeight = 48.dp)
+                                                        .testTag("network_play_save_button")
+                                                ) {
+                                                    Icon(AbirIcons.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text("Save & Play", fontWeight = FontWeight.ExtraBold)
+                                                }
+
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        val err = onSaveStreamOnly(streamUrl, streamName, selectedEngine)
+                                                        if (err != null) {
+                                                            validationError = err
+                                                        } else {
+                                                            streamUrl = ""
+                                                            streamName = ""
+                                                        }
+                                                    },
+                                                    border = BorderStroke(1.dp, palette.glassBorder),
+                                                    shape = RoundedCornerShape(24.dp),
+                                                    modifier = Modifier
+                                                        .defaultMinSize(minHeight = 48.dp)
+                                                        .testTag("network_save_only_button")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = AbirIcons.BookmarkAdd,
+                                                        contentDescription = "Save Stream",
+                                                        tint = palette.textPrimary,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text("Save", fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            item {
                                 Text(
-                                    text = "Recent Streams",
+                                    text = "Saved Streams",
                                     style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.ExtraBold,
                                     color = palette.textPrimary
                                 )
                             }
-                        }
-                        items(recentStreams, key = { "recent_${it.id}" }) { stream ->
-                            StreamRowCard(
-                                stream = stream,
-                                onPlay = {
-                                    val engine = runCatching { PlaybackEngine.valueOf(stream.preferredEngine) }
-                                        .getOrDefault(PlaybackEngine.AUTO)
-                                    onPlayStreamUrl(stream.url, stream.name, engine, false, null, null)
-                                },
-                                onShare = { onShareStream(stream.name, stream.url) },
-                                onAddToPlaylist = { streamPendingPlaylist = stream },
-                                onDelete = { onDeleteStream(stream.id) }
-                            )
+                            if (savedStreams.isEmpty()) {
+                                item {
+                                    EmptyStateGlassCard(
+                                        icon = AbirIcons.Language,
+                                        title = "No Saved Streams"
+                                    )
+                                }
+                            } else {
+                                items(savedStreams, key = { "saved_${it.id}" }) { stream ->
+                                    val isSelected = selectedStreamIds.contains(stream.id)
+                                    StreamRowCard(
+                                        stream = stream,
+                                        isMultiSelectMode = isMultiSelectMode,
+                                        isSelected = isSelected,
+                                        onPlay = {
+                                            val engine = runCatching { PlaybackEngine.valueOf(stream.preferredEngine) }
+                                                .getOrDefault(PlaybackEngine.AUTO)
+                                            onPlayStreamUrl(stream.url, stream.name, engine, false, null, null)
+                                        },
+                                        onToggleSelect = {
+                                            selectedStreamIds = if (isSelected) {
+                                                selectedStreamIds - stream.id
+                                            } else {
+                                                selectedStreamIds + stream.id
+                                            }
+                                        },
+                                        onOpenMenu = { activeMenuTarget = NetworkMenuTarget.Stream(stream) }
+                                    )
+                                }
+                            }
+
+                            if (recentStreams.isNotEmpty()) {
+                                item {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = AbirIcons.History,
+                                            contentDescription = null,
+                                            tint = palette.textSecondary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "Recent Streams",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = palette.textPrimary
+                                        )
+                                    }
+                                }
+                                items(recentStreams, key = { "recent_${it.id}" }) { stream ->
+                                    val isSelected = selectedStreamIds.contains(stream.id)
+                                    StreamRowCard(
+                                        stream = stream,
+                                        isMultiSelectMode = isMultiSelectMode,
+                                        isSelected = isSelected,
+                                        onPlay = {
+                                            val engine = runCatching { PlaybackEngine.valueOf(stream.preferredEngine) }
+                                                .getOrDefault(PlaybackEngine.AUTO)
+                                            onPlayStreamUrl(stream.url, stream.name, engine, false, null, null)
+                                        },
+                                        onToggleSelect = {
+                                            selectedStreamIds = if (isSelected) {
+                                                selectedStreamIds - stream.id
+                                            } else {
+                                                selectedStreamIds + stream.id
+                                            }
+                                        },
+                                        onOpenMenu = { activeMenuTarget = NetworkMenuTarget.Stream(stream) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    // Translucent Liquid Glass 3-Dot / Long-Press Action Menu
+    when (val target = activeMenuTarget) {
+        is NetworkMenuTarget.Stream -> {
+            val stream = target.stream
+            LiquidGlassActionDialog(
+                title = stream.name,
+                subtitle = stream.url,
+                headerIcon = AbirIcons.Language,
+                options = listOf(
+                    GlassMenuOption(
+                        label = "Play Stream",
+                        icon = AbirIcons.PlayArrow,
+                        testTag = "glass_menu_stream_play"
+                    ) {
+                        val engine = runCatching { PlaybackEngine.valueOf(stream.preferredEngine) }
+                            .getOrDefault(PlaybackEngine.AUTO)
+                        onPlayStreamUrl(stream.url, stream.name, engine, false, null, null)
+                    },
+                    GlassMenuOption(
+                        label = "Edit Stream Details",
+                        subtitle = "Change name, link & engine",
+                        icon = AbirIcons.Edit,
+                        testTag = "glass_menu_stream_edit"
+                    ) {
+                        editingStream = stream
+                    },
+                    GlassMenuOption(
+                        label = "Add to Stream Playlist",
+                        icon = AbirIcons.PlaylistAdd
+                    ) {
+                        streamPendingPlaylist = stream
+                    },
+                    GlassMenuOption(
+                        label = "Share Stream Link",
+                        icon = AbirIcons.Share
+                    ) {
+                        onShareStream(stream.name, stream.url)
+                    },
+                    GlassMenuOption(
+                        label = "Select Multiple",
+                        icon = AbirIcons.SelectAll
+                    ) {
+                        isMultiSelectMode = true
+                        selectedStreamIds = setOf(stream.id)
+                    },
+                    GlassMenuOption(
+                        label = "Delete Stream",
+                        icon = AbirIcons.DeleteOutline,
+                        isDestructive = true,
+                        testTag = "glass_menu_stream_delete"
+                    ) {
+                        pendingDelete = NetworkPendingDelete.Streams(listOf(stream.id), "\"${stream.name}\"")
+                    }
+                ),
+                onDismiss = { activeMenuTarget = null }
+            )
         }
+
+        is NetworkMenuTarget.StreamPlaylist -> {
+            val pl = target.pl
+            val opts = buildList {
+                add(
+                    GlassMenuOption(
+                        label = "Open Playlist",
+                        subtitle = "${pl.items.size} channels",
+                        icon = AbirIcons.PlayArrow
+                    ) {
+                        selectedPlaylistId = pl.playlist.id
+                    }
+                )
+                add(
+                    GlassMenuOption(
+                        label = "Edit Playlist Details",
+                        subtitle = "Edit name & M3U link",
+                        icon = AbirIcons.Edit,
+                        testTag = "glass_menu_stream_playlist_edit"
+                    ) {
+                        editingStreamPlaylist = pl.playlist
+                    }
+                )
+                if (!pl.playlist.sourceUrl.isNullOrBlank()) {
+                    add(
+                        GlassMenuOption(
+                            label = "Update Channels Now",
+                            icon = AbirIcons.Refresh
+                        ) {
+                            onRefreshStreamPlaylist(pl.playlist.id)
+                        }
+                    )
+                }
+                add(
+                    GlassMenuOption(
+                        label = "Select Multiple",
+                        icon = AbirIcons.SelectAll
+                    ) {
+                        isMultiSelectMode = true
+                        selectedPlaylistIds = setOf(pl.playlist.id)
+                    }
+                )
+                add(
+                    GlassMenuOption(
+                        label = "Delete Playlist",
+                        icon = AbirIcons.DeleteOutline,
+                        isDestructive = true,
+                        testTag = "glass_menu_stream_playlist_delete"
+                    ) {
+                        pendingDelete = NetworkPendingDelete.Playlists(listOf(pl.playlist.id), "\"${pl.playlist.name}\"")
+                    }
+                )
+            }
+            LiquidGlassActionDialog(
+                title = pl.playlist.name,
+                subtitle = pl.playlist.sourceUrl ?: "${pl.items.size} channels",
+                headerIcon = AbirIcons.QueueMusic,
+                options = opts,
+                onDismiss = { activeMenuTarget = null }
+            )
+        }
+
+        is NetworkMenuTarget.StreamChannel -> {
+            val ch = target.channel
+            LiquidGlassActionDialog(
+                title = ch.name,
+                subtitle = ch.category.ifBlank { ch.url },
+                artworkUri = ch.logoUrl,
+                headerIcon = AbirIcons.PlayArrow,
+                options = listOf(
+                    GlassMenuOption(
+                        label = "Play Channel",
+                        icon = AbirIcons.PlayArrow
+                    ) {
+                        val engine = runCatching { PlaybackEngine.valueOf(ch.preferredEngine) }
+                            .getOrDefault(defaultEngine)
+                        onPlayStreamUrl(ch.url, ch.name, engine, false, ch.userAgent, ch.referrer)
+                    },
+                    GlassMenuOption(
+                        label = "Share Channel Link",
+                        icon = AbirIcons.Share
+                    ) {
+                        onShareStream(ch.name, ch.url)
+                    },
+                    GlassMenuOption(
+                        label = "Select Multiple",
+                        icon = AbirIcons.SelectAll
+                    ) {
+                        isMultiSelectMode = true
+                        selectedChannelIds = setOf(ch.id)
+                    },
+                    GlassMenuOption(
+                        label = "Remove Channel",
+                        icon = AbirIcons.DeleteOutline,
+                        isDestructive = true
+                    ) {
+                        pendingDelete = NetworkPendingDelete.Channels(listOf(ch.id), "\"${ch.name}\"")
+                    }
+                ),
+                onDismiss = { activeMenuTarget = null }
+            )
+        }
+
+        is NetworkMenuTarget.XtreamServer -> {
+            val server = target.server
+            LiquidGlassActionDialog(
+                title = server.name,
+                subtitle = "${server.serverUrl} · ${server.username}",
+                headerIcon = AbirIcons.Language,
+                options = listOf(
+                    GlassMenuOption(
+                        label = "Connect & Play",
+                        icon = AbirIcons.PlayArrow,
+                        testTag = "glass_menu_xtream_connect"
+                    ) {
+                        onConnectSavedXtream(server)
+                    },
+                    GlassMenuOption(
+                        label = "Edit Server Details",
+                        subtitle = "Name, URL, username & password",
+                        icon = AbirIcons.Edit,
+                        testTag = "glass_menu_xtream_edit"
+                    ) {
+                        editingXtreamServer = server
+                    },
+                    GlassMenuOption(
+                        label = "Select Multiple",
+                        icon = AbirIcons.SelectAll
+                    ) {
+                        isMultiSelectMode = true
+                        selectedServerIds = setOf(server.id)
+                    },
+                    GlassMenuOption(
+                        label = "Delete Server",
+                        icon = AbirIcons.DeleteOutline,
+                        isDestructive = true,
+                        testTag = "glass_menu_xtream_delete"
+                    ) {
+                        pendingDelete = NetworkPendingDelete.XtreamServers(listOf(server.id), "\"${server.name}\"")
+                    }
+                ),
+                onDismiss = { activeMenuTarget = null }
+            )
+        }
+
+        is NetworkMenuTarget.XtreamItem -> {
+            val item = target.item
+            val opts = buildList {
+                add(
+                    GlassMenuOption(
+                        label = if (item.contentType == XtreamContentType.SERIES) "Browse Episodes" else "Play Now",
+                        icon = AbirIcons.PlayArrow
+                    ) {
+                        if (item.contentType == XtreamContentType.SERIES) {
+                            onOpenXtreamSeries(item)
+                        } else {
+                            onPlayXtreamStream(item.name, item.streamUrl)
+                        }
+                    }
+                )
+                if (item.contentType != XtreamContentType.SERIES) {
+                    add(
+                        GlassMenuOption(
+                            label = "Share Stream Link",
+                            icon = AbirIcons.Share
+                        ) {
+                            onShareStream(item.name, item.streamUrl)
+                        }
+                    )
+                }
+            }
+            LiquidGlassActionDialog(
+                title = item.name,
+                subtitle = item.contentType.label,
+                artworkUri = item.streamIcon,
+                headerIcon = AbirIcons.Language,
+                options = opts,
+                onDismiss = { activeMenuTarget = null }
+            )
+        }
+
+        null -> Unit
+    }
+
+    // Edit Dialogs
+    editingStream?.let { stream ->
+        EditNetworkStreamDialog(
+            stream = stream,
+            onSave = { name, url, engine -> onEditStream(stream.id, name, url, engine) },
+            onDismiss = { editingStream = null }
+        )
+    }
+
+    editingStreamPlaylist?.let { pl ->
+        EditStreamPlaylistDialog(
+            playlist = pl,
+            onSave = { name, sourceUrl, refresh ->
+                onEditStreamPlaylist(pl.id, name, sourceUrl, refresh)
+            },
+            onDismiss = { editingStreamPlaylist = null }
+        )
+    }
+
+    editingXtreamServer?.let { server ->
+        EditXtreamServerDialog(
+            server = server,
+            onSave = { name, url, user, pass, reconnect ->
+                onEditXtreamServer(server.id, name, url, user, pass, reconnect)
+            },
+            onDismiss = { editingXtreamServer = null }
+        )
+    }
+
+    // Delete Confirmation Dialog
+    when (val del = pendingDelete) {
+        is NetworkPendingDelete.Streams -> {
+            ConfirmDeleteGlassDialog(
+                title = "Delete Stream?",
+                message = "Remove ${del.label} from your Network list?",
+                onConfirm = {
+                    if (del.ids.size == 1) onDeleteStream(del.ids.first()) else onDeleteStreams(del.ids)
+                    pendingDelete = null
+                    exitMultiSelect()
+                },
+                onDismiss = { pendingDelete = null }
+            )
+        }
+
+        is NetworkPendingDelete.Playlists -> {
+            ConfirmDeleteGlassDialog(
+                title = "Delete Playlist?",
+                message = "Delete ${del.label} and all its saved channels?",
+                onConfirm = {
+                    if (del.ids.size == 1) onDeleteStreamPlaylist(del.ids.first()) else onDeleteStreamPlaylists(del.ids)
+                    pendingDelete = null
+                    exitMultiSelect()
+                },
+                onDismiss = { pendingDelete = null }
+            )
+        }
+
+        is NetworkPendingDelete.Channels -> {
+            ConfirmDeleteGlassDialog(
+                title = "Remove Channel?",
+                message = "Remove ${del.label} from this playlist?",
+                confirmLabel = "Remove",
+                onConfirm = {
+                    if (del.ids.size == 1) onDeleteStreamPlaylistItem(del.ids.first()) else onDeleteStreamPlaylistItems(del.ids)
+                    pendingDelete = null
+                    exitMultiSelect()
+                },
+                onDismiss = { pendingDelete = null }
+            )
+        }
+
+        is NetworkPendingDelete.XtreamServers -> {
+            ConfirmDeleteGlassDialog(
+                title = "Delete Server?",
+                message = "Delete saved Xtreme server ${del.label}?",
+                onConfirm = {
+                    if (del.ids.size == 1) onDeleteXtreamServer(del.ids.first()) else onDeleteXtreamServers(del.ids)
+                    pendingDelete = null
+                    exitMultiSelect()
+                },
+                onDismiss = { pendingDelete = null }
+            )
+        }
+
+        null -> Unit
     }
 
     if (showCreatePlaylistDialog) {
         AlertDialog(
             onDismissRequest = { showCreatePlaylistDialog = false },
             containerColor = palette.glassSurfaceElevated,
-            title = { Text("New Stream Playlist", fontWeight = FontWeight.Bold) },
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
+            title = { Text("New Stream Playlist", fontWeight = FontWeight.Bold, color = palette.textPrimary) },
             text = {
                 OutlinedTextField(
                     value = newPlaylistName,
                     onValueChange = { newPlaylistName = it },
                     label = { Text("Playlist name") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = palette.textPrimary,
+                        unfocusedTextColor = palette.textPrimary,
+                        cursorColor = palette.accent,
+                        focusedLabelColor = palette.accent,
+                        unfocusedLabelColor = palette.textSecondary,
+                        focusedBorderColor = palette.accent,
+                        unfocusedBorderColor = palette.glassBorder,
+                        focusedContainerColor = palette.glassSurface,
+                        unfocusedContainerColor = palette.glassSurface
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 )
             },
@@ -876,17 +1618,30 @@ fun NetworkScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showCreatePlaylistDialog = false }) {
-                    Text("Cancel", fontWeight = FontWeight.Bold)
+                    Text("Cancel", fontWeight = FontWeight.Bold, color = palette.textPrimary)
                 }
             }
         )
     }
 
     if (showImportM3uDialog) {
+        val dlgFieldColors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = palette.textPrimary,
+            unfocusedTextColor = palette.textPrimary,
+            cursorColor = palette.accent,
+            focusedLabelColor = palette.accent,
+            unfocusedLabelColor = palette.textSecondary,
+            focusedBorderColor = palette.accent,
+            unfocusedBorderColor = palette.glassBorder,
+            focusedContainerColor = palette.glassSurface,
+            unfocusedContainerColor = palette.glassSurface
+        )
         AlertDialog(
             onDismissRequest = { showImportM3uDialog = false },
             containerColor = palette.glassSurfaceElevated,
-            title = { Text("Import M3U Playlist", fontWeight = FontWeight.Bold) },
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
+            title = { Text("Import M3U Playlist", fontWeight = FontWeight.Bold, color = palette.textPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
@@ -894,6 +1649,8 @@ fun NetworkScreen(
                         onValueChange = { m3uPlaylistName = it },
                         label = { Text("Playlist Name") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = dlgFieldColors,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
@@ -901,6 +1658,8 @@ fun NetworkScreen(
                         onValueChange = { m3uPlaylistUrl = it },
                         label = { Text("M3U / M3U8 URL") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = dlgFieldColors,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -920,7 +1679,7 @@ fun NetworkScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showImportM3uDialog = false }) {
-                    Text("Cancel", fontWeight = FontWeight.Bold)
+                    Text("Cancel", fontWeight = FontWeight.Bold, color = palette.textPrimary)
                 }
             }
         )
@@ -930,10 +1689,12 @@ fun NetworkScreen(
         AlertDialog(
             onDismissRequest = { streamPendingPlaylist = null },
             containerColor = palette.glassSurfaceElevated,
-            title = { Text("Add to Playlist", fontWeight = FontWeight.Bold) },
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
+            title = { Text("Add to Playlist", fontWeight = FontWeight.Bold, color = palette.textPrimary) },
             text = {
                 if (streamPlaylists.isEmpty()) {
-                    Text("No stream playlists yet", fontWeight = FontWeight.Bold)
+                    Text("No stream playlists yet", fontWeight = FontWeight.Bold, color = palette.textSecondary)
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         streamPlaylists.forEach { pl ->
@@ -946,6 +1707,7 @@ fun NetworkScreen(
                                 },
                                 shape = RoundedCornerShape(14.dp),
                                 color = palette.glassSurface,
+                                border = BorderStroke(0.9.dp, palette.glassBorder),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -954,7 +1716,12 @@ fun NetworkScreen(
                                 ) {
                                     Icon(AbirIcons.QueueMusic, contentDescription = null, tint = palette.accent)
                                     Spacer(modifier = Modifier.width(10.dp))
-                                    Text(pl.playlist.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = pl.playlist.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.textPrimary
+                                    )
                                 }
                             }
                         }
@@ -971,17 +1738,30 @@ fun NetworkScreen(
             },
             dismissButton = {
                 TextButton(onClick = { streamPendingPlaylist = null }) {
-                    Text("Close", fontWeight = FontWeight.Bold)
+                    Text("Close", fontWeight = FontWeight.Bold, color = palette.textPrimary)
                 }
             }
         )
     }
 
     if (showAddToPlaylistDialog && selectedPlaylist != null) {
+        val addFieldColors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = palette.textPrimary,
+            unfocusedTextColor = palette.textPrimary,
+            cursorColor = palette.accent,
+            focusedLabelColor = palette.accent,
+            unfocusedLabelColor = palette.textSecondary,
+            focusedBorderColor = palette.accent,
+            unfocusedBorderColor = palette.glassBorder,
+            focusedContainerColor = palette.glassSurface,
+            unfocusedContainerColor = palette.glassSurface
+        )
         AlertDialog(
             onDismissRequest = { showAddToPlaylistDialog = false },
             containerColor = palette.glassSurfaceElevated,
-            title = { Text("Add Stream to Playlist", fontWeight = FontWeight.Bold) },
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
+            title = { Text("Add Stream to Playlist", fontWeight = FontWeight.Bold, color = palette.textPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
@@ -989,6 +1769,8 @@ fun NetworkScreen(
                         onValueChange = { playlistItemNameInput = it },
                         label = { Text("Title (Optional)") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = addFieldColors,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
@@ -996,6 +1778,8 @@ fun NetworkScreen(
                         onValueChange = { playlistItemUrlInput = it },
                         label = { Text("Video / Stream URL") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = addFieldColors,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -1026,7 +1810,7 @@ fun NetworkScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showAddToPlaylistDialog = false }) {
-                    Text("Cancel", fontWeight = FontWeight.Bold)
+                    Text("Cancel", fontWeight = FontWeight.Bold, color = palette.textPrimary)
                 }
             }
         )
@@ -1042,46 +1826,142 @@ fun NetworkScreen(
 }
 
 @Composable
-private fun StreamRowCard(
-    stream: NetworkStreamEntity,
-    onPlay: () -> Unit,
-    onShare: () -> Unit,
-    onAddToPlaylist: () -> Unit,
-    onDelete: () -> Unit
+private fun NetworkModeBentoCard(
+    title: String,
+    countLabel: String,
+    icon: ImageVector,
+    selected: Boolean,
+    gradientColors: List<Color>,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val palette = LocalAbirPalette.current
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(20.dp)
+
+    Box(
+        modifier = modifier
+            .accentGlowHalo(
+                glowColor = palette.accentGlow,
+                enabled = selected,
+                cornerRadius = 20.dp,
+                spread = 5.dp
+            )
+            .springPressScale(interactionSource, pressedScale = 0.94f)
+            .height(92.dp)
+            .clip(shape)
+            .background(Brush.linearGradient(gradientColors))
+            .border(
+                width = if (selected) 2.dp else 0.9.dp,
+                color = if (selected) Color.White else Color.White.copy(alpha = 0.22f),
+                shape = shape
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(color = Color.White),
+                onClick = {
+                    performTapVibration(context, haptics)
+                    onClick()
+                }
+            )
+            .padding(12.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = title,
+            tint = Color.White.copy(alpha = 0.92f),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .size(20.dp)
+        )
+        Column(modifier = Modifier.align(Alignment.BottomStart)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.ExtraBold,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = countLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.82f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun StreamRowCard(
+    stream: NetworkStreamEntity,
+    isMultiSelectMode: Boolean,
+    isSelected: Boolean,
+    onPlay: () -> Unit,
+    onToggleSelect: () -> Unit,
+    onOpenMenu: () -> Unit
+) {
+    val palette = LocalAbirPalette.current
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val protocol = runCatching { StreamProtocol.valueOf(stream.protocol) }
         .getOrDefault(StreamProtocol.detect(stream.url))
-    val streamTint = palette.optionTint(AbirOptionColors.NetworkIndigo, AbirOptionColors.NetworkSky)
 
     LiquidGlassCard(
-        cornerRadius = 20.dp,
-        gradientColors = streamTint.gradientColors,
-        borderAccentColor = streamTint.accent,
-        onClick = onPlay
+        cornerRadius = 22.dp,
+        highlighted = isSelected,
+        onClick = {
+            if (isMultiSelectMode) {
+                performTapVibration(context, haptics)
+                onToggleSelect()
+            } else {
+                onPlay()
+            }
+        },
+        onLongClick = {
+            if (isMultiSelectMode) {
+                onToggleSelect()
+            } else {
+                onOpenMenu()
+            }
+        }
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.linearGradient(
-                            listOf(AbirOptionColors.NetworkIndigo, AbirOptionColors.NetworkSky)
-                        )
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
+            if (isMultiSelectMode) {
                 Icon(
-                    imageVector = AbirIcons.PlayArrow,
-                    contentDescription = "Play Stream",
-                    tint = Color.White
+                    imageVector = if (isSelected) AbirIcons.CheckCircle else AbirIcons.RadioButtonUnchecked,
+                    contentDescription = if (isSelected) "Selected" else "Not selected",
+                    tint = if (isSelected) palette.accent else palette.textSecondary,
+                    modifier = Modifier.size(26.dp)
                 )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(AbirOptionColors.NetworkIndigo, AbirOptionColors.NetworkSky)
+                            )
+                        )
+                        .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = AbirIcons.PlayArrow,
+                        contentDescription = "Play Stream",
+                        tint = Color.White
+                    )
+                }
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -1097,49 +1977,49 @@ private fun StreamRowCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = palette.accentGlow
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (palette.isDark) Color(0xFF23232C) else palette.accentGlow
                     ) {
                         Text(
                             text = protocol.badge,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = palette.accent,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            color = palette.textPrimary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
                 }
+                Text(
+                    text = stream.url,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 stream.lastError?.let { err ->
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = err,
                         style = MaterialTheme.typography.labelSmall,
                         color = ErrorCoral,
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
-            IconButton(onClick = onShare) {
-                Icon(
-                    imageVector = AbirIcons.Share,
-                    contentDescription = "Share Stream",
-                    tint = palette.textSecondary
-                )
-            }
-            IconButton(onClick = onAddToPlaylist) {
-                Icon(
-                    imageVector = AbirIcons.PlaylistAdd,
-                    contentDescription = "Add to Playlist",
-                    tint = palette.textSecondary
-                )
-            }
-            IconButton(onClick = onDelete) {
-                Icon(
-                    imageVector = AbirIcons.DeleteOutline,
-                    contentDescription = "Delete Stream",
-                    tint = palette.textSecondary
-                )
+            if (!isMultiSelectMode) {
+                IconButton(
+                    onClick = onOpenMenu,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("stream_row_menu_${stream.id}")
+                ) {
+                    Icon(
+                        imageVector = AbirIcons.MoreVert,
+                        contentDescription = "Stream options",
+                        tint = palette.textSecondary
+                    )
+                }
             }
         }
     }

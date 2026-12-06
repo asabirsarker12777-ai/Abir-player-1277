@@ -18,8 +18,8 @@ import com.example.model.BackgroundPreset
 val LocalAbirPalette = staticCompositionLocalOf {
     buildAbirGlassPalette(
         isDark = true,
-        accentPreset = AccentPreset.BLUE,
-        backgroundPreset = BackgroundPreset.PREMIUM_DARK_BLUE
+        accentPreset = AccentPreset.MONOCHROME_GLOW,
+        backgroundPreset = BackgroundPreset.OBSIDIAN_BLACK
     )
 }
 
@@ -32,8 +32,8 @@ private val AbirShapes = Shapes(
 @Composable
 fun AbirPlayerTheme(
     themeMode: AppThemeMode = AppThemeMode.DARK,
-    accentPreset: AccentPreset = AccentPreset.BLUE,
-    backgroundPreset: BackgroundPreset = BackgroundPreset.PREMIUM_DARK_BLUE,
+    accentPreset: AccentPreset = AccentPreset.MONOCHROME_GLOW,
+    backgroundPreset: BackgroundPreset = BackgroundPreset.OBSIDIAN_BLACK,
     customAccentHex: Long? = null,
     hasCustomBackground: Boolean = false,
     content: @Composable () -> Unit

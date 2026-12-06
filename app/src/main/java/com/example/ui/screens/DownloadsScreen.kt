@@ -134,8 +134,8 @@ fun DownloadsScreen(
             }
             Text(
                 text = "Media Downloader",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.ExtraBold,
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Black,
                 color = palette.textPrimary,
                 modifier = Modifier.weight(1f)
             )
@@ -251,6 +251,11 @@ fun DownloadsScreen(
                             singleLine = true,
                             shape = RoundedCornerShape(16.dp),
                             colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = palette.textPrimary,
+                                unfocusedTextColor = palette.textPrimary,
+                                cursorColor = palette.accent,
+                                focusedLabelColor = palette.accent,
+                                unfocusedLabelColor = palette.textSecondary,
                                 focusedBorderColor = palette.accent,
                                 unfocusedBorderColor = palette.glassBorder,
                                 focusedContainerColor = palette.glassSurface,
@@ -795,7 +800,9 @@ private fun ServerUrlSettingsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        containerColor = palette.glassSurfaceElevated,
+        titleContentColor = palette.textPrimary,
+        textContentColor = palette.textSecondary,
         title = {
             Text(
                 text = "Backend Server URL",
@@ -842,6 +849,11 @@ private fun ServerUrlSettingsDialog(
                     isError = validationError != null,
                     shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = palette.textPrimary,
+                        unfocusedTextColor = palette.textPrimary,
+                        cursorColor = palette.accent,
+                        focusedLabelColor = palette.accent,
+                        unfocusedLabelColor = palette.textSecondary,
                         focusedBorderColor = palette.accent,
                         unfocusedBorderColor = palette.glassBorder,
                         focusedContainerColor = palette.glassSurface,

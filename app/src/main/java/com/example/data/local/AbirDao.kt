@@ -23,6 +23,9 @@ interface AbirDao {
     @Query("DELETE FROM favorite_tracks WHERE uri = :uri")
     suspend fun deleteFavorite(uri: String)
 
+    @Query("DELETE FROM favorite_tracks WHERE uri IN (:uris)")
+    suspend fun deleteFavoritesByUris(uris: List<String>)
+
     // Music Playlists
     @Transaction
     @Query("SELECT * FROM playlists ORDER BY createdAt DESC")
@@ -30,6 +33,9 @@ interface AbirDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun createPlaylist(playlist: PlaylistEntity): Long
+
+    @Query("UPDATE playlists SET name = :name, coverUri = :coverUri WHERE id = :playlistId")
+    suspend fun updatePlaylistDetails(playlistId: Long, name: String, coverUri: String?)
 
     @Query("DELETE FROM playlists WHERE id = :playlistId")
     suspend fun deletePlaylist(playlistId: Long)
@@ -42,6 +48,12 @@ interface AbirDao {
 
     @Query("DELETE FROM playlist_tracks WHERE playlistId = :playlistId AND trackUri = :trackUri")
     suspend fun removeTrackFromPlaylist(playlistId: Long, trackUri: String)
+
+    @Query("DELETE FROM playlist_tracks WHERE playlistId = :playlistId AND trackUri IN (:trackUris)")
+    suspend fun removeTracksFromPlaylist(playlistId: Long, trackUris: List<String>)
+
+    @Query("DELETE FROM playlist_tracks WHERE trackUri IN (:trackUris)")
+    suspend fun deletePlaylistTracksByUris(trackUris: List<String>)
 
     // Network Streams
     @Query("SELECT * FROM network_streams WHERE isSaved = 1 ORDER BY createdAt DESC")
@@ -56,8 +68,14 @@ interface AbirDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertStream(stream: NetworkStreamEntity): Long
 
+    @Query("UPDATE network_streams SET name = :name, url = :url, protocol = :protocol, preferredEngine = :preferredEngine WHERE id = :id")
+    suspend fun updateStreamDetails(id: Long, name: String, url: String, protocol: String, preferredEngine: String)
+
     @Query("DELETE FROM network_streams WHERE id = :id")
     suspend fun deleteStream(id: Long)
+
+    @Query("DELETE FROM network_streams WHERE id IN (:ids)")
+    suspend fun deleteStreamsByIds(ids: List<Long>)
 
     @Query("UPDATE network_streams SET lastPlayedAt = :timestamp, lastError = :error WHERE id = :id")
     suspend fun updateStreamPlaybackStatus(id: Long, timestamp: Long, error: String?)
@@ -76,14 +94,23 @@ interface AbirDao {
     @Query("UPDATE stream_playlists SET lastUpdatedAt = :updatedAt WHERE id = :playlistId")
     suspend fun updateStreamPlaylistTimestamp(playlistId: Long, updatedAt: Long)
 
+    @Query("UPDATE stream_playlists SET name = :name, sourceUrl = :sourceUrl WHERE id = :playlistId")
+    suspend fun updateStreamPlaylistDetails(playlistId: Long, name: String, sourceUrl: String?)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun createStreamPlaylist(playlist: StreamPlaylistEntity): Long
 
     @Query("DELETE FROM stream_playlists WHERE id = :playlistId")
     suspend fun deleteStreamPlaylist(playlistId: Long)
 
+    @Query("DELETE FROM stream_playlists WHERE id IN (:playlistIds)")
+    suspend fun deleteStreamPlaylistsByIds(playlistIds: List<Long>)
+
     @Query("DELETE FROM stream_playlist_items WHERE playlistId = :playlistId")
     suspend fun clearStreamPlaylistItems(playlistId: Long)
+
+    @Query("DELETE FROM stream_playlist_items WHERE playlistId IN (:playlistIds)")
+    suspend fun clearStreamPlaylistItemsForPlaylists(playlistIds: List<Long>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertStreamPlaylistItems(items: List<StreamPlaylistItemEntity>)
@@ -93,6 +120,9 @@ interface AbirDao {
 
     @Query("DELETE FROM stream_playlist_items WHERE id = :itemId")
     suspend fun deleteStreamPlaylistItem(itemId: Long)
+
+    @Query("DELETE FROM stream_playlist_items WHERE id IN (:itemIds)")
+    suspend fun deleteStreamPlaylistItemsByIds(itemIds: List<Long>)
 
     // Playback Resume Progress
     @Query("SELECT * FROM playback_progress ORDER BY updatedAt DESC")
@@ -112,6 +142,9 @@ interface AbirDao {
 
     @Query("DELETE FROM playback_progress WHERE mediaUri = :uri")
     suspend fun deleteProgress(uri: String)
+
+    @Query("DELETE FROM playback_progress WHERE mediaUri IN (:uris)")
+    suspend fun deleteProgressByUris(uris: List<String>)
 
     // Downloads & History
     @Query("SELECT * FROM download_items ORDER BY createdAt DESC")
@@ -161,6 +194,9 @@ interface AbirDao {
     @Query("DELETE FROM private_media WHERE uri = :uri")
     suspend fun deletePrivateMedia(uri: String)
 
+    @Query("DELETE FROM private_media WHERE uri IN (:uris)")
+    suspend fun deletePrivateMediaByUris(uris: List<String>)
+
     // Xtream Codes Servers
     @Query("SELECT * FROM xtream_servers ORDER BY lastConnectedAt DESC")
     fun observeXtreamServers(): Flow<List<XtreamServerEntity>>
@@ -171,7 +207,13 @@ interface AbirDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertXtreamServer(server: XtreamServerEntity): Long
 
+    @Query("UPDATE xtream_servers SET name = :name, serverUrl = :serverUrl, username = :username, password = :password WHERE id = :id")
+    suspend fun updateXtreamServerDetails(id: Long, name: String, serverUrl: String, username: String, password: String)
+
     @Query("DELETE FROM xtream_servers WHERE id = :id")
     suspend fun deleteXtreamServer(id: Long)
+
+    @Query("DELETE FROM xtream_servers WHERE id IN (:ids)")
+    suspend fun deleteXtreamServersByIds(ids: List<Long>)
 }
 

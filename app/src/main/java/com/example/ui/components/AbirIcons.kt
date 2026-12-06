@@ -1239,4 +1239,66 @@ object AbirIcons {
             moveTo(19f, 10f); lineTo(19f, 14f); lineTo(21f, 14f); lineTo(21f, 10f); lineTo(19f, 10f); close()
         }
     }
+
+    val Edit by lazy {
+        vec("Edit") {
+            moveTo(3f, 17.25f); lineTo(3f, 21f); lineTo(6.75f, 21f)
+            lineTo(17.81f, 9.94f); lineTo(14.06f, 6.19f); lineTo(3f, 17.25f); close()
+            moveTo(20.71f, 7.04f)
+            curveTo(21.1f, 6.65f, 21.1f, 6.02f, 20.71f, 5.63f)
+            lineTo(18.37f, 3.29f)
+            curveTo(17.98f, 2.9f, 17.35f, 2.9f, 16.96f, 3.29f)
+            lineTo(15.13f, 5.12f); lineTo(18.88f, 8.87f); lineTo(20.71f, 7.04f); close()
+        }
+    }
+
+    val CheckCircle by lazy {
+        vec("CheckCircle") {
+            moveTo(12f, 2f)
+            curveTo(6.48f, 2f, 2f, 6.48f, 2f, 12f)
+            curveTo(2f, 17.52f, 6.48f, 22f, 12f, 22f)
+            curveTo(17.52f, 22f, 22f, 17.52f, 22f, 12f)
+            curveTo(22f, 6.48f, 17.52f, 2f, 12f, 2f); close()
+            moveTo(10f, 17f); lineTo(5f, 12f); lineTo(6.41f, 10.59f)
+            lineTo(10f, 14.17f); lineTo(17.59f, 6.58f); lineTo(19f, 8f)
+            lineTo(10f, 17f); close()
+        }
+    }
+
+    val RadioButtonUnchecked by lazy {
+        vec("RadioButtonUnchecked") {
+            moveTo(12f, 2f)
+            curveTo(6.48f, 2f, 2f, 6.48f, 2f, 12f)
+            curveTo(2f, 17.52f, 6.48f, 22f, 12f, 22f)
+            curveTo(17.52f, 22f, 22f, 17.52f, 22f, 12f)
+            curveTo(22f, 6.48f, 17.52f, 2f, 12f, 2f); close()
+            moveTo(12f, 20f)
+            curveTo(7.58f, 20f, 4f, 16.42f, 4f, 12f)
+            curveTo(4f, 7.58f, 7.58f, 4f, 12f, 4f)
+            curveTo(16.42f, 4f, 20f, 7.58f, 20f, 12f)
+            curveTo(20f, 16.42f, 16.42f, 20f, 12f, 20f); close()
+        }
+    }
+
+    val SelectAll by lazy {
+        vec("SelectAll") {
+            moveTo(18f, 7f); lineTo(16.59f, 5.59f); lineTo(10.25f, 11.93f)
+            lineTo(7.41f, 9.09f); lineTo(6f, 10.5f); lineTo(10.25f, 14.75f); close()
+            moveTo(22.24f, 5.59f); lineTo(11.66f, 16.17f); lineTo(7.48f, 12f)
+            lineTo(6.07f, 13.41f); lineTo(11.66f, 19f); lineTo(23.66f, 7f); close()
+            moveTo(0.41f, 13.41f); lineTo(6f, 19f); lineTo(7.41f, 17.59f)
+            lineTo(1.83f, 12f); lineTo(0.41f, 13.41f); close()
+        }
+    }
+
+    val ChevronRight by lazy {
+        vec("ChevronRight", autoMirror = true) {
+            moveTo(9.29f, 6.71f); curveTo(8.9f, 7.1f, 8.9f, 7.73f, 9.29f, 8.12f)
+            lineTo(13.17f, 12f); lineTo(9.29f, 15.88f)
+            curveTo(8.9f, 16.27f, 8.9f, 16.9f, 9.29f, 17.29f)
+            curveTo(9.68f, 17.68f, 10.31f, 17.68f, 10.7f, 17.29f)
+            lineTo(15.29f, 12.7f); curveTo(15.68f, 12.31f, 15.68f, 11.68f, 15.29f, 11.29f)
+            lineTo(10.7f, 6.7f); curveTo(10.32f, 6.32f, 9.68f, 6.32f, 9.29f, 6.71f); close()
+        }
+    }
 }

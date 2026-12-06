@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import android.content.Context
 import android.os.Build
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -22,23 +23,99 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Velocity
 
+/**
+ * Heavy tactile thud for long-press, 3-dot glass action menu, and primary reveals.
+ */
+fun performMenuVibration(context: Context, haptic: HapticFeedback) {
+    performWaveformOrPulse(
+        context = context,
+        haptic = haptic,
+        timings = longArrayOf(0L, 26L, 16L, 48L),
+        amplitudes = intArrayOf(0, 235, 0, 255),
+        fallbackDurationMs = 52L,
+        fallbackType = HapticFeedbackType.LongPress
+    )
+}
+
+/**
+ * Crisp, weighty mechanical click for buttons, tabs, switches, and segmented controls.
+ */
+fun performTapVibration(context: Context, haptic: HapticFeedback, durationMs: Long = 28L) {
+    performOneShotVibration(
+        context = context,
+        haptic = haptic,
+        durationMs = durationMs,
+        amplitude = 255,
+        fallbackType = HapticFeedbackType.LongPress
+    )
+}
+
+/**
+ * Satisfying double-pulse haptic for update ready, save confirmation, and refresh completion.
+ */
+fun performConfirmVibration(context: Context, haptic: HapticFeedback) {
+    performWaveformOrPulse(
+        context = context,
+        haptic = haptic,
+        timings = longArrayOf(0L, 22L, 20L, 38L),
+        amplitudes = intArrayOf(0, 220, 0, 255),
+        fallbackDurationMs = 46L,
+        fallbackType = HapticFeedbackType.LongPress
+    )
+}
+
 private fun performBoundaryVibration(context: Context, haptic: HapticFeedback) {
+    performOneShotVibration(
+        context = context,
+        haptic = haptic,
+        durationMs = 38L,
+        amplitude = 255,
+        fallbackType = HapticFeedbackType.LongPress
+    )
+}
+
+private fun resolveVibrator(context: Context): Vibrator? {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+        vm?.defaultVibrator
+    } else {
+        @Suppress("DEPRECATION")
+        context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+    }
+}
+
+private fun dispatchVibrationEffect(vibrator: Vibrator, effect: VibrationEffect) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val attrs = VibrationAttributes.Builder()
+            .setUsage(VibrationAttributes.USAGE_TOUCH)
+            .build()
+        vibrator.vibrate(effect, attrs)
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        vibrator.vibrate(effect)
+    }
+}
+
+private fun performWaveformOrPulse(
+    context: Context,
+    haptic: HapticFeedback,
+    timings: LongArray,
+    amplitudes: IntArray,
+    fallbackDurationMs: Long,
+    fallbackType: HapticFeedbackType
+) {
     val vibrated = runCatching {
-        val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-            vm?.defaultVibrator
-        } else {
-            @Suppress("DEPRECATION")
-            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-        }
+        val vibrator = resolveVibrator(context)
         if (vibrator != null && vibrator.hasVibrator()) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vibrator.vibrate(
-                    VibrationEffect.createOneShot(28L, VibrationEffect.DEFAULT_AMPLITUDE)
-                )
+                val effect = if (vibrator.hasAmplitudeControl()) {
+                    VibrationEffect.createWaveform(timings, amplitudes, -1)
+                } else {
+                    VibrationEffect.createOneShot(fallbackDurationMs, VibrationEffect.DEFAULT_AMPLITUDE)
+                }
+                dispatchVibrationEffect(vibrator, effect)
             } else {
                 @Suppress("DEPRECATION")
-                vibrator.vibrate(28L)
+                vibrator.vibrate(fallbackDurationMs)
             }
             true
         } else {
@@ -47,7 +124,42 @@ private fun performBoundaryVibration(context: Context, haptic: HapticFeedback) {
     }.getOrDefault(false)
 
     if (!vibrated) {
-        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        haptic.performHapticFeedback(fallbackType)
+    }
+}
+
+private fun performOneShotVibration(
+    context: Context,
+    haptic: HapticFeedback,
+    durationMs: Long,
+    amplitude: Int = 255,
+    fallbackType: HapticFeedbackType
+) {
+    val vibrated = runCatching {
+        val vibrator = resolveVibrator(context)
+        if (vibrator != null && vibrator.hasVibrator()) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val resolvedAmp = if (vibrator.hasAmplitudeControl()) {
+                    amplitude.coerceIn(1, 255)
+                } else {
+                    VibrationEffect.DEFAULT_AMPLITUDE
+                }
+                dispatchVibrationEffect(
+                    vibrator,
+                    VibrationEffect.createOneShot(durationMs, resolvedAmp)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(durationMs)
+            }
+            true
+        } else {
+            false
+        }
+    }.getOrDefault(false)
+
+    if (!vibrated) {
+        haptic.performHapticFeedback(fallbackType)
     }
 }
 
@@ -63,7 +175,6 @@ fun rememberBoundaryVibrationState(): Pair<LazyListState, NestedScrollConnection
         }
     }
 
-    // Detects fling/programmatic scroll reaching the top or bottom boundary
     LaunchedEffect(listState) {
         var wasScrolling = false
         var prevCanBackward = listState.canScrollBackward
@@ -81,7 +192,7 @@ fun rememberBoundaryVibrationState(): Pair<LazyListState, NestedScrollConnection
                 val hitTop = prevCanBackward && !canBackward
                 val hitBottom = prevCanForward && !canForward
                 val now = System.currentTimeMillis()
-                if ((hitTop || hitBottom) && now - tracker.lastHitMs > 280L) {
+                if ((hitTop || hitBottom) && now - tracker.lastHitMs > 260L) {
                     tracker.lastHitMs = now
                     tracker.overscrollNotified = true
                     performBoundaryVibration(context, haptic)
@@ -96,7 +207,6 @@ fun rememberBoundaryVibrationState(): Pair<LazyListState, NestedScrollConnection
         }
     }
 
-    // Detects user trying to drag past the top or bottom boundary even when already at an edge
     val connection = remember(listState, context, haptic) {
         object : NestedScrollConnection {
             override fun onPostScroll(
@@ -110,7 +220,7 @@ fun rememberBoundaryVibrationState(): Pair<LazyListState, NestedScrollConnection
                     val hitBottomAttempt = available.y < -6f && !listState.canScrollForward && isScrollable
                     if ((hitTopAttempt || hitBottomAttempt) && !tracker.overscrollNotified) {
                         val now = System.currentTimeMillis()
-                        if (now - tracker.lastHitMs > 280L) {
+                        if (now - tracker.lastHitMs > 260L) {
                             tracker.lastHitMs = now
                             tracker.overscrollNotified = true
                             performBoundaryVibration(context, haptic)
@@ -159,7 +269,7 @@ fun rememberBoundaryGridVibrationState(): Pair<LazyGridState, NestedScrollConnec
                 val hitTop = prevCanBackward && !canBackward
                 val hitBottom = prevCanForward && !canForward
                 val now = System.currentTimeMillis()
-                if ((hitTop || hitBottom) && now - tracker.lastHitMs > 280L) {
+                if ((hitTop || hitBottom) && now - tracker.lastHitMs > 260L) {
                     tracker.lastHitMs = now
                     tracker.overscrollNotified = true
                     performBoundaryVibration(context, haptic)
@@ -187,7 +297,7 @@ fun rememberBoundaryGridVibrationState(): Pair<LazyGridState, NestedScrollConnec
                     val hitBottomAttempt = available.y < -6f && !gridState.canScrollForward && isScrollable
                     if ((hitTopAttempt || hitBottomAttempt) && !tracker.overscrollNotified) {
                         val now = System.currentTimeMillis()
-                        if (now - tracker.lastHitMs > 280L) {
+                        if (now - tracker.lastHitMs > 260L) {
                             tracker.lastHitMs = now
                             tracker.overscrollNotified = true
                             performBoundaryVibration(context, haptic)

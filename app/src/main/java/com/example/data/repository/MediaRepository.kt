@@ -137,10 +137,16 @@ class MediaRepository(
         }
     }
 
-    suspend fun createPlaylist(name: String): Long {
+    suspend fun createPlaylist(name: String, coverUri: String? = null): Long {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return -1L
-        return dao.createPlaylist(PlaylistEntity(name = trimmed))
+        return dao.createPlaylist(PlaylistEntity(name = trimmed, coverUri = coverUri?.takeIf { it.isNotBlank() }))
+    }
+
+    suspend fun updatePlaylistDetails(playlistId: Long, name: String, coverUri: String?) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        dao.updatePlaylistDetails(playlistId, trimmed, coverUri?.takeIf { it.isNotBlank() })
     }
 
     suspend fun deletePlaylist(playlistId: Long) {
@@ -163,8 +169,32 @@ class MediaRepository(
         )
     }
 
+    suspend fun addTracksToPlaylist(playlistId: Long, tracks: List<AudioTrack>) {
+        tracks.forEach { addTrackToPlaylist(playlistId, it) }
+    }
+
     suspend fun removeTrackFromPlaylist(playlistId: Long, trackUri: String) {
         dao.removeTrackFromPlaylist(playlistId, trackUri)
+    }
+
+    suspend fun removeTracksFromPlaylist(playlistId: Long, trackUris: List<String>) {
+        if (trackUris.isEmpty()) return
+        trackUris.chunked(200).forEach { chunk ->
+            dao.removeTracksFromPlaylist(playlistId, chunk)
+        }
+    }
+
+    suspend fun removeMediaFromCatalogAndDb(uris: List<String>) {
+        if (uris.isEmpty()) return
+        val uriSet = uris.toSet()
+        _rawAudioTracks.value = _rawAudioTracks.value.filterNot { uriSet.contains(it.uri) }
+        _rawVideos.value = _rawVideos.value.filterNot { uriSet.contains(it.uri) }
+        uris.chunked(200).forEach { chunk ->
+            dao.deleteFavoritesByUris(chunk)
+            dao.deletePlaylistTracksByUris(chunk)
+            dao.deleteProgressByUris(chunk)
+            dao.deletePrivateMediaByUris(chunk)
+        }
     }
 
     suspend fun saveNetworkStream(
@@ -221,8 +251,34 @@ class MediaRepository(
         }
     }
 
+    suspend fun updateNetworkStreamDetails(
+        id: Long,
+        name: String,
+        url: String,
+        preferredEngine: PlaybackEngine
+    ) {
+        val cleanUrl = url.trim()
+        val protocol = StreamProtocol.detect(cleanUrl)
+        val cleanName = name.trim().ifEmpty {
+            Uri.parse(cleanUrl).lastPathSegment?.takeIf { it.isNotBlank() }
+                ?: "${protocol.badge} Stream"
+        }
+        dao.updateStreamDetails(
+            id = id,
+            name = cleanName,
+            url = cleanUrl,
+            protocol = protocol.name,
+            preferredEngine = preferredEngine.name
+        )
+    }
+
     suspend fun deleteNetworkStream(id: Long) {
         dao.deleteStream(id)
+    }
+
+    suspend fun deleteNetworkStreams(ids: List<Long>) {
+        if (ids.isEmpty()) return
+        ids.chunked(200).forEach { dao.deleteStreamsByIds(it) }
     }
 
     // Stream Playlists
@@ -232,9 +288,24 @@ class MediaRepository(
         return dao.createStreamPlaylist(StreamPlaylistEntity(name = clean))
     }
 
+    suspend fun updateStreamPlaylistDetails(playlistId: Long, name: String, sourceUrl: String?) {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) return
+        val cleanSource = sourceUrl?.trim()?.takeIf { it.isNotEmpty() }
+        dao.updateStreamPlaylistDetails(playlistId, cleanName, cleanSource)
+    }
+
     suspend fun deleteStreamPlaylist(playlistId: Long) {
         dao.clearStreamPlaylistItems(playlistId)
         dao.deleteStreamPlaylist(playlistId)
+    }
+
+    suspend fun deleteStreamPlaylists(playlistIds: List<Long>) {
+        if (playlistIds.isEmpty()) return
+        playlistIds.chunked(200).forEach { chunk ->
+            dao.clearStreamPlaylistItemsForPlaylists(chunk)
+            dao.deleteStreamPlaylistsByIds(chunk)
+        }
     }
 
     suspend fun addStreamToPlaylist(
@@ -261,6 +332,11 @@ class MediaRepository(
 
     suspend fun deleteStreamPlaylistItem(itemId: Long) {
         dao.deleteStreamPlaylistItem(itemId)
+    }
+
+    suspend fun deleteStreamPlaylistItems(itemIds: List<Long>) {
+        if (itemIds.isEmpty()) return
+        itemIds.chunked(200).forEach { dao.deleteStreamPlaylistItemsByIds(it) }
     }
 
     suspend fun importM3uPlaylistFromUrl(
@@ -419,8 +495,36 @@ class MediaRepository(
         return if (entity.id > 0L) entity else entity.copy(id = rowId)
     }
 
+    suspend fun updateXtreamServerDetails(
+        id: Long,
+        name: String,
+        rawServerUrl: String,
+        username: String,
+        password: String
+    ): XtreamServerEntity? {
+        val normalizedUrl = XtreamApiClient.normalizeServerUrl(rawServerUrl)
+        val cleanUser = username.trim()
+        val cleanPass = password.trim()
+        if (normalizedUrl.isBlank() || cleanUser.isBlank() || cleanPass.isBlank()) return null
+        val hostLabel = Uri.parse(normalizedUrl).host?.takeIf { it.isNotBlank() } ?: "Xtreme Server"
+        val cleanName = name.trim().ifEmpty { hostLabel }
+        dao.updateXtreamServerDetails(id, cleanName, normalizedUrl, cleanUser, cleanPass)
+        return XtreamServerEntity(
+            id = id,
+            name = cleanName,
+            serverUrl = normalizedUrl,
+            username = cleanUser,
+            password = cleanPass
+        )
+    }
+
     suspend fun deleteXtreamServer(id: Long) {
         dao.deleteXtreamServer(id)
+    }
+
+    suspend fun deleteXtreamServers(ids: List<Long>) {
+        if (ids.isEmpty()) return
+        ids.chunked(200).forEach { dao.deleteXtreamServersByIds(it) }
     }
 
     suspend fun savePlaybackProgress(

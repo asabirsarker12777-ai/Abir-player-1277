@@ -17,8 +17,8 @@ android {
     applicationId = "com.abir.player"
     minSdk = 24
     targetSdk = 36
-    versionCode = 6
-    versionName = "1.4.0"
+    versionCode = 7
+    versionName = "1.5.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -64,6 +64,7 @@ android {
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
+    isCoreLibraryDesugaringEnabled = true
   }
   buildFeatures {
     compose = true
@@ -149,6 +150,8 @@ dependencies {
 
   // LibVLC omitted to keep APK lightweight (<25MB); Media3 handles HTTP/HTTPS/HLS/RTSP
   // implementation(libs.libvlc.all)
+  implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.5")
+  coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
 
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)

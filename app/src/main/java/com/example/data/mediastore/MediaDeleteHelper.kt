@@ -83,22 +83,46 @@ object MediaDeleteHelper {
             }
         }
 
+        val remainingMediaStoreUris = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && MediaStore.canManageMedia(context)) {
+            val remaining = mutableListOf<Uri>()
+            for (target in mediaStoreUris) {
+                val count = runCatching {
+                    context.contentResolver.delete(target, null, null)
+                }.getOrDefault(0)
+                if (count > 0) {
+                    deletedDirectly += target.toString()
+                } else {
+                    remaining += target
+                }
+            }
+            if (remaining.isEmpty()) {
+                return@withContext if (deletedDirectly.isNotEmpty()) {
+                    MediaDeleteOutcome.Deleted(deletedDirectly)
+                } else {
+                    MediaDeleteOutcome.Failed("Could not delete the selected file(s).")
+                }
+            }
+            remaining
+        } else {
+            mediaStoreUris
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val pendingIntent = runCatching {
-                MediaStore.createDeleteRequest(context.contentResolver, mediaStoreUris)
+                MediaStore.createDeleteRequest(context.contentResolver, remainingMediaStoreUris)
             }.getOrNull()
             if (pendingIntent != null) {
                 return@withContext MediaDeleteOutcome.NeedsUserConsent(
                     intentSender = pendingIntent.intentSender,
-                    pendingUris = mediaStoreUris.map { it.toString() },
+                    pendingUris = remainingMediaStoreUris.map { it.toString() },
                     alreadyDeletedUris = deletedDirectly
                 )
             }
         }
 
         // Android 10 (Q) or pre-Q fallback
-        for (idx in mediaStoreUris.indices) {
-            val target = mediaStoreUris[idx]
+        for (idx in remainingMediaStoreUris.indices) {
+            val target = remainingMediaStoreUris[idx]
             try {
                 val count = context.contentResolver.delete(target, null, null)
                 if (count > 0) {
@@ -106,7 +130,7 @@ object MediaDeleteHelper {
                 }
             } catch (sec: SecurityException) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && sec is RecoverableSecurityException) {
-                    val remaining = mediaStoreUris.drop(idx).map { it.toString() }
+                    val remaining = remainingMediaStoreUris.drop(idx).map { it.toString() }
                     return@withContext MediaDeleteOutcome.NeedsUserConsent(
                         intentSender = sec.userAction.actionIntent.intentSender,
                         pendingUris = remaining,

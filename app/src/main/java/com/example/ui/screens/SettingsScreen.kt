@@ -73,6 +73,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -80,6 +81,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.preferences.PlayerSettings
@@ -609,8 +612,20 @@ fun SettingsScreen(
                                         color = palette.textPrimary
                                     )
                                     if (bgFile != null) {
+                                        val previewDensity = LocalDensity.current
+                                        val previewPx = remember(previewDensity) {
+                                            with(previewDensity) { 36.dp.roundToPx() }.coerceIn(48, 192)
+                                        }
+                                        val previewReq = remember(bgFile, previewPx) {
+                                            ImageRequest.Builder(context)
+                                                .data(bgFile)
+                                                .size(previewPx, previewPx)
+                                                .memoryCachePolicy(CachePolicy.ENABLED)
+                                                .diskCachePolicy(CachePolicy.ENABLED)
+                                                .build()
+                                        }
                                         AsyncImage(
-                                            model = bgFile,
+                                            model = previewReq,
                                             contentDescription = "Background Preview",
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier

@@ -56,7 +56,8 @@ data class PlayerSettings(
     val updateManifestUrl: String = AppUpdateManager.DEFAULT_UPDATE_SOURCE_URL,
     val autoCheckUpdates: Boolean = true,
     val snowfallOnRefresh: Boolean = true,
-    val downloaderServerUrl: String = MediaDownloadManager.API_BASE_URL
+    val downloaderServerUrl: String = MediaDownloadManager.API_BASE_URL,
+    val manageMediaPromptShown: Boolean = false
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -97,6 +98,7 @@ class UserPreferencesRepository(private val context: Context) {
         val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
         val SNOWFALL_ON_REFRESH = booleanPreferencesKey("snowfall_on_refresh")
         val DOWNLOADER_SERVER_URL = stringPreferencesKey("downloader_server_url")
+        val MANAGE_MEDIA_PROMPT_SHOWN = booleanPreferencesKey("manage_media_prompt_shown")
     }
 
     val settingsFlow: Flow<PlayerSettings> = context.dataStore.data.map { prefs ->
@@ -168,7 +170,8 @@ class UserPreferencesRepository(private val context: Context) {
             autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
             snowfallOnRefresh = prefs[Keys.SNOWFALL_ON_REFRESH] ?: true,
             downloaderServerUrl = prefs[Keys.DOWNLOADER_SERVER_URL]?.takeIf { it.isNotBlank() }
-                ?: MediaDownloadManager.API_BASE_URL
+                ?: MediaDownloadManager.API_BASE_URL,
+            manageMediaPromptShown = prefs[Keys.MANAGE_MEDIA_PROMPT_SHOWN] ?: false
         )
     }
 
@@ -333,5 +336,9 @@ class UserPreferencesRepository(private val context: Context) {
                 it[Keys.DOWNLOADER_SERVER_URL] = clean
             }
         }
+    }
+
+    suspend fun setManageMediaPromptShown(shown: Boolean) {
+        context.dataStore.edit { it[Keys.MANAGE_MEDIA_PROMPT_SHOWN] = shown }
     }
 }

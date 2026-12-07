@@ -98,7 +98,8 @@ fun LazyListScope.xtreamServerItems(
     onPlayStream: (name: String, url: String) -> Unit,
     onOpenSeries: (XtreamStreamItem) -> Unit,
     onDisconnect: () -> Unit,
-    onOpenItemMenu: (XtreamStreamItem) -> Unit
+    onOpenItemMenu: (XtreamStreamItem) -> Unit,
+    filteredXtreamItems: List<XtreamStreamItem> = xtreamState.items
 ) {
     val activeServer = xtreamState.activeServer
     if (activeServer == null) {
@@ -477,7 +478,7 @@ fun LazyListScope.xtreamServerItems(
                             .padding(4.dp)
                     ) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(XtreamContentType.entries) { type ->
+                            items(XtreamContentType.entries, key = { it.name }) { type ->
                                 LiquidGlassChip(
                                     label = type.label,
                                     selected = type == xtreamState.contentType,
@@ -486,7 +487,7 @@ fun LazyListScope.xtreamServerItems(
                                 )
                             }
                             if (xtreamState.contentType == XtreamContentType.LIVE) {
-                                item {
+                                item(key = "xtream_live_format_toggle") {
                                     LiquidGlassChip(
                                         label = if (xtreamState.useHlsForLive) "HLS" else "TS",
                                         selected = true,
@@ -591,12 +592,7 @@ fun LazyListScope.xtreamServerItems(
                 }
             }
         } else {
-            val q = xtreamState.searchQuery.trim().lowercase()
-            val catId = xtreamState.selectedCategoryId
-            val filtered = xtreamState.items.filter { item ->
-                (catId == null || item.categoryId == catId) &&
-                    (q.isEmpty() || item.name.lowercase().contains(q))
-            }
+            val filtered = filteredXtreamItems
 
             if (filtered.isEmpty()) {
                 item(key = "xtream_empty_results") {
@@ -708,7 +704,7 @@ fun XtreamSeriesEpisodesDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (seasonKeys.size > 1) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(seasonKeys) { s ->
+                        items(seasonKeys, key = { it }) { s ->
                             LiquidGlassChip(
                                 label = "Season $s",
                                 selected = s == selectedSeason,

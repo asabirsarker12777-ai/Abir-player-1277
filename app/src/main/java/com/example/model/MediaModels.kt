@@ -241,7 +241,8 @@ data class DownloadOption(
     val ext: String,
     val mimeType: String,
     val downloadUrl: String? = null,
-    val sizeBytes: Long = -1L
+    val sizeBytes: Long = -1L,
+    val audioUrl: String? = null
 )
 
 @Immutable

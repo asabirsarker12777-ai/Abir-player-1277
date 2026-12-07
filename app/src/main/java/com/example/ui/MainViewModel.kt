@@ -3,6 +3,8 @@ package com.example.ui
 import android.app.Application
 import android.content.IntentSender
 import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.AbirPlayerApp
@@ -11,6 +13,7 @@ import com.example.data.converter.ConvertedAudioResult
 import com.example.data.converter.VideoToAudioConverter
 import com.example.data.converter.VideoToAudioUiState
 import com.example.data.download.MediaDownloadManager
+import com.example.data.download.YoutubeExtractor
 import com.example.data.local.DownloadItemEntity
 import com.example.data.local.FavoriteTrackEntity
 import com.example.data.local.NetworkStreamEntity
@@ -238,6 +241,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _pendingDeleteRequest = MutableStateFlow<PendingDeleteRequest?>(null)
     val pendingDeleteRequest: StateFlow<PendingDeleteRequest?> = _pendingDeleteRequest.asStateFlow()
+
+    private val _pendingManageMediaUris = MutableStateFlow<List<String>?>(null)
+    val pendingManageMediaUris: StateFlow<List<String>?> = _pendingManageMediaUris.asStateFlow()
 
     private var sleepTimerJob: Job? = null
     private var updateJob: Job? = null
@@ -546,6 +552,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun requestDeleteMediaUris(uris: List<String>) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            !MediaStore.canManageMedia(app) &&
+            !settings.value.manageMediaPromptShown
+        ) {
+            val hasMediaStoreUri = uris.any { raw ->
+                runCatching {
+                    val parsed = Uri.parse(raw)
+                    parsed.scheme.equals("content", ignoreCase = true) &&
+                        parsed.authority == MediaStore.AUTHORITY
+                }.getOrDefault(false)
+            }
+            if (hasMediaStoreUri) {
+                _pendingManageMediaUris.value = uris
+                return
+            }
+        }
+        executeDeleteMediaUris(uris)
+    }
+
+    fun markManageMediaPromptShown() {
+        viewModelScope.launch {
+            repository.updateManageMediaPromptShown(true)
+        }
+    }
+
+    fun continuePendingDeleteAfterManageMediaPrompt() {
+        val uris = _pendingManageMediaUris.value ?: return
+        _pendingManageMediaUris.value = null
+        markManageMediaPromptShown()
+        executeDeleteMediaUris(uris)
+    }
+
+    fun dismissManageMediaPrompt(proceedWithDelete: Boolean) {
+        val uris = _pendingManageMediaUris.value
+        _pendingManageMediaUris.value = null
+        markManageMediaPromptShown()
+        if (proceedWithDelete && !uris.isNullOrEmpty()) {
+            executeDeleteMediaUris(uris)
+        }
+    }
+
+    private fun executeDeleteMediaUris(uris: List<String>) {
         viewModelScope.launch {
             when (val outcome = MediaDeleteHelper.deleteMediaUris(app, uris)) {
                 is MediaDeleteOutcome.Deleted -> {
@@ -1388,24 +1436,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // Downloads
     fun fetchMediaInfo(rawUrl: String) {
         if (_isInspectingDownload.value) return
-        if (com.example.ui.screens.isYouTubeVideoUrl(rawUrl)) {
-            _inspectedMedia.value = null
-            _inspectError.value =
-                "YouTube content is subject to YouTube's Terms of Service and copyright rules. ABIR PLAYER does not support unauthorized downloading or copying of YouTube videos."
-            return
-        }
         _inspectError.value = null
+        val isYoutube = YoutubeExtractor.isYoutubeUrl(rawUrl)
         val serverUrl = settings.value.downloaderServerUrl
         viewModelScope.launch {
             _isInspectingDownload.value = true
-            repository.fetchDownloadMediaInfo(rawUrl, serverUrl)
+            val result = if (isYoutube) {
+                YoutubeExtractor.fetchInfo(rawUrl)
+            } else {
+                repository.fetchDownloadMediaInfo(rawUrl, serverUrl)
+            }
+            result
                 .onSuccess { info ->
                     _inspectedMedia.value = info
                 }
                 .onFailure { err ->
                     _inspectedMedia.value = null
                     _inspectError.value = err.localizedMessage
-                        ?: "Could not reach backend server at $serverUrl."
+                        ?: if (isYoutube) {
+                            "Could not load YouTube video formats."
+                        } else {
+                            "Could not reach backend server at $serverUrl."
+                        }
                 }
             _isInspectingDownload.value = false
         }
@@ -1439,16 +1491,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         if (_isStartingDownload.value) return
         _inspectError.value = null
+        val isYoutube = YoutubeExtractor.isYoutubeUrl(info.originalUrl)
         val serverUrl = settings.value.downloaderServerUrl
         viewModelScope.launch {
             _isStartingDownload.value = true
-            repository.startBackendDownload(info, option, serverUrl)
+            val result = if (isYoutube) {
+                repository.startDirectDownload(info, option)
+            } else {
+                repository.startBackendDownload(info, option, serverUrl)
+            }
+            result
                 .onSuccess {
                     _uiMessage.value = "Download started (${option.label})"
                 }
                 .onFailure { err ->
                     val msg = err.localizedMessage
-                        ?: "Failed to start download from $serverUrl."
+                        ?: if (isYoutube) {
+                            "Failed to start direct YouTube download."
+                        } else {
+                            "Failed to start download from $serverUrl."
+                        }
                     _inspectError.value = msg
                     _uiMessage.value = msg
                 }

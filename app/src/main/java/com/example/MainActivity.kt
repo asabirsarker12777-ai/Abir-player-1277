@@ -5,8 +5,10 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -61,10 +63,14 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -103,9 +109,12 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 import com.example.data.update.AppUpdateManager
 import com.example.data.update.AppUpdateUiState
 import com.example.model.AppThemeMode
+import com.example.model.DownloadStatus
 import com.example.model.PlaybackEngine
 import com.example.player.VideoPlayerScreen
 import com.example.ui.MainViewModel
@@ -238,6 +247,7 @@ private fun AbirPlayerRoot(
     val snowfallTriggerId by viewModel.snowfallTriggerId.collectAsStateWithLifecycle()
     val videoToAudioState by viewModel.videoToAudioState.collectAsStateWithLifecycle()
     val pendingDeleteRequest by viewModel.pendingDeleteRequest.collectAsStateWithLifecycle()
+    val pendingManageMediaUris by viewModel.pendingManageMediaUris.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
 
     DisposableEffect(lifecycleOwner) {
@@ -429,6 +439,12 @@ private fun AbirPlayerRoot(
         viewModel.onMediaDeleteConsentResult(result.resultCode == Activity.RESULT_OK)
     }
 
+    val manageMediaLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        viewModel.continuePendingDeleteAfterManageMediaPrompt()
+    }
+
     LaunchedEffect(pendingDeleteRequest) {
         val req = pendingDeleteRequest ?: return@LaunchedEffect
         runCatching {
@@ -540,13 +556,7 @@ private fun AbirPlayerRoot(
             navController.popBackStack<MainTabsRoute>(inclusive = false)
         }
         coroutineScope.launch {
-            pagerState.animateScrollToPage(
-                page = tab.ordinal,
-                animationSpec = spring(
-                    dampingRatio = 0.86f,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            )
+            pagerState.scrollToPage(tab.ordinal)
         }
     }
 
@@ -557,25 +567,27 @@ private fun AbirPlayerRoot(
     val isPrivateFolderRoute = currentDestination?.hasRoute<PrivateFolderRoute>() == true
     val isSubScreen = isSettingsRoute || isDownloadsRoute || isPrivateFolderRoute
     val selectedTab = MainTab.entries[pagerState.currentPage.coerceIn(0, MainTab.entries.lastIndex)]
-    val pageOffsetFloat = pagerState.currentPage + pagerState.currentPageOffsetFraction
+    val pageOffsetFloat = pagerState.currentPage.toFloat()
 
     val showMiniPlayer = audioState.currentTrack != null && !isSubScreen && activeVideoRequest == null
     val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomPaddingForLists = navBarInset + (if (showMiniPlayer) 174.dp else 96.dp)
+    val activeDownloadCount = remember(downloads) {
+        downloads.count {
+            it.status == DownloadStatus.DOWNLOADING.name ||
+                it.status == DownloadStatus.QUEUED.name ||
+                it.status == DownloadStatus.PAUSED.name
+        }
+    }
 
     val customBgFile = settings.customBackgroundPath
         ?.let(::File)
         ?.takeIf { it.exists() }
 
     val backdropBlur by animateDpAsState(
-        targetValue = if (overlayTracker.activeOverlayCount > 0) 20.dp else 0.dp,
+        targetValue = if (overlayTracker.activeOverlayCount > 0) 12.dp else 0.dp,
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "backdropBlur"
-    )
-    val backdropScale by animateFloatAsState(
-        targetValue = if (overlayTracker.activeOverlayCount > 0) 0.972f else 1f,
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium),
-        label = "backdropScale"
     )
 
     CompositionLocalProvider(LocalGlassOverlayTracker provides overlayTracker) {
@@ -588,10 +600,6 @@ private fun AbirPlayerRoot(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = backdropScale
-                        scaleY = backdropScale
-                    }
                     .then(
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdropBlur > 0.5.dp) {
                             Modifier.blur(backdropBlur)
@@ -601,8 +609,17 @@ private fun AbirPlayerRoot(
                     )
             ) {
                 if (customBgFile != null) {
+                    val customBgRequest = remember(customBgFile) {
+                        ImageRequest.Builder(context)
+                            .data(customBgFile)
+                            .size(1080, 1920)
+                            .memoryCachePolicy(CachePolicy.ENABLED)
+                            .diskCachePolicy(CachePolicy.ENABLED)
+                            .crossfade(false)
+                            .build()
+                    }
                     AsyncImage(
-                        model = customBgFile,
+                        model = customBgRequest,
                         contentDescription = "Custom Player Background",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
@@ -643,28 +660,17 @@ private fun AbirPlayerRoot(
 
                                 HorizontalPager(
                                     state = pagerState,
-                                    beyondViewportPageCount = 1,
+                                    userScrollEnabled = false,
+                                    beyondViewportPageCount = 0,
                                     modifier = Modifier.fillMaxSize()
                                 ) { pageIndex ->
-                                    val pageOffset = ((pagerState.currentPage - pageIndex) +
-                                        pagerState.currentPageOffsetFraction).coerceIn(-1f, 1f)
-                                    val absOffset = abs(pageOffset)
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .graphicsLayer {
-                                                val scale = 1f - absOffset * 0.055f
-                                                scaleX = scale
-                                                scaleY = scale
-                                                alpha = 1f - absOffset * 0.34f
-                                                translationX = pageOffset * size.width * 0.08f
-                                            }
-                                    ) {
                                     when (MainTab.entries[pageIndex]) {
                                         MainTab.HOME -> HomeScreen(
                                             musicCount = audioTracks.size,
                                             videoCount = videos.size,
                                             streamCount = savedStreams.size,
+                                            activeDownloadCount = activeDownloadCount,
+                                            isTabVisible = selectedTab == MainTab.HOME && !isSubScreen && activeVideoRequest == null,
                                             isRefreshing = isRefreshingHome,
                                             recentVideos = recentVideoProgress,
                                             favoriteTracks = favoriteTracks,
@@ -866,7 +872,6 @@ private fun AbirPlayerRoot(
                                             contentBottomPadding = bottomPaddingForLists
                                         )
                                     }
-                                    }
                                 }
                             }
 
@@ -883,10 +888,14 @@ private fun AbirPlayerRoot(
                                     onClearInspected = { viewModel.clearInspectedMedia() },
                                     onSaveServerUrl = { viewModel.saveDownloaderServerUrl(it) },
                                     onStartDownload = { info, opt ->
+                                        requestNotificationPermissionIfNeeded()
                                         viewModel.startDownload(info, opt)
                                     },
                                     onPauseDownload = { viewModel.pauseDownload(it) },
-                                    onResumeDownload = { viewModel.resumeDownload(it) },
+                                    onResumeDownload = {
+                                        requestNotificationPermissionIfNeeded()
+                                        viewModel.resumeDownload(it)
+                                    },
                                     onCancelDownload = { viewModel.cancelDownload(it) },
                                     onDeleteDownload = { viewModel.deleteDownload(it) },
                                     onClearFinishedHistory = { viewModel.clearFinishedDownloads() },
@@ -1189,6 +1198,57 @@ private fun AbirPlayerRoot(
                     onRetryCheck = { viewModel.checkForUpdates(manual = true) },
                     onCancelDownload = { viewModel.cancelUpdateDownload() },
                     onDismiss = { viewModel.dismissUpdateDialog() }
+                )
+            }
+
+            if (!pendingManageMediaUris.isNullOrEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                AlertDialog(
+                    onDismissRequest = { viewModel.dismissManageMediaPrompt(proceedWithDelete = false) },
+                    containerColor = palette.glassSurfaceElevated,
+                    titleContentColor = palette.textPrimary,
+                    textContentColor = palette.textSecondary,
+                    title = {
+                        Text(
+                            text = "Faster File Deletion",
+                            fontWeight = FontWeight.ExtraBold,
+                            color = palette.textPrimary
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = "Allow media management so deleting files won't ask every time.",
+                            color = palette.textSecondary
+                        )
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                viewModel.markManageMediaPromptShown()
+                                val intent = Intent(
+                                    Settings.ACTION_REQUEST_MANAGE_MEDIA,
+                                    Uri.fromParts("package", context.packageName, null)
+                                )
+                                runCatching {
+                                    manageMediaLauncher.launch(intent)
+                                }.onFailure {
+                                    viewModel.continuePendingDeleteAfterManageMediaPrompt()
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.accent,
+                                contentColor = palette.onAccent
+                            )
+                        ) {
+                            Text("Allow", fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = { viewModel.dismissManageMediaPrompt(proceedWithDelete = true) }
+                        ) {
+                            Text("Not Now", fontWeight = FontWeight.Bold, color = palette.textSecondary)
+                        }
+                    }
                 )
             }
 

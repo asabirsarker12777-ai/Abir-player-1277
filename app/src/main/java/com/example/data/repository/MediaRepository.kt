@@ -559,6 +559,11 @@ class MediaRepository(
         serverBaseUrl: String
     ): Result<Long> = downloadManager.startBackendDownload(info, option, serverBaseUrl)
 
+    suspend fun startDirectDownload(
+        info: InspectedMediaInfo,
+        option: DownloadOption
+    ): Result<Long> = downloadManager.startDirectDownload(info, option)
+
     fun pauseDownload(id: Long) = downloadManager.pauseDownload(id)
     fun resumeDownload(id: Long) = downloadManager.resumeDownload(id)
     fun cancelDownload(id: Long) = downloadManager.cancelDownload(id)
@@ -636,6 +641,7 @@ class MediaRepository(
     suspend fun updateAutoCheckUpdates(enabled: Boolean) = prefs.setAutoCheckUpdates(enabled)
     suspend fun updateSnowfallOnRefresh(enabled: Boolean) = prefs.setSnowfallOnRefresh(enabled)
     suspend fun updateDownloaderServerUrl(url: String) = prefs.setDownloaderServerUrl(url)
+    suspend fun updateManageMediaPromptShown(shown: Boolean) = prefs.setManageMediaPromptShown(shown)
 
     companion object {
         private val ATTR_LOGO_REGEX = Regex("""tvg-logo\s*=\s*"([^"]*)"""", RegexOption.IGNORE_CASE)

@@ -129,6 +129,7 @@ data class DownloadItemEntity(
     val partFilePath: String = "",
     val localUri: String? = null,
     val errorMessage: String? = null,
+    val userPaused: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )

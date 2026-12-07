@@ -249,10 +249,30 @@
     }
   }
 
+  async function fetchVersionManifest() {
+    try {
+      const res = await fetch("version.json", { cache: "no-store" });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (!data || typeof data.apkUrl !== "string") return null;
+      return {
+        apkUrl: data.apkUrl,
+        mirrorUrl: data.fallbackApkUrl || RELEASES_PAGE,
+        apkName: "app-debug.apk",
+        sizeBytes: Number(data.sizeBytes) || 0,
+        publishedAt: "",
+        notes: parseCleanChangelogLines(data.changelog || "")
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
   async function loadLatestRelease() {
-    const [releaseResult, verifiedRawApk] = await Promise.all([
+    const [releaseResult, verifiedRawApk, manifestInfo] = await Promise.all([
       fetchGitHubRelease(),
-      findVerifiedRawApk()
+      findVerifiedRawApk(),
+      fetchVersionManifest()
     ]);
 
     if (releaseResult.ok) {
@@ -267,13 +287,19 @@
 
     if (verifiedRawApk) {
       const rawFallback = {
-        ...DEFAULT_APK,
+        ...(manifestInfo || DEFAULT_APK),
         apkUrl: verifiedRawApk,
         mirrorUrl: RELEASES_PAGE,
         apkName: "app-debug.apk"
       };
       writeCachedRelease(rawFallback);
       applyReleaseData(rawFallback, "Direct repository APK mirror ready.");
+      return;
+    }
+
+    if (manifestInfo) {
+      writeCachedRelease(manifestInfo);
+      applyReleaseData(manifestInfo, "Direct APK ready from release manifest.");
       return;
     }
 

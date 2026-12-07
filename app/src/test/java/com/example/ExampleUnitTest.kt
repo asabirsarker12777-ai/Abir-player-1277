@@ -442,4 +442,76 @@ class ExampleUnitTest {
         assertEquals("fmt ", String(header.copyOfRange(12, 16), Charsets.US_ASCII))
         assertEquals("data", String(header.copyOfRange(36, 40), Charsets.US_ASCII))
     }
+
+    @Test
+    fun dualStreamDownloadHelpers_encodeParseAndContentRangeWorkCorrectly() {
+        val videoUrl = "https://rr1---sn-example.googlevideo.com/videoplayback?itag=137"
+        val audioUrl = "https://rr1---sn-example.googlevideo.com/videoplayback?itag=140"
+        val encoded = MediaDownloadManager.encodeDualStreamUrls(videoUrl, audioUrl)
+        val parsed = MediaDownloadManager.parseDualStreamUrls(encoded)
+        assertEquals(videoUrl to audioUrl, parsed)
+        assertNull(MediaDownloadManager.parseDualStreamUrls(videoUrl))
+
+        assertEquals(26_214_400L, MediaDownloadManager.parseTotalFromContentRange("bytes 0-9437183/26214400"))
+        assertEquals(5_120_000L, MediaDownloadManager.parseTotalFromContentRange("bytes */5120000"))
+        assertNull(MediaDownloadManager.parseTotalFromContentRange("bytes 0-100/*"))
+        assertNull(MediaDownloadManager.parseTotalFromContentRange(null))
+        assertEquals(9L * 1024L * 1024L, MediaDownloadManager.CHUNK_SIZE_BYTES)
+    }
+
+    @Test
+    fun youtubeStreamRefreshMatcher_selectsExactQualityAndStreamMode() {
+        val options = listOf(
+            com.example.model.DownloadOption(
+                id = "prog_360",
+                label = "360p MP4",
+                mediaType = com.example.model.DownloadMediaType.MP4,
+                formatId = "18",
+                ext = "mp4",
+                mimeType = "video/mp4",
+                downloadUrl = "https://fresh.googlevideo.com/prog360",
+                audioUrl = null
+            ),
+            com.example.model.DownloadOption(
+                id = "vonly_1080",
+                label = "1080p MP4",
+                mediaType = com.example.model.DownloadMediaType.MP4,
+                formatId = "137",
+                ext = "mp4",
+                mimeType = "video/mp4",
+                downloadUrl = "https://fresh.googlevideo.com/v1080",
+                audioUrl = "https://fresh.googlevideo.com/a140"
+            ),
+            com.example.model.DownloadOption(
+                id = "aud_128",
+                label = "Audio 128kbps M4A",
+                mediaType = com.example.model.DownloadMediaType.AUDIO,
+                formatId = "140",
+                ext = "m4a",
+                mimeType = "audio/mp4",
+                downloadUrl = "https://fresh.googlevideo.com/a140",
+                audioUrl = null
+            )
+        )
+
+        val matchedDual = MediaDownloadManager.selectMatchingRefreshOption(
+            options = options,
+            qualityLabel = "1080p MP4",
+            mediaType = com.example.model.DownloadMediaType.MP4.name,
+            mimeType = "video/mp4",
+            requireDualStream = true
+        )
+        assertEquals("https://fresh.googlevideo.com/v1080", matchedDual?.downloadUrl)
+        assertEquals("https://fresh.googlevideo.com/a140", matchedDual?.audioUrl)
+
+        val matchedAudio = MediaDownloadManager.selectMatchingRefreshOption(
+            options = options,
+            qualityLabel = "Audio 128kbps M4A",
+            mediaType = com.example.model.DownloadMediaType.AUDIO.name,
+            mimeType = "audio/mp4",
+            requireDualStream = false
+        )
+        assertEquals("https://fresh.googlevideo.com/a140", matchedAudio?.downloadUrl)
+        assertNull(matchedAudio?.audioUrl)
+    }
 }

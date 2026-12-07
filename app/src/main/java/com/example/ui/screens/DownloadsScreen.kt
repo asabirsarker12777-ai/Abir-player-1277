@@ -1,13 +1,11 @@
 package com.example.ui.screens
 
-import android.app.Activity
-import android.content.ActivityNotFoundException
-import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,6 +15,9 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -31,16 +32,19 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,11 +56,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.download.MediaDownloadManager
 import com.example.data.local.DownloadItemEntity
 import com.example.model.DownloadMediaType
@@ -69,7 +73,6 @@ import com.example.ui.components.EmptyStateGlassCard
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.rememberBoundaryVibrationState
-import com.example.ui.theme.AbirOptionColors
 import com.example.ui.theme.ErrorCoral
 import com.example.ui.theme.LocalAbirPalette
 import com.example.ui.util.formatFileSize
@@ -95,6 +98,7 @@ fun isYouTubeVideoUrl(raw: String): Boolean {
         host.endsWith(".youtube-nocookie.com")
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DownloadsScreen(
     downloads: List<DownloadItemEntity>,
@@ -117,15 +121,22 @@ fun DownloadsScreen(
 ) {
     val palette = LocalAbirPalette.current
     val clipboard = LocalClipboardManager.current
-    val context = LocalContext.current
 
     BackHandler(onBack = onBack)
 
     var linkInput by remember { mutableStateOf("") }
-    val isYouTubeUrl = remember(linkInput) { isYouTubeVideoUrl(linkInput) }
     var showServerSettingsDialog by remember { mutableStateOf(false) }
+    var showRunningSheet by remember { mutableStateOf(false) }
     var selectedOptionId by remember(inspectedMedia?.originalUrl) {
         mutableStateOf(inspectedMedia?.options?.firstOrNull()?.id)
+    }
+
+    val activeDownloads = remember(downloads) {
+        downloads.filter {
+            it.status == DownloadStatus.DOWNLOADING.name ||
+                it.status == DownloadStatus.QUEUED.name ||
+                it.status == DownloadStatus.PAUSED.name
+        }
     }
 
     val hasFinishedHistory = remember(downloads) {
@@ -163,9 +174,11 @@ fun DownloadsScreen(
             }
             Text(
                 text = "Media Downloader",
-                style = MaterialTheme.typography.headlineLarge,
+                style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Black,
                 color = palette.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
             if (hasFinishedHistory) {
@@ -180,6 +193,41 @@ fun DownloadsScreen(
                         fontWeight = FontWeight.Bold,
                         color = palette.accent
                     )
+                }
+            }
+            Box(contentAlignment = Alignment.TopEnd) {
+                IconButton(
+                    onClick = { showRunningSheet = true },
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("downloads_running_button")
+                ) {
+                    Icon(
+                        imageVector = AbirIcons.Download,
+                        contentDescription = "Running downloads",
+                        tint = palette.accent
+                    )
+                }
+                if (activeDownloads.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .offset(x = (-4).dp, y = 4.dp)
+                            .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
+                            .clip(CircleShape)
+                            .background(palette.accent)
+                            .padding(horizontal = 4.dp)
+                            .testTag("downloads_running_badge"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (activeDownloads.size > 9) "9+" else activeDownloads.size.toString(),
+                            fontSize = 10.sp,
+                            lineHeight = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = palette.onAccent,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
             IconButton(
@@ -295,35 +343,33 @@ fun DownloadsScreen(
                                 .testTag("downloads_url_input")
                         )
 
-                        if (!isYouTubeUrl) {
-                            inspectError?.let { err ->
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = ErrorCoral.copy(alpha = 0.12f),
-                                    border = BorderStroke(1.dp, ErrorCoral.copy(alpha = 0.45f)),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("downloads_error_banner")
+                        inspectError?.let { err ->
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = ErrorCoral.copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, ErrorCoral.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("downloads_error_banner")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = AbirIcons.ErrorOutline,
-                                            contentDescription = "Error",
-                                            tint = ErrorCoral,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = err,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = FontWeight.Medium,
-                                            color = ErrorCoral
-                                        )
-                                    }
+                                    Icon(
+                                        imageVector = AbirIcons.ErrorOutline,
+                                        contentDescription = "Error",
+                                        tint = ErrorCoral,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = err,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = ErrorCoral
+                                    )
                                 }
                             }
                         }
@@ -363,7 +409,7 @@ fun DownloadsScreen(
 
                             Button(
                                 onClick = { onFetchMedia(linkInput) },
-                                enabled = !isInspecting && linkInput.isNotBlank() && !isYouTubeUrl,
+                                enabled = !isInspecting && linkInput.isNotBlank(),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = palette.accent,
                                     contentColor = palette.onAccent
@@ -391,145 +437,6 @@ fun DownloadsScreen(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text("Fetch Media", fontWeight = FontWeight.Bold)
                                 }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = "YouTube content is subject to YouTube's Terms of Service and copyright rules. ABIR PLAYER does not support unauthorized downloading or copying of YouTube videos.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = palette.textMuted,
-                            modifier = Modifier.testTag("downloads_youtube_policy_notice")
-                        )
-                    }
-                }
-            }
-
-            if (isYouTubeUrl) {
-                item {
-                    val emeraldAccent = AbirOptionColors.AudioFileEmerald
-                    val greenTint = palette.optionTint(
-                        primary = emeraldAccent,
-                        secondary = AbirOptionColors.AudioFileTeal
-                    )
-                    LiquidGlassCard(
-                        cornerRadius = 24.dp,
-                        highlighted = true,
-                        gradientColors = greenTint.gradientColors,
-                        borderAccentColor = emeraldAccent,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("downloads_youtube_card")
-                    ) {
-                        Column(modifier = Modifier.padding(18.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = emeraldAccent.copy(alpha = 0.18f),
-                                    border = BorderStroke(1.dp, emeraldAccent.copy(alpha = 0.45f))
-                                ) {
-                                    Icon(
-                                        imageVector = AbirIcons.PlayArrow,
-                                        contentDescription = "YouTube",
-                                        tint = emeraldAccent,
-                                        modifier = Modifier
-                                            .padding(8.dp)
-                                            .size(20.dp)
-                                    )
-                                }
-                                Text(
-                                    text = "YouTube link detected",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = palette.textPrimary
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(
-                                text = "Play this video through YouTube. ABIR PLAYER does not download YouTube videos unless the content owner provides an explicitly authorized download source.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = palette.textSecondary
-                            )
-
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = palette.glassSurface,
-                                border = BorderStroke(1.dp, emeraldAccent.copy(alpha = 0.30f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.Top
-                                ) {
-                                    Icon(
-                                        imageVector = AbirIcons.Info,
-                                        contentDescription = null,
-                                        tint = emeraldAccent,
-                                        modifier = Modifier
-                                            .padding(top = 2.dp)
-                                            .size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "YouTube content is subject to YouTube's Terms of Service and copyright rules. ABIR PLAYER does not support unauthorized downloading or copying of YouTube videos.",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = palette.textSecondary
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(14.dp))
-                            Button(
-                                onClick = {
-                                    val trimmedUrl = linkInput.trim()
-                                    val normalizedUrl = if (trimmedUrl.contains("://")) {
-                                        trimmedUrl
-                                    } else {
-                                        "https://$trimmedUrl"
-                                    }
-                                    val youtubeUri = Uri.parse(normalizedUrl)
-                                    val youtubeAppIntent = Intent(Intent.ACTION_VIEW, youtubeUri).apply {
-                                        setPackage("com.google.android.youtube")
-                                        if (context !is Activity) {
-                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        }
-                                    }
-                                    val browserIntent = Intent(Intent.ACTION_VIEW, youtubeUri).apply {
-                                        if (context !is Activity) {
-                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        }
-                                    }
-                                    try {
-                                        context.startActivity(youtubeAppIntent)
-                                    } catch (_: ActivityNotFoundException) {
-                                        runCatching { context.startActivity(browserIntent) }
-                                    }
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = emeraldAccent,
-                                    contentColor = Color(0xFF041C14)
-                                ),
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .testTag("downloads_open_youtube_button")
-                            ) {
-                                Icon(
-                                    imageVector = AbirIcons.OpenInNew,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Play on YouTube",
-                                    fontWeight = FontWeight.Bold
-                                )
                             }
                         }
                     }
@@ -687,15 +594,65 @@ fun DownloadsScreen(
                     )
                 }
             } else {
-                items(downloads, key = { it.id }) { item ->
+                items(downloads, key = { it.id }, contentType = { "download_history_item" }) { item ->
                     DownloadHistoryCard(
                         item = item,
-                        onPause = { onPauseDownload(item.id) },
-                        onResume = { onResumeDownload(item.id) },
-                        onCancel = { onCancelDownload(item.id) },
-                        onDelete = { onDeleteDownload(item.id) },
-                        onPlay = { onPlayDownloadedItem(item) }
+                        onPause = onPauseDownload,
+                        onResume = onResumeDownload,
+                        onCancel = onCancelDownload,
+                        onDelete = onDeleteDownload,
+                        onPlay = onPlayDownloadedItem
                     )
+                }
+            }
+        }
+    }
+
+    if (showRunningSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showRunningSheet = false },
+            sheetState = sheetState,
+            containerColor = palette.glassSurfaceElevated,
+            contentColor = palette.textPrimary
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .testTag("running_downloads_sheet")
+            ) {
+                Text(
+                    text = "Running Downloads (${activeDownloads.size})",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = palette.textPrimary
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                if (activeDownloads.isEmpty()) {
+                    EmptyStateGlassCard(
+                        icon = AbirIcons.Download,
+                        title = "No Running Downloads"
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 440.dp),
+                        contentPadding = PaddingValues(bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(activeDownloads, key = { it.id }, contentType = { "active_download_row" }) { item ->
+                            RunningDownloadRowCard(
+                                item = item,
+                                onPause = onPauseDownload,
+                                onResume = onResumeDownload,
+                                onCancel = onCancelDownload
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -711,25 +668,163 @@ fun DownloadsScreen(
 }
 
 @Composable
-private fun DownloadHistoryCard(
+private fun RunningDownloadRowCard(
     item: DownloadItemEntity,
-    onPause: () -> Unit,
-    onResume: () -> Unit,
-    onCancel: () -> Unit,
-    onDelete: () -> Unit,
-    onPlay: () -> Unit
+    onPause: (Long) -> Unit,
+    onResume: (Long) -> Unit,
+    onCancel: (Long) -> Unit
 ) {
     val palette = LocalAbirPalette.current
-    val status = runCatching { DownloadStatus.valueOf(item.status) }
-        .getOrDefault(DownloadStatus.FAILED)
+    val status = remember(item.status) {
+        runCatching { DownloadStatus.valueOf(item.status) }.getOrDefault(DownloadStatus.DOWNLOADING)
+    }
+    val progressFraction = remember(item.downloadedBytes, item.totalBytes) {
+        if (item.totalBytes > 0L) {
+            (item.downloadedBytes.toFloat() / item.totalBytes.toFloat()).coerceIn(0f, 1f)
+        } else 0f
+    }
+    val pct = remember(progressFraction, item.totalBytes) {
+        if (item.totalBytes > 0L) (progressFraction * 100f).toInt() else null
+    }
 
-    val progressFraction = if (item.totalBytes > 0L) {
-        (item.downloadedBytes.toFloat() / item.totalBytes.toFloat()).coerceIn(0f, 1f)
-    } else 0f
+    LiquidGlassCard(
+        cornerRadius = 18.dp,
+        modifier = Modifier.testTag("running_download_item_${item.id}")
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ArtworkThumbnail(
+                    artworkUri = item.thumbnailUrl,
+                    contentDescription = item.title,
+                    modifier = Modifier.size(44.dp),
+                    cornerRadius = 10.dp
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = item.qualityLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.accent,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "• ${status.label}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.textSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
+                if (status == DownloadStatus.PAUSED) {
+                    IconButton(
+                        onClick = { onResume(item.id) },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = AbirIcons.PlayArrow,
+                            contentDescription = "Resume",
+                            tint = palette.accent
+                        )
+                    }
+                } else {
+                    IconButton(
+                        onClick = { onPause(item.id) },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = AbirIcons.Pause,
+                            contentDescription = "Pause",
+                            tint = palette.accent
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = { onCancel(item.id) },
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(
+                        imageVector = AbirIcons.Close,
+                        contentDescription = "Cancel",
+                        tint = palette.textSecondary
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            if (item.totalBytes > 0L) {
+                LinearProgressIndicator(
+                    progress = { progressFraction },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp)),
+                    color = palette.accent,
+                    trackColor = palette.textSecondary.copy(alpha = 0.16f)
+                )
+            } else {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp)),
+                    color = palette.accent,
+                    trackColor = palette.textSecondary.copy(alpha = 0.16f)
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            val pctText = if (pct != null) "$pct%" else status.label
+            Text(
+                text = pctText,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = palette.textSecondary
+            )
+        }
+    }
+}
+
+@Composable
+private fun DownloadHistoryCard(
+    item: DownloadItemEntity,
+    onPause: (Long) -> Unit,
+    onResume: (Long) -> Unit,
+    onCancel: (Long) -> Unit,
+    onDelete: (Long) -> Unit,
+    onPlay: (DownloadItemEntity) -> Unit
+) {
+    val palette = LocalAbirPalette.current
+    val status = remember(item.status) {
+        runCatching { DownloadStatus.valueOf(item.status) }
+            .getOrDefault(DownloadStatus.FAILED)
+    }
+
+    val progressFraction = remember(item.downloadedBytes, item.totalBytes) {
+        if (item.totalBytes > 0L) {
+            (item.downloadedBytes.toFloat() / item.totalBytes.toFloat()).coerceIn(0f, 1f)
+        } else 0f
+    }
 
     LiquidGlassCard(
         cornerRadius = 20.dp,
-        onClick = if (status == DownloadStatus.COMPLETED && !item.localUri.isNullOrBlank()) onPlay else null,
+        onClick = if (status == DownloadStatus.COMPLETED && !item.localUri.isNullOrBlank()) {
+            { onPlay(item) }
+        } else null,
         modifier = Modifier.testTag("download_item_${item.id}")
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -783,7 +878,7 @@ private fun DownloadHistoryCard(
                 when (status) {
                     DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> {
                         IconButton(
-                            onClick = onPause,
+                            onClick = { onPause(item.id) },
                             modifier = Modifier
                                 .size(48.dp)
                                 .testTag("download_pause_${item.id}")
@@ -795,7 +890,7 @@ private fun DownloadHistoryCard(
                             )
                         }
                         IconButton(
-                            onClick = onCancel,
+                            onClick = { onCancel(item.id) },
                             modifier = Modifier
                                 .size(48.dp)
                                 .testTag("download_cancel_${item.id}")
@@ -810,7 +905,7 @@ private fun DownloadHistoryCard(
 
                     DownloadStatus.PAUSED -> {
                         IconButton(
-                            onClick = onResume,
+                            onClick = { onResume(item.id) },
                             modifier = Modifier
                                 .size(48.dp)
                                 .testTag("download_resume_${item.id}")
@@ -822,7 +917,7 @@ private fun DownloadHistoryCard(
                             )
                         }
                         IconButton(
-                            onClick = onCancel,
+                            onClick = { onCancel(item.id) },
                             modifier = Modifier
                                 .size(48.dp)
                                 .testTag("download_cancel_${item.id}")
@@ -837,7 +932,7 @@ private fun DownloadHistoryCard(
 
                     DownloadStatus.COMPLETED -> {
                         IconButton(
-                            onClick = onPlay,
+                            onClick = { onPlay(item) },
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
@@ -851,7 +946,7 @@ private fun DownloadHistoryCard(
                             )
                         }
                         IconButton(
-                            onClick = onDelete,
+                            onClick = { onDelete(item.id) },
                             modifier = Modifier
                                 .size(48.dp)
                                 .testTag("download_delete_${item.id}")
@@ -866,7 +961,7 @@ private fun DownloadHistoryCard(
 
                     DownloadStatus.FAILED, DownloadStatus.CANCELED -> {
                         IconButton(
-                            onClick = onResume,
+                            onClick = { onResume(item.id) },
                             modifier = Modifier
                                 .size(48.dp)
                                 .testTag("download_retry_${item.id}")
@@ -878,7 +973,7 @@ private fun DownloadHistoryCard(
                             )
                         }
                         IconButton(
-                            onClick = onDelete,
+                            onClick = { onDelete(item.id) },
                             modifier = Modifier
                                 .size(48.dp)
                                 .testTag("download_delete_${item.id}")

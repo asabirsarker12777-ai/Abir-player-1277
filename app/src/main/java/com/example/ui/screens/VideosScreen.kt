@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +69,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 import com.example.data.mediastore.VideoThumbnailKey
 import com.example.model.SortField
 import com.example.model.VideoFolderSummary
@@ -268,7 +271,7 @@ fun VideosScreen(
         }
 
         if (isMultiSelectMode) {
-            val allVisibleUris = visibleVideos.map { it.uri }
+            val allVisibleUris = remember(visibleVideos) { visibleVideos.map { it.uri } }
             val selectedVideos = remember(selectedVideoUris, visibleVideos) {
                 visibleVideos.filter { selectedVideoUris.contains(it.uri) }
             }
@@ -436,7 +439,7 @@ fun VideosScreen(
                                     )
                                 }
                             } else {
-                                itemsIndexed(folders, key = { _, f -> f.bucketId }) { index, folder ->
+                                itemsIndexed(folders, key = { _, f -> f.bucketId }, contentType = { _, _ -> "video_folder" }) { index, folder ->
                                     BentoGradientTile(
                                         title = folder.name,
                                         subtitle = "${folder.videoCount} videos",
@@ -484,7 +487,7 @@ fun VideosScreen(
                                     )
                                 }
                             } else {
-                                items(visibleVideos, key = { it.uri }) { video ->
+                                items(visibleVideos, key = { it.uri }, contentType = { "video_card" }) { video ->
                                     VideoItemCard(
                                         video = video,
                                         isMultiSelectMode = isMultiSelectMode,
@@ -581,9 +584,16 @@ private fun VideoItemCard(
     onOpenMenu: () -> Unit
 ) {
     val palette = LocalAbirPalette.current
-    val resumeRatio = if (video.durationMs > 0L && video.resumePositionMs > 0L) {
-        (video.resumePositionMs.toFloat() / video.durationMs.toFloat()).coerceIn(0f, 1f)
-    } else 0f
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val resumeRatio = remember(video.durationMs, video.resumePositionMs) {
+        if (video.durationMs > 0L && video.resumePositionMs > 0L) {
+            (video.resumePositionMs.toFloat() / video.durationMs.toFloat()).coerceIn(0f, 1f)
+        } else 0f
+    }
+    val durationLabel = remember(video.durationMs) {
+        if (video.durationMs > 0L) formatDuration(video.durationMs) else ""
+    }
 
     LiquidGlassCard(
         cornerRadius = 22.dp,
@@ -592,14 +602,26 @@ private fun VideoItemCard(
         onLongClick = onOpenMenu
     ) {
         Column {
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
                     .background(Color(0xFF0A0A0C))
             ) {
+                val thumbW = remember(maxWidth, density) {
+                    with(density) { maxWidth.roundToPx() }.coerceIn(240, 720)
+                }
+                val thumbH = remember(thumbW) { (thumbW * 9 / 16).coerceIn(135, 405) }
+                val thumbRequest = remember(video.uri, video.id, thumbW, thumbH) {
+                    ImageRequest.Builder(context)
+                        .data(VideoThumbnailKey(video.uri, video.id))
+                        .size(thumbW, thumbH)
+                        .memoryCachePolicy(CachePolicy.ENABLED)
+                        .diskCachePolicy(CachePolicy.ENABLED)
+                        .build()
+                }
                 AsyncImage(
-                    model = VideoThumbnailKey(video.uri, video.id),
+                    model = thumbRequest,
                     contentDescription = video.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -673,7 +695,7 @@ private fun VideoItemCard(
                     }
                 }
 
-                if (video.durationMs > 0L) {
+                if (durationLabel.isNotEmpty()) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = Color.Black.copy(alpha = 0.74f),
@@ -682,7 +704,7 @@ private fun VideoItemCard(
                             .padding(10.dp)
                     ) {
                         Text(
-                            text = formatDuration(video.durationMs),
+                            text = durationLabel,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,

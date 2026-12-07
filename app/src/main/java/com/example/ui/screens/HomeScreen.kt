@@ -16,6 +16,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -44,9 +46,11 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,6 +65,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -68,7 +73,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 import com.example.R
 import com.example.data.local.NetworkStreamEntity
 import com.example.data.local.PlaybackProgressEntity
@@ -114,6 +125,8 @@ fun HomeScreen(
     musicCount: Int,
     videoCount: Int,
     streamCount: Int,
+    activeDownloadCount: Int = 0,
+    isTabVisible: Boolean = true,
     isRefreshing: Boolean,
     recentVideos: List<PlaybackProgressEntity>,
     favoriteTracks: List<AudioTrack>,
@@ -141,8 +154,25 @@ fun HomeScreen(
     val palette = LocalAbirPalette.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
     val pullState = rememberPullToRefreshState()
+
+    var isLifecycleResumed by remember {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) isLifecycleResumed = true
+            else if (event == Lifecycle.Event.ON_PAUSE) isLifecycleResumed = false
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val isHeroVisible by remember {
+        derivedStateOf { listState.firstVisibleItemIndex == 0 }
+    }
+    val animateHero = isTabVisible && isHeroVisible && isLifecycleResumed
 
     var activeMenuTarget by remember { mutableStateOf<HomeMenuTarget?>(null) }
     var editingStream by remember { mutableStateOf<NetworkStreamEntity?>(null) }
@@ -214,8 +244,8 @@ fun HomeScreen(
                     }
                 }
                 var heroIndex by remember(heroSlides.size) { mutableIntStateOf(0) }
-                LaunchedEffect(heroSlides.size) {
-                    if (heroSlides.size > 1) {
+                LaunchedEffect(heroSlides.size, animateHero) {
+                    if (heroSlides.size > 1 && animateHero) {
                         while (true) {
                             delay(5500L)
                             heroIndex = (heroIndex + 1) % heroSlides.size
@@ -224,25 +254,32 @@ fun HomeScreen(
                 }
                 val currentSlide = heroSlides[heroIndex.coerceIn(0, heroSlides.lastIndex)]
 
-                val heroInfinite = rememberInfiniteTransition(label = "heroMotion")
-                val kenBurnsScale by heroInfinite.animateFloat(
-                    initialValue = 1.0f,
-                    targetValue = 1.07f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(6800, easing = FastOutSlowInEasing),
-                        repeatMode = RepeatMode.Reverse
-                    ),
-                    label = "heroKenBurns"
-                )
-                val ambientGlowAlpha by heroInfinite.animateFloat(
-                    initialValue = 0.22f,
-                    targetValue = 0.40f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(3600, easing = FastOutSlowInEasing),
-                        repeatMode = RepeatMode.Reverse
-                    ),
-                    label = "featuredGlow"
-                )
+                val kenBurnsScale: Float
+                val ambientGlowAlpha: Float
+                if (animateHero) {
+                    val heroInfinite = rememberInfiniteTransition(label = "heroMotion")
+                    kenBurnsScale = heroInfinite.animateFloat(
+                        initialValue = 1.0f,
+                        targetValue = 1.07f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(6800, easing = FastOutSlowInEasing),
+                            repeatMode = RepeatMode.Reverse
+                        ),
+                        label = "heroKenBurns"
+                    ).value
+                    ambientGlowAlpha = heroInfinite.animateFloat(
+                        initialValue = 0.22f,
+                        targetValue = 0.40f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(3600, easing = FastOutSlowInEasing),
+                            repeatMode = RepeatMode.Reverse
+                        ),
+                        label = "featuredGlow"
+                    ).value
+                } else {
+                    kenBurnsScale = 1.0f
+                    ambientGlowAlpha = 0.28f
+                }
                 val parallaxY by remember {
                     derivedStateOf {
                         if (listState.firstVisibleItemIndex == 0) {
@@ -251,12 +288,19 @@ fun HomeScreen(
                     }
                 }
 
-                Box(
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(348.dp)
                         .clip(RoundedCornerShape(0.dp))
                 ) {
+                    val density = LocalDensity.current
+                    val heroWidthPx = remember(maxWidth, density) {
+                        with(density) { maxWidth.roundToPx() }.coerceIn(360, 1080)
+                    }
+                    val heroHeightPx = remember(maxHeight, density) {
+                        with(density) { maxHeight.roundToPx() }.coerceIn(360, 960)
+                    }
                     Crossfade(
                         targetState = currentSlide,
                         animationSpec = tween(750, easing = FastOutSlowInEasing),
@@ -277,9 +321,19 @@ fun HomeScreen(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
-                            if (!slide.artworkUri.isNullOrBlank()) {
+                            val artUri = slide.artworkUri
+                            if (!artUri.isNullOrBlank()) {
+                                val heroArtRequest = remember(artUri, heroWidthPx, heroHeightPx) {
+                                    ImageRequest.Builder(context)
+                                        .data(artUri)
+                                        .size(heroWidthPx, heroHeightPx)
+                                        .memoryCachePolicy(CachePolicy.ENABLED)
+                                        .diskCachePolicy(CachePolicy.ENABLED)
+                                        .crossfade(true)
+                                        .build()
+                                }
                                 AsyncImage(
-                                    model = slide.artworkUri,
+                                    model = heroArtRequest,
                                     contentDescription = slide.title,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
@@ -357,14 +411,38 @@ fun HomeScreen(
                         val heroButtonBg = if (palette.isDark) Color(0x8809090D) else Color(0xE0FFFFFF)
                         val heroButtonTint = if (palette.isDark) Color.White else palette.textPrimary
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FrostedCircleIconButton(
-                                icon = AbirIcons.Download,
-                                contentDescription = "Downloads",
-                                onClick = onOpenDownloads,
-                                tint = heroButtonTint,
-                                containerColor = heroButtonBg,
-                                modifier = Modifier.testTag("home_open_downloads")
-                            )
+                            Box {
+                                FrostedCircleIconButton(
+                                    icon = AbirIcons.Download,
+                                    contentDescription = "Downloads",
+                                    onClick = onOpenDownloads,
+                                    tint = heroButtonTint,
+                                    containerColor = heroButtonBg,
+                                    modifier = Modifier.testTag("home_open_downloads")
+                                )
+                                if (activeDownloadCount > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .offset(x = (-1).dp, y = 1.dp)
+                                            .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
+                                            .clip(CircleShape)
+                                            .background(palette.accent)
+                                            .padding(horizontal = 4.dp)
+                                            .testTag("home_downloads_badge"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = if (activeDownloadCount > 9) "9+" else activeDownloadCount.toString(),
+                                            fontSize = 10.sp,
+                                            lineHeight = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = palette.onAccent,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
                             FrostedCircleIconButton(
                                 icon = if (palette.isDark) AbirIcons.LightMode else AbirIcons.DarkMode,
                                 contentDescription = "Switch Theme",
@@ -644,7 +722,7 @@ fun HomeScreen(
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        item {
+                        item(key = "quick_audio") {
                             QuickPillChip(
                                 icon = AbirIcons.AudioFile,
                                 label = "Open Audio",
@@ -652,7 +730,7 @@ fun HomeScreen(
                                 modifier = Modifier.testTag("home_open_audio_saf")
                             )
                         }
-                        item {
+                        item(key = "quick_output") {
                             QuickPillChip(
                                 icon = AbirIcons.Headphones,
                                 label = "Audio Output",
@@ -660,7 +738,7 @@ fun HomeScreen(
                                 modifier = Modifier.testTag("home_open_audio_output")
                             )
                         }
-                        item {
+                        item(key = "quick_timer") {
                             QuickPillChip(
                                 icon = AbirIcons.Timer,
                                 label = "Sleep Timer",
@@ -674,7 +752,7 @@ fun HomeScreen(
 
             // Continue Watching
             if (recentVideos.isNotEmpty()) {
-                item {
+                item(key = "continue_watching_section") {
                     Column {
                         Text(
                             text = "Continue Watching",
@@ -688,10 +766,12 @@ fun HomeScreen(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            items(recentVideos, key = { it.mediaUri }) { progress ->
-                                val ratio = if (progress.durationMs > 0L) {
-                                    (progress.positionMs.toFloat() / progress.durationMs.toFloat()).coerceIn(0f, 1f)
-                                } else 0f
+                            items(recentVideos, key = { it.mediaUri }, contentType = { "recent_video" }) { progress ->
+                                val ratio = remember(progress.positionMs, progress.durationMs) {
+                                    if (progress.durationMs > 0L) {
+                                        (progress.positionMs.toFloat() / progress.durationMs.toFloat()).coerceIn(0f, 1f)
+                                    } else 0f
+                                }
                                 LiquidGlassCard(
                                     modifier = Modifier.width(224.dp),
                                     cornerRadius = 20.dp,
@@ -790,8 +870,10 @@ fun HomeScreen(
                             onAction = { onNavigateTab(MainTab.MUSIC) }
                         )
                     } else {
+                        val quickPicks = remember(favoriteTracks) { favoriteTracks.take(8) }
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            favoriteTracks.take(8).forEachIndexed { idx, track ->
+                            quickPicks.forEachIndexed { idx, track ->
+                                key(track.uri) {
                                 val interactionSource = remember { MutableInteractionSource() }
                                 Row(
                                     modifier = Modifier
@@ -846,6 +928,7 @@ fun HomeScreen(
                                         )
                                     }
                                 }
+                                }
                             }
                         }
                     }
@@ -854,7 +937,8 @@ fun HomeScreen(
 
             // Recent Streams (Clean Lyrically list style)
             if (recentStreams.isNotEmpty()) {
-                item {
+                item(key = "recent_streams_section") {
+                    val topRecentStreams = remember(recentStreams) { recentStreams.take(4) }
                     Column(modifier = Modifier.padding(horizontal = 16.dp)) {
                         Text(
                             text = "Recent Streams",
@@ -864,9 +948,12 @@ fun HomeScreen(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            recentStreams.take(4).forEach { stream ->
-                                val proto = runCatching { StreamProtocol.valueOf(stream.protocol) }
-                                    .getOrDefault(StreamProtocol.detect(stream.url))
+                            topRecentStreams.forEach { stream ->
+                                key(stream.id) {
+                                val proto = remember(stream.protocol, stream.url) {
+                                    runCatching { StreamProtocol.valueOf(stream.protocol) }
+                                        .getOrDefault(StreamProtocol.detect(stream.url))
+                                }
                                 LiquidGlassCard(
                                     cornerRadius = 18.dp,
                                     onClick = { onPlayStream(stream) },
@@ -923,6 +1010,7 @@ fun HomeScreen(
                                             )
                                         }
                                     }
+                                }
                                 }
                             }
                         }

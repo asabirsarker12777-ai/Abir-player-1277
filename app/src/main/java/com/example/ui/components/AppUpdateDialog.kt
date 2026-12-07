@@ -808,7 +808,7 @@ fun UpdateGuideDialog(
                     color = palette.accent
                 )
                 Text(
-                    text = "Upload your signed APK as a GitHub Release (e.g. tag v1.4.0, include versionCode: 6 in notes), and paste your GitHub repo link here:\nhttps://github.com/asabirsarker12777-ai/Abir-player-1277",
+                    text = "Upload your signed APK as a GitHub Release (e.g. tag v1.5.0, include versionCode: 7 in notes), and paste your GitHub repo link here:\nhttps://github.com/asabirsarker12777-ai/Abir-player-1277",
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.textSecondary
                 )

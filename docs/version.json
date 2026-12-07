@@ -1,8 +1,8 @@
 {
-  "versionCode": 6,
-  "versionName": "1.4.0",
+  "versionCode": 7,
+  "versionName": "1.5.0",
   "apkUrl": "https://raw.githubusercontent.com/asabirsarker12777-ai/Abir-player-1277/main/app-debug.apk",
   "fallbackApkUrl": "https://github.com/asabirsarker12777-ai/Abir-player-1277/releases/latest/download/app-debug.apk",
-  "sizeBytes": 24833398,
-  "changelog": "- Liquid Glass Obsidian UI overhaul across Home, Music, Videos, Network & Settings\n- Translucent rounded Liquid Glass 3-dot & Press-and-Hold action menu with haptic vibration\n- Single & Multi-Select Delete across tracks, playlists, videos, streams & Xtream servers\n- Live Edit Details for Xtream servers (name, URL, username, password), M3U playlists, network streams & music playlists\n- Version-free obsidian web portal synced automatically with GitHub Releases"
+  "sizeBytes": 26818515,
+  "changelog": "- Download any YouTube videos directly in-app with quality selection up to 4K & MP4 auto-merge\n- Persistent foreground download service that continues in background, screen off, and after swipe away\n- Smoother animations, lower RAM usage, and instant bottom-bar tab switching\n- Fewer delete permission prompts on Android 12+ with single-batch multi-select delete\n- Running Downloads quick sheet and live badge counter in Home & Downloads"
 }

@@ -2,6 +2,10 @@ package com.example.data.download
 
 import android.content.ContentValues
 import android.content.Context
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -18,6 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.isActive
@@ -43,6 +48,7 @@ import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.UnknownHostException
+import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -86,7 +92,28 @@ class MediaDownloadManager(
                 (it.status == DownloadStatus.DOWNLOADING.name || it.status == DownloadStatus.QUEUED.name) &&
                     !activeJobs.containsKey(it.id)
             }.forEach { stale ->
-                dao.updateDownloadStatus(stale.id, DownloadStatus.PAUSED.name, null, System.currentTimeMillis())
+                when {
+                    stale.userPaused -> {
+                        dao.updateDownloadStatusWithUserPaused(
+                            id = stale.id,
+                            status = DownloadStatus.PAUSED.name,
+                            errorMessage = null,
+                            userPaused = true,
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    }
+                    stale.downloadUrl.endsWith("/api/download") -> {
+                        dao.updateDownloadStatus(
+                            id = stale.id,
+                            status = DownloadStatus.FAILED.name,
+                            errorMessage = "Tap Fetch Media and start a fresh download from /api/download.",
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    }
+                    else -> {
+                        resumeInterruptedDownload(stale.id)
+                    }
+                }
             }
         }
     }
@@ -129,7 +156,7 @@ class MediaDownloadManager(
         info: InspectedMediaInfo,
         option: DownloadOption,
         serverBaseUrl: String = API_BASE_URL
-    ): Result<Long> = withContext(Dispatchers.IO) {
+    ): Result<Long> = scope.async {
         runCatching {
             val resolvedBase = normalizeServerBaseUrl(serverBaseUrl) ?: API_BASE_URL
             val payload = buildJsonObject {
@@ -202,6 +229,7 @@ class MediaDownloadManager(
             val id = dao.insertDownload(entity)
             val partFile = File(partDir, "download_$id.part")
             dao.updateDownloadPartPath(id, partFile.absolutePath)
+            DownloadForegroundService.start(context)
 
             val job = scope.launch {
                 streamOpenResponseToFile(
@@ -217,7 +245,44 @@ class MediaDownloadManager(
             activeJobs[id] = job
             id
         }
-    }
+    }.await()
+
+    suspend fun startDirectDownload(
+        info: InspectedMediaInfo,
+        option: DownloadOption
+    ): Result<Long> = scope.async {
+        runCatching {
+            val videoUrl = normalizeHttpUrl(option.downloadUrl.orEmpty())
+                ?: error("No valid direct download URL is available for this format.")
+            val audioUrl = option.audioUrl
+                ?.takeIf { it.isNotBlank() }
+                ?.let { rawAudio ->
+                    normalizeHttpUrl(rawAudio)
+                        ?: error("Invalid audio stream URL for this format.")
+                }
+
+            if (audioUrl == null) {
+                enqueueDirectUrlDownload(
+                    sourceUrl = info.originalUrl,
+                    downloadUrl = videoUrl,
+                    title = info.title,
+                    author = info.author,
+                    thumbnailUrl = info.thumbnailUrl,
+                    option = option
+                )
+            } else {
+                enqueueDualStreamDownload(
+                    sourceUrl = info.originalUrl,
+                    videoUrl = videoUrl,
+                    audioUrl = audioUrl,
+                    title = info.title,
+                    author = info.author,
+                    thumbnailUrl = info.thumbnailUrl,
+                    option = option
+                )
+            }
+        }
+    }.await()
 
     private suspend fun enqueueDirectUrlDownload(
         sourceUrl: String,
@@ -252,18 +317,65 @@ class MediaDownloadManager(
         return id
     }
 
+    private suspend fun enqueueDualStreamDownload(
+        sourceUrl: String,
+        videoUrl: String,
+        audioUrl: String,
+        title: String,
+        author: String,
+        thumbnailUrl: String?,
+        option: DownloadOption
+    ): Long {
+        val now = System.currentTimeMillis()
+        val entity = DownloadItemEntity(
+            sourceUrl = sourceUrl,
+            downloadUrl = encodeDualStreamUrls(videoUrl, audioUrl),
+            title = title.ifBlank { "Media Download" },
+            author = author.ifBlank { "Media Archive" },
+            thumbnailUrl = thumbnailUrl,
+            mediaType = DownloadMediaType.MP4.name,
+            qualityLabel = option.label,
+            mimeType = "video/mp4",
+            status = DownloadStatus.QUEUED.name,
+            downloadedBytes = 0L,
+            totalBytes = option.sizeBytes,
+            supportsResume = true,
+            partFilePath = "",
+            createdAt = now,
+            updatedAt = now
+        )
+        val id = dao.insertDownload(entity)
+        val videoPartFile = File(partDir, "download_${id}_v.part")
+        dao.updateDownloadPartPath(id, videoPartFile.absolutePath)
+        launchDownloadJob(id)
+        return id
+    }
+
     fun resumeDownload(id: Long) {
         if (activeJobs.containsKey(id)) return
         pausedIds.remove(id)
         canceledIds.remove(id)
-        launchDownloadJob(id)
+        launchDownloadJob(id, markResuming = true)
+    }
+
+    private fun resumeInterruptedDownload(id: Long) {
+        if (activeJobs.containsKey(id)) return
+        pausedIds.remove(id)
+        canceledIds.remove(id)
+        launchDownloadJob(id, markResuming = false)
     }
 
     fun pauseDownload(id: Long) {
         pausedIds.add(id)
         activeJobs.remove(id)?.cancel()
         scope.launch {
-            dao.updateDownloadStatus(id, DownloadStatus.PAUSED.name, null, System.currentTimeMillis())
+            dao.updateDownloadStatusWithUserPaused(
+                id = id,
+                status = DownloadStatus.PAUSED.name,
+                errorMessage = null,
+                userPaused = true,
+                updatedAt = System.currentTimeMillis()
+            )
         }
     }
 
@@ -273,16 +385,22 @@ class MediaDownloadManager(
         activeJobs.remove(id)?.cancel()
         scope.launch {
             val item = dao.getDownloadById(id)
-            if (item != null && item.partFilePath.isNotBlank()) {
-                runCatching { File(item.partFilePath).delete() }
-            }
+            deletePartFilesForDownload(id, item?.partFilePath)
+            val now = System.currentTimeMillis()
             dao.updateDownloadProgress(
                 id,
                 0L,
                 item?.totalBytes ?: -1L,
                 false,
                 DownloadStatus.CANCELED.name,
-                System.currentTimeMillis()
+                now
+            )
+            dao.updateDownloadStatusWithUserPaused(
+                id = id,
+                status = DownloadStatus.CANCELED.name,
+                errorMessage = null,
+                userPaused = false,
+                updatedAt = now
             )
         }
     }
@@ -292,11 +410,19 @@ class MediaDownloadManager(
         activeJobs.remove(id)?.cancel()
         scope.launch {
             val item = dao.getDownloadById(id)
-            if (item != null && item.partFilePath.isNotBlank()) {
-                runCatching { File(item.partFilePath).delete() }
-            }
+            deletePartFilesForDownload(id, item?.partFilePath)
             dao.deleteDownload(id)
         }
+    }
+
+    private fun deletePartFilesForDownload(id: Long, primaryPath: String?) {
+        if (!primaryPath.isNullOrBlank()) {
+            runCatching { File(primaryPath).delete() }
+        }
+        runCatching { File(partDir, "download_$id.part").delete() }
+        runCatching { File(partDir, "download_${id}_v.part").delete() }
+        runCatching { File(partDir, "download_${id}_a.part").delete() }
+        runCatching { File(partDir, "download_${id}_muxed.mp4").delete() }
     }
 
     fun clearFinishedHistory() {
@@ -305,8 +431,18 @@ class MediaDownloadManager(
         }
     }
 
-    private fun launchDownloadJob(id: Long) {
+    private fun launchDownloadJob(id: Long, markResuming: Boolean = false) {
+        DownloadForegroundService.start(context)
         val job = scope.launch {
+            if (markResuming) {
+                dao.updateDownloadStatusWithUserPaused(
+                    id = id,
+                    status = DownloadStatus.QUEUED.name,
+                    errorMessage = null,
+                    userPaused = false,
+                    updatedAt = System.currentTimeMillis()
+                )
+            }
             executeGetDownload(id)
         }
         activeJobs[id] = job
@@ -377,9 +513,23 @@ class MediaDownloadManager(
         } catch (_: CancellationException) {
             when {
                 canceledIds.remove(id) ->
-                    dao.updateDownloadStatus(id, DownloadStatus.CANCELED.name, null, System.currentTimeMillis())
-                else ->
-                    dao.updateDownloadStatus(id, DownloadStatus.PAUSED.name, null, System.currentTimeMillis())
+                    dao.updateDownloadStatusWithUserPaused(
+                        id = id,
+                        status = DownloadStatus.CANCELED.name,
+                        errorMessage = null,
+                        userPaused = false,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                else -> {
+                    pausedIds.remove(id)
+                    dao.updateDownloadStatusWithUserPaused(
+                        id = id,
+                        status = DownloadStatus.PAUSED.name,
+                        errorMessage = null,
+                        userPaused = true,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                }
             }
         } catch (t: Throwable) {
             if (!pausedIds.remove(id) && !canceledIds.remove(id)) {
@@ -392,12 +542,33 @@ class MediaDownloadManager(
             }
         } finally {
             activeJobs.remove(id)
+            pausedIds.remove(id)
+            canceledIds.remove(id)
         }
     }
+
+    private sealed interface ChunkDownloadOutcome {
+        data class Completed(val totalBytes: Long, val supportsResume: Boolean) : ChunkDownloadOutcome
+        data object Interrupted : ChunkDownloadOutcome
+    }
+
+    private class StreamUrlExpiredException(val httpCode: Int) :
+        IOException("HTTP $httpCode: Stream link expired.")
 
     private suspend fun executeGetDownload(id: Long) {
         try {
             val item = dao.getDownloadById(id) ?: return
+            val dualStreams = parseDualStreamUrls(item.downloadUrl)
+            if (dualStreams != null) {
+                executeDualStreamDownload(
+                    id = id,
+                    item = item,
+                    initialVideoUrl = dualStreams.first,
+                    initialAudioUrl = dualStreams.second
+                )
+                return
+            }
+
             if (item.downloadUrl.endsWith("/api/download")) {
                 dao.updateDownloadStatus(
                     id = id,
@@ -415,7 +586,7 @@ class MediaDownloadManager(
             }
             partFile.parentFile?.mkdirs()
 
-            var existingBytes = if (partFile.exists()) partFile.length() else 0L
+            val existingBytes = if (partFile.exists()) partFile.length() else 0L
             dao.updateDownloadProgress(
                 id = id,
                 downloadedBytes = existingBytes,
@@ -425,65 +596,334 @@ class MediaDownloadManager(
                 updatedAt = System.currentTimeMillis()
             )
 
-            fun buildGetRequest(offset: Long): Request {
-                val rb = Request.Builder().url(item.downloadUrl)
-                if (offset > 0L) rb.header("Range", "bytes=$offset-")
-                return rb.build()
+            var currentUrl = item.downloadUrl
+            var didRefreshYoutubeUrl = false
+            var outcome: ChunkDownloadOutcome
+            while (true) {
+                try {
+                    outcome = downloadStreamInChunks(
+                        id = id,
+                        url = currentUrl,
+                        partFile = partFile
+                    ) { downloaded, knownTotal, supportsResume ->
+                        val resolvedTotal = if (knownTotal > 0L) knownTotal else item.totalBytes
+                        dao.updateDownloadProgress(
+                            id = id,
+                            downloadedBytes = downloaded,
+                            totalBytes = resolvedTotal,
+                            supportsResume = supportsResume,
+                            status = DownloadStatus.DOWNLOADING.name,
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    }
+                    break
+                } catch (expired: StreamUrlExpiredException) {
+                    if (!didRefreshYoutubeUrl && YoutubeExtractor.isYoutubeUrl(item.sourceUrl)) {
+                        didRefreshYoutubeUrl = true
+                        val refreshedOption = refreshYoutubeOptionForItem(item, requireDualStream = false)
+                        val freshUrl = normalizeHttpUrl(refreshedOption.downloadUrl.orEmpty())
+                            ?: throw expired
+                        currentUrl = freshUrl
+                        dao.updateDownloadUrl(id, freshUrl, System.currentTimeMillis())
+                    } else {
+                        throw expired
+                    }
+                }
             }
 
-            var response = streamClient.newCall(buildGetRequest(existingBytes)).execute()
-            if (response.code == 416) {
-                response.close()
-                partFile.delete()
-                existingBytes = 0L
-                response = streamClient.newCall(buildGetRequest(0L)).execute()
+            if (outcome !is ChunkDownloadOutcome.Completed ||
+                !currentCoroutineContext().isActive ||
+                pausedIds.contains(id) ||
+                canceledIds.contains(id)
+            ) {
+                return
             }
 
-            response.use { res ->
+            val finalUri = exportCompletedFile(
+                partFile = partFile,
+                title = item.title,
+                mediaType = item.mediaType,
+                mimeType = item.mimeType
+            )
+            val finalSize = partFile.length().coerceAtLeast(outcome.totalBytes)
+            runCatching { partFile.delete() }
+            dao.markDownloadCompleted(
+                id = id,
+                totalBytes = finalSize,
+                localUri = finalUri,
+                updatedAt = System.currentTimeMillis()
+            )
+        } catch (_: CancellationException) {
+            when {
+                canceledIds.remove(id) ->
+                    dao.updateDownloadStatusWithUserPaused(
+                        id = id,
+                        status = DownloadStatus.CANCELED.name,
+                        errorMessage = null,
+                        userPaused = false,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                else -> {
+                    pausedIds.remove(id)
+                    dao.updateDownloadStatusWithUserPaused(
+                        id = id,
+                        status = DownloadStatus.PAUSED.name,
+                        errorMessage = null,
+                        userPaused = true,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                }
+            }
+        } catch (t: Throwable) {
+            if (!pausedIds.remove(id) && !canceledIds.remove(id)) {
+                dao.updateDownloadStatus(
+                    id = id,
+                    status = DownloadStatus.FAILED.name,
+                    errorMessage = readableDownloadError(t),
+                    updatedAt = System.currentTimeMillis()
+                )
+            }
+        } finally {
+            activeJobs.remove(id)
+            pausedIds.remove(id)
+            canceledIds.remove(id)
+        }
+    }
+
+    private suspend fun executeDualStreamDownload(
+        id: Long,
+        item: DownloadItemEntity,
+        initialVideoUrl: String,
+        initialAudioUrl: String
+    ) {
+        partDir.mkdirs()
+        val videoPart = File(partDir, "download_${id}_v.part")
+        val audioPart = File(partDir, "download_${id}_a.part")
+        val muxedPart = File(partDir, "download_${id}_muxed.mp4")
+
+        var videoDownloaded = if (videoPart.exists()) videoPart.length() else 0L
+        var audioDownloaded = if (audioPart.exists()) audioPart.length() else 0L
+        var videoTotal = -1L
+        var audioTotal = -1L
+
+        suspend fun publishCombinedProgress(supportsResume: Boolean) {
+            val combinedDownloaded = videoDownloaded + audioDownloaded
+            val combinedTotal = if (videoTotal > 0L && audioTotal > 0L) {
+                videoTotal + audioTotal
+            } else {
+                item.totalBytes
+            }
+            dao.updateDownloadProgress(
+                id = id,
+                downloadedBytes = combinedDownloaded,
+                totalBytes = combinedTotal,
+                supportsResume = supportsResume,
+                status = DownloadStatus.DOWNLOADING.name,
+                updatedAt = System.currentTimeMillis()
+            )
+        }
+
+        publishCombinedProgress(supportsResume = true)
+
+        var currentVideoUrl = initialVideoUrl
+        var currentAudioUrl = initialAudioUrl
+        var didRefreshYoutubeUrl = false
+
+        while (true) {
+            try {
+                // Download audio stream first (typically smaller), then video stream, both in ~9 MB chunks
+                val audioOutcome = downloadStreamInChunks(
+                    id = id,
+                    url = currentAudioUrl,
+                    partFile = audioPart
+                ) { downloaded, knownTotal, supportsResume ->
+                    audioDownloaded = downloaded
+                    if (knownTotal > 0L) audioTotal = knownTotal
+                    publishCombinedProgress(supportsResume)
+                }
+                if (audioOutcome !is ChunkDownloadOutcome.Completed ||
+                    !currentCoroutineContext().isActive ||
+                    pausedIds.contains(id) ||
+                    canceledIds.contains(id)
+                ) {
+                    return
+                }
+                audioDownloaded = audioPart.length().coerceAtLeast(audioOutcome.totalBytes)
+                audioTotal = audioOutcome.totalBytes.coerceAtLeast(audioDownloaded)
+
+                val videoOutcome = downloadStreamInChunks(
+                    id = id,
+                    url = currentVideoUrl,
+                    partFile = videoPart
+                ) { downloaded, knownTotal, supportsResume ->
+                    videoDownloaded = downloaded
+                    if (knownTotal > 0L) videoTotal = knownTotal
+                    publishCombinedProgress(supportsResume)
+                }
+                if (videoOutcome !is ChunkDownloadOutcome.Completed ||
+                    !currentCoroutineContext().isActive ||
+                    pausedIds.contains(id) ||
+                    canceledIds.contains(id)
+                ) {
+                    return
+                }
+                videoDownloaded = videoPart.length().coerceAtLeast(videoOutcome.totalBytes)
+                videoTotal = videoOutcome.totalBytes.coerceAtLeast(videoDownloaded)
+                break
+            } catch (expired: StreamUrlExpiredException) {
+                if (!didRefreshYoutubeUrl && YoutubeExtractor.isYoutubeUrl(item.sourceUrl)) {
+                    didRefreshYoutubeUrl = true
+                    val refreshedOption = refreshYoutubeOptionForItem(item, requireDualStream = true)
+                    val freshVideoUrl = normalizeHttpUrl(refreshedOption.downloadUrl.orEmpty())
+                        ?: throw expired
+                    val freshAudioUrl = normalizeHttpUrl(refreshedOption.audioUrl.orEmpty())
+                        ?: throw expired
+                    currentVideoUrl = freshVideoUrl
+                    currentAudioUrl = freshAudioUrl
+                    dao.updateDownloadUrl(
+                        id = id,
+                        downloadUrl = encodeDualStreamUrls(freshVideoUrl, freshAudioUrl),
+                        updatedAt = System.currentTimeMillis()
+                    )
+                } else {
+                    throw expired
+                }
+            }
+        }
+
+        publishCombinedProgress(supportsResume = true)
+
+        val muxed = muxVideoAndAudioToMp4(
+            id = id,
+            videoFile = videoPart,
+            audioFile = audioPart,
+            outputFile = muxedPart
+        )
+        if (!muxed || !currentCoroutineContext().isActive || pausedIds.contains(id) || canceledIds.contains(id)) {
+            runCatching { muxedPart.delete() }
+            return
+        }
+
+        val finalUri = exportCompletedFile(
+            partFile = muxedPart,
+            title = item.title,
+            mediaType = DownloadMediaType.MP4.name,
+            mimeType = "video/mp4"
+        )
+        val finalSize = muxedPart.length().coerceAtLeast(videoDownloaded + audioDownloaded)
+        runCatching { videoPart.delete() }
+        runCatching { audioPart.delete() }
+        runCatching { muxedPart.delete() }
+
+        dao.markDownloadCompleted(
+            id = id,
+            totalBytes = finalSize,
+            localUri = finalUri,
+            updatedAt = System.currentTimeMillis()
+        )
+    }
+
+    private suspend fun refreshYoutubeOptionForItem(
+        item: DownloadItemEntity,
+        requireDualStream: Boolean
+    ): DownloadOption {
+        val info = YoutubeExtractor.fetchInfo(item.sourceUrl).getOrThrow()
+        return selectMatchingRefreshOption(
+            options = info.options,
+            qualityLabel = item.qualityLabel,
+            mediaType = item.mediaType,
+            mimeType = item.mimeType,
+            requireDualStream = requireDualStream
+        ) ?: error("Could not find matching YouTube stream (${item.qualityLabel}) to resume.")
+    }
+
+    private suspend fun downloadStreamInChunks(
+        id: Long,
+        url: String,
+        partFile: File,
+        onProgress: suspend (downloadedForThisFile: Long, totalForThisFile: Long, supportsResume: Boolean) -> Unit
+    ): ChunkDownloadOutcome {
+        partFile.parentFile?.mkdirs()
+        var downloaded = if (partFile.exists()) partFile.length() else 0L
+        var knownTotalBytes = -1L
+        var supportsResume = false
+        var lastDbUpdate = 0L
+        val buffer = ByteArray(32 * 1024)
+
+        while (currentCoroutineContext().isActive) {
+            if (pausedIds.contains(id) || canceledIds.contains(id)) {
+                return ChunkDownloadOutcome.Interrupted
+            }
+
+            val rangeEnd = downloaded + CHUNK_SIZE_BYTES - 1L
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", STREAM_USER_AGENT)
+                .header("Range", "bytes=$downloaded-$rangeEnd")
+                .build()
+
+            streamClient.newCall(request).execute().use { res ->
+                if (res.code == 416) {
+                    val remoteTotal = parseTotalFromContentRange(res.header("Content-Range"))
+                        ?: probeRemoteContentLength(url)
+                    if (remoteTotal != null && remoteTotal > 0L && downloaded == remoteTotal) {
+                        onProgress(downloaded, remoteTotal, true)
+                        return ChunkDownloadOutcome.Completed(remoteTotal, true)
+                    }
+                    if (downloaded > 0L) {
+                        runCatching { partFile.delete() }
+                        downloaded = 0L
+                        return@use
+                    }
+                    error("HTTP 416: Requested media byte range is not available.")
+                }
+
+                if (res.code == 403 || res.code == 410) {
+                    throw StreamUrlExpiredException(res.code)
+                }
+
                 if (!res.isSuccessful && res.code != 206) {
-                    error("HTTP ${res.code} while downloading")
+                    error(readableHttpError(res.code))
                 }
 
                 val isPartial = res.code == 206
-                val append = isPartial && existingBytes > 0L
-                if (!append) existingBytes = 0L
-
                 val acceptRangesHeader = res.header("Accept-Ranges")?.lowercase().orEmpty()
-                val supportsResume = isPartial || acceptRangesHeader.contains("bytes")
-                val body = res.body ?: error("Empty download body")
-                val contentLength = body.contentLength()
-                val totalBytes = when {
-                    isPartial -> {
-                        val cr = res.header("Content-Range")
-                        cr?.substringAfterLast('/')?.toLongOrNull()
-                            ?: if (contentLength > 0L) existingBytes + contentLength else item.totalBytes
-                    }
-                    contentLength > 0L -> contentLength
-                    else -> item.totalBytes
+                if (isPartial || acceptRangesHeader.contains("bytes")) {
+                    supportsResume = true
                 }
 
-                var downloaded = existingBytes
-                var lastDbUpdate = 0L
-                val buffer = ByteArray(32 * 1024)
+                val body = res.body ?: error("Empty download body received from server.")
+                val contentLength = body.contentLength()
+                if (isPartial) {
+                    val crTotal = parseTotalFromContentRange(res.header("Content-Range"))
+                    if (crTotal != null && crTotal > 0L) {
+                        knownTotalBytes = crTotal
+                    }
+                } else if (contentLength > 0L) {
+                    knownTotalBytes = contentLength
+                }
 
+                val append = isPartial && downloaded > 0L
+                if (!append && downloaded > 0L) {
+                    downloaded = 0L
+                }
+
+                var bytesReadThisChunk = 0L
                 body.byteStream().use { input ->
                     FileOutputStream(partFile, append).use { output ->
                         while (currentCoroutineContext().isActive) {
+                            if (pausedIds.contains(id) || canceledIds.contains(id)) {
+                                break
+                            }
                             val read = input.read(buffer)
                             if (read == -1) break
                             output.write(buffer, 0, read)
                             downloaded += read
+                            bytesReadThisChunk += read
                             val now = System.currentTimeMillis()
                             if (now - lastDbUpdate >= 350L) {
                                 lastDbUpdate = now
-                                dao.updateDownloadProgress(
-                                    id = id,
-                                    downloadedBytes = downloaded,
-                                    totalBytes = totalBytes,
-                                    supportsResume = supportsResume,
-                                    status = DownloadStatus.DOWNLOADING.name,
-                                    updatedAt = now
-                                )
+                                onProgress(downloaded, knownTotalBytes, supportsResume)
                             }
                         }
                         output.flush()
@@ -491,43 +931,212 @@ class MediaDownloadManager(
                 }
 
                 if (!currentCoroutineContext().isActive || pausedIds.contains(id) || canceledIds.contains(id)) {
-                    return
+                    return ChunkDownloadOutcome.Interrupted
                 }
 
-                val finalUri = exportCompletedFile(
-                    partFile = partFile,
-                    title = item.title,
-                    mediaType = item.mediaType,
-                    mimeType = item.mimeType
-                )
-                val finalSize = partFile.length().coerceAtLeast(downloaded)
-                runCatching { partFile.delete() }
-                dao.markDownloadCompleted(
-                    id = id,
-                    totalBytes = finalSize,
-                    localUri = finalUri,
-                    updatedAt = System.currentTimeMillis()
-                )
+                if (!isPartial) {
+                    val finalTotal = if (knownTotalBytes > 0L) knownTotalBytes else downloaded
+                    onProgress(downloaded, finalTotal, supportsResume)
+                    return ChunkDownloadOutcome.Completed(finalTotal, supportsResume)
+                }
+
+                if (knownTotalBytes > 0L && downloaded >= knownTotalBytes) {
+                    onProgress(downloaded, knownTotalBytes, supportsResume)
+                    return ChunkDownloadOutcome.Completed(knownTotalBytes, supportsResume)
+                }
+
+                if (bytesReadThisChunk == 0L || (knownTotalBytes <= 0L && bytesReadThisChunk < CHUNK_SIZE_BYTES)) {
+                    val finalTotal = if (knownTotalBytes > 0L) knownTotalBytes else downloaded
+                    onProgress(downloaded, finalTotal, supportsResume)
+                    return ChunkDownloadOutcome.Completed(finalTotal, supportsResume)
+                }
             }
-        } catch (_: CancellationException) {
-            when {
-                canceledIds.remove(id) ->
-                    dao.updateDownloadStatus(id, DownloadStatus.CANCELED.name, null, System.currentTimeMillis())
-                else ->
-                    dao.updateDownloadStatus(id, DownloadStatus.PAUSED.name, null, System.currentTimeMillis())
-            }
-        } catch (t: Throwable) {
-            if (!pausedIds.remove(id) && !canceledIds.remove(id)) {
-                dao.updateDownloadStatus(
-                    id = id,
-                    status = DownloadStatus.FAILED.name,
-                    errorMessage = t.localizedMessage ?: "Download failed",
-                    updatedAt = System.currentTimeMillis()
-                )
-            }
-        } finally {
-            activeJobs.remove(id)
         }
+        return ChunkDownloadOutcome.Interrupted
+    }
+
+    private fun probeRemoteContentLength(url: String): Long? {
+        val probeReq = Request.Builder()
+            .url(url)
+            .header("User-Agent", STREAM_USER_AGENT)
+            .header("Range", "bytes=0-0")
+            .build()
+        return runCatching {
+            streamClient.newCall(probeReq).execute().use { res ->
+                parseTotalFromContentRange(res.header("Content-Range"))
+                    ?: res.header("Content-Length")?.toLongOrNull()?.takeIf { it > 1L }
+            }
+        }.getOrNull()
+    }
+
+    private suspend fun muxVideoAndAudioToMp4(
+        id: Long,
+        videoFile: File,
+        audioFile: File,
+        outputFile: File
+    ): Boolean {
+        if (!videoFile.exists() || videoFile.length() <= 0L) {
+            error("Downloaded video stream part file is missing or empty.")
+        }
+        if (!audioFile.exists() || audioFile.length() <= 0L) {
+            error("Downloaded audio stream part file is missing or empty.")
+        }
+
+        outputFile.parentFile?.mkdirs()
+        if (outputFile.exists()) {
+            runCatching { outputFile.delete() }
+        }
+
+        val videoExtractor = MediaExtractor()
+        val audioExtractor = MediaExtractor()
+        var muxer: MediaMuxer? = null
+        var muxerStarted = false
+
+        try {
+            videoExtractor.setDataSource(videoFile.absolutePath)
+            audioExtractor.setDataSource(audioFile.absolutePath)
+
+            val videoTrackIdx = findTrackIndex(videoExtractor, "video/")
+                ?: error("Could not locate a video track in the downloaded stream.")
+            val audioTrackIdx = findTrackIndex(audioExtractor, "audio/")
+                ?: error("Could not locate an audio track in the downloaded stream.")
+
+            videoExtractor.selectTrack(videoTrackIdx)
+            audioExtractor.selectTrack(audioTrackIdx)
+
+            val videoFormat = videoExtractor.getTrackFormat(videoTrackIdx)
+            val audioFormat = audioExtractor.getTrackFormat(audioTrackIdx)
+            val videoMime = videoFormat.getString(MediaFormat.KEY_MIME).orEmpty()
+            val audioMime = audioFormat.getString(MediaFormat.KEY_MIME).orEmpty()
+
+            muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val muxVideoTrack = try {
+                muxer.addTrack(videoFormat)
+            } catch (t: Throwable) {
+                throw IllegalStateException(
+                    "Video codec ($videoMime) is not compatible with MP4 merging. Try another MP4 quality.",
+                    t
+                )
+            }
+            val muxAudioTrack = try {
+                muxer.addTrack(audioFormat)
+            } catch (t: Throwable) {
+                throw IllegalStateException(
+                    "Audio codec ($audioMime) is not compatible with MP4 merging. Try another MP4 quality.",
+                    t
+                )
+            }
+
+            muxer.start()
+            muxerStarted = true
+
+            val videoMax = if (videoFormat.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                videoFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE)
+            } else 0
+            val audioMax = if (audioFormat.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                audioFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE)
+            } else 0
+            val bufferSize = maxOf(videoMax, audioMax, 2 * 1024 * 1024).coerceAtMost(8 * 1024 * 1024)
+            val buffer = ByteBuffer.allocate(bufferSize)
+            val bufferInfo = MediaCodec.BufferInfo()
+
+            var videoDone = false
+            var audioDone = false
+            var lastVideoPts = 0L
+            var lastAudioPts = 0L
+            var sampleCount = 0
+
+            while (!videoDone || !audioDone) {
+                if (sampleCount++ % 256 == 0) {
+                    if (!currentCoroutineContext().isActive || pausedIds.contains(id) || canceledIds.contains(id)) {
+                        return false
+                    }
+                }
+
+                val pickVideo = !videoDone && (audioDone || videoExtractor.sampleTime <= audioExtractor.sampleTime)
+                if (pickVideo) {
+                    buffer.clear()
+                    val sampleSize = videoExtractor.readSampleData(buffer, 0)
+                    if (sampleSize < 0) {
+                        videoDone = true
+                    } else {
+                        val rawPts = videoExtractor.sampleTime
+                        val pts = if (rawPts >= 0L) rawPts else lastVideoPts
+                        lastVideoPts = maxOf(lastVideoPts, pts)
+                        bufferInfo.set(0, sampleSize, pts, mapExtractorFlags(videoExtractor.sampleFlags))
+                        muxer.writeSampleData(muxVideoTrack, buffer, bufferInfo)
+                        if (!videoExtractor.advance()) {
+                            videoDone = true
+                        }
+                    }
+                } else if (!audioDone) {
+                    buffer.clear()
+                    val sampleSize = audioExtractor.readSampleData(buffer, 0)
+                    if (sampleSize < 0) {
+                        audioDone = true
+                    } else {
+                        val rawPts = audioExtractor.sampleTime
+                        val pts = if (rawPts >= 0L) rawPts else lastAudioPts
+                        lastAudioPts = maxOf(lastAudioPts, pts)
+                        bufferInfo.set(0, sampleSize, pts, mapExtractorFlags(audioExtractor.sampleFlags))
+                        muxer.writeSampleData(muxAudioTrack, buffer, bufferInfo)
+                        if (!audioExtractor.advance()) {
+                            audioDone = true
+                        }
+                    }
+                }
+            }
+            return true
+        } finally {
+            if (muxerStarted) {
+                runCatching { muxer?.stop() }
+            }
+            runCatching { muxer?.release() }
+            runCatching { videoExtractor.release() }
+            runCatching { audioExtractor.release() }
+        }
+    }
+
+    private fun findTrackIndex(extractor: MediaExtractor, mimePrefix: String): Int? {
+        for (i in 0 until extractor.trackCount) {
+            val mime = extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME).orEmpty()
+            if (mime.startsWith(mimePrefix, ignoreCase = true)) {
+                return i
+            }
+        }
+        return null
+    }
+
+    private fun mapExtractorFlags(sampleFlags: Int): Int {
+        var codecFlags = 0
+        if ((sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+            codecFlags = codecFlags or MediaCodec.BUFFER_FLAG_KEY_FRAME
+        }
+        if ((sampleFlags and MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME) != 0) {
+            codecFlags = codecFlags or MediaCodec.BUFFER_FLAG_PARTIAL_FRAME
+        }
+        return codecFlags
+    }
+
+    private fun readableHttpError(code: Int): String = when (code) {
+        403 -> "HTTP 403: Stream URL expired or access denied. Fetch media info again."
+        404 -> "HTTP 404: Media stream was not found."
+        410 -> "HTTP 410: Stream link expired. Fetch media info again."
+        429 -> "HTTP 429: Too many requests from server. Please wait and retry."
+        else -> "HTTP $code while downloading media stream."
+    }
+
+    private fun readableDownloadError(t: Throwable): String = when (t) {
+        is StreamUrlExpiredException -> readableHttpError(t.httpCode)
+        is UnknownHostException, is ConnectException ->
+            "Network unreachable while downloading. Check your internet connection."
+        is SocketTimeoutException ->
+            "Download timed out while waiting for the server."
+        is IOException ->
+            t.localizedMessage?.takeIf { it.isNotBlank() }?.let { "Network error: $it" }
+                ?: "Network connection interrupted during download."
+        else ->
+            t.localizedMessage?.takeIf { it.isNotBlank() } ?: "Download failed."
     }
 
     private fun exportCompletedFile(
@@ -585,8 +1194,73 @@ class MediaDownloadManager(
 
     companion object {
         const val API_BASE_URL = "https://abir-media-server.onrender.com"
+        internal const val CHUNK_SIZE_BYTES = 9L * 1024L * 1024L
+        private const val DUAL_STREAM_SEPARATOR = "\n"
+        private const val STREAM_USER_AGENT =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private val jsonParser = Json { ignoreUnknownKeys = true }
+
+        internal fun encodeDualStreamUrls(videoUrl: String, audioUrl: String): String =
+            "$videoUrl$DUAL_STREAM_SEPARATOR$audioUrl"
+
+        internal fun parseDualStreamUrls(raw: String): Pair<String, String>? {
+            if (!raw.contains(DUAL_STREAM_SEPARATOR)) return null
+            val parts = raw.split(DUAL_STREAM_SEPARATOR, limit = 2)
+            if (parts.size != 2) return null
+            val video = parts[0].trim()
+            val audio = parts[1].trim()
+            if (video.isEmpty() || audio.isEmpty()) return null
+            return video to audio
+        }
+
+        internal fun parseTotalFromContentRange(header: String?): Long? {
+            if (header.isNullOrBlank()) return null
+            val totalPart = header.substringAfterLast('/').trim()
+            if (totalPart.isEmpty() || totalPart == "*") return null
+            return totalPart.toLongOrNull()?.takeIf { it > 0L }
+        }
+
+        internal fun selectMatchingRefreshOption(
+            options: List<DownloadOption>,
+            qualityLabel: String,
+            mediaType: String,
+            mimeType: String,
+            requireDualStream: Boolean
+        ): DownloadOption? {
+            val withValidUrl = options.filter { !it.downloadUrl.isNullOrBlank() }
+            if (withValidUrl.isEmpty()) return null
+
+            val sameStreamMode = withValidUrl.filter { (it.audioUrl != null) == requireDualStream }
+            val sameMediaAndMode = sameStreamMode.filter { it.mediaType.name == mediaType }
+
+            sameMediaAndMode.firstOrNull {
+                it.label.equals(qualityLabel, ignoreCase = true)
+            }?.let { return it }
+
+            val resolutionToken = Regex("""(\d{3,4}p)""", RegexOption.IGNORE_CASE)
+                .find(qualityLabel)?.groupValues?.getOrNull(1)
+            if (!resolutionToken.isNullOrBlank()) {
+                sameMediaAndMode.firstOrNull {
+                    it.label.contains(resolutionToken, ignoreCase = true) && it.ext.equals("mp4", ignoreCase = true)
+                }?.let { return it }
+                sameMediaAndMode.firstOrNull {
+                    it.label.contains(resolutionToken, ignoreCase = true)
+                }?.let { return it }
+            }
+
+            if (mediaType == DownloadMediaType.AUDIO.name && !requireDualStream) {
+                sameMediaAndMode.firstOrNull {
+                    it.mimeType.equals(mimeType, ignoreCase = true)
+                }?.let { return it }
+                sameMediaAndMode.firstOrNull()?.let { return it }
+            }
+
+            return withValidUrl.firstOrNull {
+                it.mediaType.name == mediaType && it.label.equals(qualityLabel, ignoreCase = true)
+            }
+        }
 
         fun normalizeHttpUrl(raw: String): String? {
             val trimmed = raw.trim()

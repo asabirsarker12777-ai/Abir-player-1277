@@ -74,6 +74,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 import com.example.data.local.PlaylistEntity
 import com.example.data.local.PlaylistTrackEntity
 import com.example.data.local.PlaylistWithTracks
@@ -180,6 +182,16 @@ fun MusicScreen(
 
     val selectedPlaylist = remember(playlists, selectedPlaylistId) {
         playlists.firstOrNull { it.playlist.id == selectedPlaylistId }
+    }
+
+    val albumTracks = remember(tracks, selectedAlbum) {
+        val alb = selectedAlbum ?: return@remember emptyList()
+        tracks.filter { it.albumId == alb.albumId && it.album == alb.name }
+    }
+
+    val artistTracks = remember(tracks, selectedArtist) {
+        val art = selectedArtist ?: return@remember emptyList()
+        tracks.filter { it.artist == art.name }
     }
 
     val filteredTracks = remember(tracks, searchQuery) {
@@ -458,10 +470,7 @@ fun MusicScreen(
 
                     when {
                         selectedAlbum != null -> {
-                            val albumTracks = tracks.filter {
-                                it.albumId == selectedAlbum!!.albumId && it.album == selectedAlbum!!.name
-                            }
-                            item {
+                            item(key = "album_play_all") {
                                 Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                                     PlayAllHeaderRow(
                                         countLabel = "${albumTracks.size} Tracks",
@@ -469,7 +478,7 @@ fun MusicScreen(
                                     )
                                 }
                             }
-                            itemsIndexed(albumTracks, key = { _, t -> t.uri }) { index, track ->
+                            itemsIndexed(albumTracks, key = { _, t -> t.uri }, contentType = { _, _ -> "audio_track" }) { index, track ->
                                 Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                                     AudioTrackRow(
                                         track = track,
@@ -491,8 +500,7 @@ fun MusicScreen(
                         }
 
                         selectedArtist != null -> {
-                            val artistTracks = tracks.filter { it.artist == selectedArtist!!.name }
-                            item {
+                            item(key = "artist_play_all") {
                                 Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                                     PlayAllHeaderRow(
                                         countLabel = "${artistTracks.size} Tracks",
@@ -500,7 +508,7 @@ fun MusicScreen(
                                     )
                                 }
                             }
-                            itemsIndexed(artistTracks, key = { _, t -> t.uri }) { index, track ->
+                            itemsIndexed(artistTracks, key = { _, t -> t.uri }, contentType = { _, _ -> "audio_track" }) { index, track ->
                                 Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                                     AudioTrackRow(
                                         track = track,
@@ -524,16 +532,25 @@ fun MusicScreen(
                         selectedPlaylist != null -> {
                             val coverUri = selectedPlaylist.playlist.coverUri
                                 ?: selectedPlaylist.tracks.firstOrNull()?.artworkUri
-                            // Full-bleed Lyrically Playlist Detail Header (matching AR'AF'S PE'ACE in video 4)
-                            item {
+                            // Full-bleed Lyrically Playlist Detail Header
+                            item(key = "playlist_detail_header") {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(310.dp)
                                 ) {
                                     if (!coverUri.isNullOrBlank()) {
+                                        val coverRequest = remember(coverUri) {
+                                            ImageRequest.Builder(context)
+                                                .data(coverUri)
+                                                .size(960, 640)
+                                                .memoryCachePolicy(CachePolicy.ENABLED)
+                                                .diskCachePolicy(CachePolicy.ENABLED)
+                                                .crossfade(true)
+                                                .build()
+                                        }
                                         AsyncImage(
-                                            model = coverUri,
+                                            model = coverRequest,
                                             contentDescription = selectedPlaylist.playlist.name,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.fillMaxSize()
@@ -966,7 +983,7 @@ fun MusicScreen(
                                             .padding(4.dp)
                                     ) {
                                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            items(MusicSubTab.entries) { tab ->
+                                            items(MusicSubTab.entries, key = { it.name }) { tab ->
                                                 LiquidGlassChip(
                                                     label = tab.label,
                                                     selected = tab == selectedSubTab,
@@ -1035,7 +1052,7 @@ fun MusicScreen(
                                             )
                                         }
                                     } else {
-                                        itemsIndexed(filteredTracks, key = { _, t -> t.uri }) { index, track ->
+                                        itemsIndexed(filteredTracks, key = { _, t -> t.uri }, contentType = { _, _ -> "audio_track" }) { index, track ->
                                             Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                                                 AudioTrackRow(
                                                     track = track,
@@ -1301,7 +1318,7 @@ fun MusicScreen(
                                                 )
                                             }
                                         }
-                                        itemsIndexed(favorites, key = { _, t -> t.uri }) { index, track ->
+                                        itemsIndexed(favorites, key = { _, t -> t.uri }, contentType = { _, _ -> "audio_track" }) { index, track ->
                                             Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                                                 AudioTrackRow(
                                                     track = track,
@@ -1697,6 +1714,9 @@ private fun AudioTrackRow(
             cornerRadius = 10.dp
         )
         Spacer(modifier = Modifier.width(12.dp))
+        val subtitleText = remember(track.artist, track.durationMs, track.formatBadge) {
+            "${track.artist} • ${formatDuration(track.durationMs)} • ${track.formatBadge}"
+        }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = track.title,
@@ -1708,7 +1728,7 @@ private fun AudioTrackRow(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = "${track.artist} • ${formatDuration(track.durationMs)} • ${track.formatBadge}",
+                text = subtitleText,
                 style = MaterialTheme.typography.bodySmall,
                 color = palette.textSecondary,
                 maxLines = 1,

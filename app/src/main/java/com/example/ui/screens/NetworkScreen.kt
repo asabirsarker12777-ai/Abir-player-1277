@@ -238,6 +238,23 @@ fun NetworkScreen(
         }
     }
 
+    val playlistCategories = remember(selectedPlaylist) {
+        selectedPlaylist?.items
+            ?.map { it.category.trim() }
+            ?.filter { it.isNotBlank() }
+            ?.distinct()
+            .orEmpty()
+    }
+
+    val filteredXtreamItems = remember(xtreamState.items, xtreamState.searchQuery, xtreamState.selectedCategoryId) {
+        val q = xtreamState.searchQuery.trim().lowercase()
+        val catId = xtreamState.selectedCategoryId
+        xtreamState.items.filter { item ->
+            (catId == null || item.categoryId == catId) &&
+                (q.isEmpty() || item.name.lowercase().contains(q))
+        }
+    }
+
     val canMultiSelectCurrent = when {
         selectedPlaylist != null -> filteredPlaylistChannels.isNotEmpty()
         selectedTab == NetworkSubTab.STREAMS -> allVisibleStreams.isNotEmpty()
@@ -568,11 +585,6 @@ fun NetworkScreen(
                 ) {
                     when {
                         currentKey.startsWith("playlist_") && selectedPlaylist != null -> {
-                            val playlistCategories = selectedPlaylist.items
-                                .map { it.category.trim() }
-                                .filter { it.isNotBlank() }
-                                .distinct()
-
                             if (selectedPlaylist.items.isNotEmpty()) {
                                 item(key = "playlist_search_cats") {
                                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -634,9 +646,11 @@ fun NetworkScreen(
                                     )
                                 }
                             } else {
-                                items(filteredPlaylistChannels, key = { it.id }) { channel ->
-                                    val proto = runCatching { StreamProtocol.valueOf(channel.protocol) }
-                                        .getOrDefault(StreamProtocol.detect(channel.url))
+                                items(filteredPlaylistChannels, key = { it.id }, contentType = { "stream_channel" }) { channel ->
+                                    val proto = remember(channel.protocol, channel.url) {
+                                        runCatching { StreamProtocol.valueOf(channel.protocol) }
+                                            .getOrDefault(StreamProtocol.detect(channel.url))
+                                    }
                                     val isSelected = selectedChannelIds.contains(channel.id)
                                     LiquidGlassCard(
                                         cornerRadius = 20.dp,
@@ -975,7 +989,8 @@ fun NetworkScreen(
                                 onDisconnect = onDisconnectXtreamServer,
                                 onOpenItemMenu = { item ->
                                     activeMenuTarget = NetworkMenuTarget.XtreamItem(item)
-                                }
+                                },
+                                filteredXtreamItems = filteredXtreamItems
                             )
                         }
 
@@ -1908,8 +1923,10 @@ private fun StreamRowCard(
     val palette = LocalAbirPalette.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
-    val protocol = runCatching { StreamProtocol.valueOf(stream.protocol) }
-        .getOrDefault(StreamProtocol.detect(stream.url))
+    val protocol = remember(stream.protocol, stream.url) {
+        runCatching { StreamProtocol.valueOf(stream.protocol) }
+            .getOrDefault(StreamProtocol.detect(stream.url))
+    }
 
     LiquidGlassCard(
         cornerRadius = 22.dp,

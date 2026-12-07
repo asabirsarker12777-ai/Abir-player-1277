@@ -1,8 +1,10 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -66,6 +68,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -75,10 +78,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
 import coil.request.ImageRequest
+import coil.size.Size
 import com.example.R
 import com.example.model.AudioPlaybackState
+import com.example.ui.theme.BodyFontFamily
 import com.example.ui.theme.LocalAbirPalette
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -765,7 +773,7 @@ fun ArtworkThumbnail(
     cornerRadius: Dp = 14.dp
 ) {
     val palette = LocalAbirPalette.current
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .clip(RoundedCornerShape(cornerRadius))
             .background(if (palette.isDark) Color(0xFF0B0B0F) else palette.background)
@@ -780,10 +788,28 @@ fun ArtworkThumbnail(
         )
         if (!artworkUri.isNullOrBlank()) {
             val context = LocalContext.current
+            val density = LocalDensity.current
+            val sizePx = remember(maxWidth, maxHeight, density) {
+                val fallbackPx = with(density) { 96.dp.roundToPx() }
+                val w = if (maxWidth.isSpecified && maxWidth > 0.dp) {
+                    with(density) { maxWidth.roundToPx() }
+                } else {
+                    fallbackPx
+                }
+                val h = if (maxHeight.isSpecified && maxHeight > 0.dp) {
+                    with(density) { maxHeight.roundToPx() }
+                } else {
+                    fallbackPx
+                }
+                Size(w.coerceIn(64, 512), h.coerceIn(64, 512))
+            }
             key(artworkUri) {
-                val request = remember(artworkUri) {
+                val request = remember(artworkUri, sizePx) {
                     ImageRequest.Builder(context)
                         .data(artworkUri)
+                        .size(sizePx)
+                        .memoryCachePolicy(CachePolicy.ENABLED)
+                        .diskCachePolicy(CachePolicy.ENABLED)
                         .memoryCacheKey(artworkUri)
                         .diskCacheKey(artworkUri)
                         .crossfade(true)
@@ -871,10 +897,7 @@ fun GlassBottomNavBar(
             val activeTarget = (dragOffsetIndex ?: clampedOffset).coerceIn(0f, (tabCount - 1).toFloat())
             val animatedIndex by animateFloatAsState(
                 targetValue = activeTarget,
-                animationSpec = spring(
-                    dampingRatio = 0.70f,
-                    stiffness = Spring.StiffnessMediumLow
-                ),
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
                 label = "navPillSlide"
             )
             val displayIndex = when {
@@ -882,10 +905,6 @@ fun GlassBottomNavBar(
                 abs(clampedOffset - clampedOffset.roundToInt()) > 0.01f -> clampedOffset
                 else -> animatedIndex
             }
-            val motionDelta = abs(activeTarget - animatedIndex).coerceIn(0f, 1.35f) +
-                if (dragOffsetIndex != null) 0.22f else 0f
-            val pillStretchX = 1f + motionDelta * 0.24f
-            val pillCompressY = 1f - motionDelta * 0.06f
             val pillShape = RoundedCornerShape(28.dp)
 
             var lastHapticTab by remember { mutableIntStateOf(selectedTab.ordinal) }
@@ -926,7 +945,7 @@ fun GlassBottomNavBar(
                 )
             }
 
-            // Luminous radial glass lens aura behind gliding pill (White glow in dark, Black glow in white)
+            // Frosted Liquid Glass indicator pill
             Box(
                 modifier = Modifier
                     .offset {
@@ -934,46 +953,19 @@ fun GlassBottomNavBar(
                     }
                     .width(pillWidth)
                     .height(54.dp)
-                    .graphicsLayer {
-                        scaleX = pillStretchX * 1.18f
-                        scaleY = 1.12f
-                    }
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                palette.accent.copy(alpha = (if (palette.isDark) 0.28f else 0.20f) + motionDelta * 0.12f),
-                                palette.accent.copy(alpha = if (palette.isDark) 0.08f else 0.05f),
-                                Color.Transparent
-                            )
-                        )
-                    )
-            )
-
-            // Smoothly morphing frosted Liquid Glass indicator pill
-            Box(
-                modifier = Modifier
-                    .offset {
-                        IntOffset((displayIndex * pillWidth.toPx()).roundToInt(), 0)
-                    }
-                    .width(pillWidth)
-                    .height(54.dp)
-                    .graphicsLayer {
-                        scaleX = pillStretchX
-                        scaleY = pillCompressY
-                    }
                     .clip(pillShape)
                     .background(
                         if (palette.isDark) {
                             Brush.verticalGradient(
                                 listOf(
-                                    palette.accent.copy(alpha = 0.21f + motionDelta * 0.05f),
+                                    palette.accent.copy(alpha = 0.21f),
                                     palette.accent.copy(alpha = 0.08f)
                                 )
                             )
                         } else {
                             Brush.verticalGradient(
                                 listOf(
-                                    palette.accent.copy(alpha = 0.15f + motionDelta * 0.04f),
+                                    palette.accent.copy(alpha = 0.15f),
                                     palette.accent.copy(alpha = 0.07f)
                                 )
                             )
@@ -1000,14 +992,6 @@ fun GlassBottomNavBar(
             ) {
                 MainTab.entries.forEach { tab ->
                     val isSelected = tab == selectedTab
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (isSelected) 1.13f else 1.0f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMedium
-                        ),
-                        label = "navIconScale_${tab.name}"
-                    )
                     val activeTint = palette.accent
                     val inactiveTint = palette.textSecondary
 
@@ -1039,18 +1023,14 @@ fun GlassBottomNavBar(
                                 imageVector = tab.icon,
                                 contentDescription = tab.label,
                                 tint = if (isSelected) activeTint else inactiveTint,
-                                modifier = Modifier
-                                    .size(21.dp)
-                                    .graphicsLayer {
-                                        scaleX = iconScale
-                                        scaleY = iconScale
-                                    }
+                                modifier = Modifier.size(21.dp)
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = tab.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                fontFamily = BodyFontFamily,
+                                fontSize = 11.sp,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                 color = if (isSelected) activeTint else inactiveTint,
                                 maxLines = 1
                             )

@@ -169,6 +169,18 @@ interface AbirDao {
     @Query("UPDATE download_items SET status = :status, errorMessage = :errorMessage, updatedAt = :updatedAt WHERE id = :id")
     suspend fun updateDownloadStatus(id: Long, status: String, errorMessage: String?, updatedAt: Long)
 
+    @Query("UPDATE download_items SET status = :status, errorMessage = :errorMessage, userPaused = :userPaused, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateDownloadStatusWithUserPaused(
+        id: Long,
+        status: String,
+        errorMessage: String?,
+        userPaused: Boolean,
+        updatedAt: Long
+    )
+
+    @Query("UPDATE download_items SET downloadUrl = :downloadUrl, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateDownloadUrl(id: Long, downloadUrl: String, updatedAt: Long)
+
     @Query("UPDATE download_items SET partFilePath = :partFilePath WHERE id = :id")
     suspend fun updateDownloadPartPath(id: Long, partFilePath: String)
 

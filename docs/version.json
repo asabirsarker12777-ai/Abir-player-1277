@@ -3,6 +3,6 @@
   "versionName": "1.4.0",
   "apkUrl": "https://raw.githubusercontent.com/asabirsarker12777-ai/Abir-player-1277/main/app-debug.apk",
   "fallbackApkUrl": "https://github.com/asabirsarker12777-ai/Abir-player-1277/releases/latest/download/app-debug.apk",
-  "sizeBytes": 24097440,
+  "sizeBytes": 24833398,
   "changelog": "- Liquid Glass Obsidian UI overhaul across Home, Music, Videos, Network & Settings\n- Translucent rounded Liquid Glass 3-dot & Press-and-Hold action menu with haptic vibration\n- Single & Multi-Select Delete across tracks, playlists, videos, streams & Xtream servers\n- Live Edit Details for Xtream servers (name, URL, username, password), M3U playlists, network streams & music playlists\n- Version-free obsidian web portal synced automatically with GitHub Releases"
 }

@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -48,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,9 +69,31 @@ import com.example.ui.components.EmptyStateGlassCard
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.rememberBoundaryVibrationState
+import com.example.ui.theme.AbirOptionColors
 import com.example.ui.theme.ErrorCoral
 import com.example.ui.theme.LocalAbirPalette
 import com.example.ui.util.formatFileSize
+
+private val YOUTUBE_HOSTS = setOf(
+    "youtube.com",
+    "www.youtube.com",
+    "m.youtube.com",
+    "youtu.be",
+    "youtube-nocookie.com"
+)
+
+fun isYouTubeVideoUrl(raw: String): Boolean {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return false
+    val candidate = if (trimmed.contains("://")) trimmed else "https://$trimmed"
+    val uri = runCatching { Uri.parse(candidate) }.getOrNull() ?: return false
+    val scheme = uri.scheme?.lowercase()
+    if (scheme != "http" && scheme != "https") return false
+    val host = uri.host?.lowercase()?.trimEnd('.') ?: return false
+    return host in YOUTUBE_HOSTS ||
+        host.endsWith(".youtube.com") ||
+        host.endsWith(".youtube-nocookie.com")
+}
 
 @Composable
 fun DownloadsScreen(
@@ -90,10 +117,12 @@ fun DownloadsScreen(
 ) {
     val palette = LocalAbirPalette.current
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
 
     BackHandler(onBack = onBack)
 
     var linkInput by remember { mutableStateOf("") }
+    val isYouTubeUrl = remember(linkInput) { isYouTubeVideoUrl(linkInput) }
     var showServerSettingsDialog by remember { mutableStateOf(false) }
     var selectedOptionId by remember(inspectedMedia?.originalUrl) {
         mutableStateOf(inspectedMedia?.options?.firstOrNull()?.id)
@@ -266,33 +295,35 @@ fun DownloadsScreen(
                                 .testTag("downloads_url_input")
                         )
 
-                        inspectError?.let { err ->
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = ErrorCoral.copy(alpha = 0.12f),
-                                border = BorderStroke(1.dp, ErrorCoral.copy(alpha = 0.45f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("downloads_error_banner")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                        if (!isYouTubeUrl) {
+                            inspectError?.let { err ->
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = ErrorCoral.copy(alpha = 0.12f),
+                                    border = BorderStroke(1.dp, ErrorCoral.copy(alpha = 0.45f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("downloads_error_banner")
                                 ) {
-                                    Icon(
-                                        imageVector = AbirIcons.ErrorOutline,
-                                        contentDescription = "Error",
-                                        tint = ErrorCoral,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = err,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.Medium,
-                                        color = ErrorCoral
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = AbirIcons.ErrorOutline,
+                                            contentDescription = "Error",
+                                            tint = ErrorCoral,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = err,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Medium,
+                                            color = ErrorCoral
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -332,7 +363,7 @@ fun DownloadsScreen(
 
                             Button(
                                 onClick = { onFetchMedia(linkInput) },
-                                enabled = !isInspecting && linkInput.isNotBlank(),
+                                enabled = !isInspecting && linkInput.isNotBlank() && !isYouTubeUrl,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = palette.accent,
                                     contentColor = palette.onAccent
@@ -360,6 +391,145 @@ fun DownloadsScreen(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text("Fetch Media", fontWeight = FontWeight.Bold)
                                 }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "YouTube content is subject to YouTube's Terms of Service and copyright rules. ABIR PLAYER does not support unauthorized downloading or copying of YouTube videos.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.textMuted,
+                            modifier = Modifier.testTag("downloads_youtube_policy_notice")
+                        )
+                    }
+                }
+            }
+
+            if (isYouTubeUrl) {
+                item {
+                    val emeraldAccent = AbirOptionColors.AudioFileEmerald
+                    val greenTint = palette.optionTint(
+                        primary = emeraldAccent,
+                        secondary = AbirOptionColors.AudioFileTeal
+                    )
+                    LiquidGlassCard(
+                        cornerRadius = 24.dp,
+                        highlighted = true,
+                        gradientColors = greenTint.gradientColors,
+                        borderAccentColor = emeraldAccent,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("downloads_youtube_card")
+                    ) {
+                        Column(modifier = Modifier.padding(18.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = emeraldAccent.copy(alpha = 0.18f),
+                                    border = BorderStroke(1.dp, emeraldAccent.copy(alpha = 0.45f))
+                                ) {
+                                    Icon(
+                                        imageVector = AbirIcons.PlayArrow,
+                                        contentDescription = "YouTube",
+                                        tint = emeraldAccent,
+                                        modifier = Modifier
+                                            .padding(8.dp)
+                                            .size(20.dp)
+                                    )
+                                }
+                                Text(
+                                    text = "YouTube link detected",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = palette.textPrimary
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "Play this video through YouTube. ABIR PLAYER does not download YouTube videos unless the content owner provides an explicitly authorized download source.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textSecondary
+                            )
+
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = palette.glassSurface,
+                                border = BorderStroke(1.dp, emeraldAccent.copy(alpha = 0.30f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Icon(
+                                        imageVector = AbirIcons.Info,
+                                        contentDescription = null,
+                                        tint = emeraldAccent,
+                                        modifier = Modifier
+                                            .padding(top = 2.dp)
+                                            .size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "YouTube content is subject to YouTube's Terms of Service and copyright rules. ABIR PLAYER does not support unauthorized downloading or copying of YouTube videos.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.textSecondary
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Button(
+                                onClick = {
+                                    val trimmedUrl = linkInput.trim()
+                                    val normalizedUrl = if (trimmedUrl.contains("://")) {
+                                        trimmedUrl
+                                    } else {
+                                        "https://$trimmedUrl"
+                                    }
+                                    val youtubeUri = Uri.parse(normalizedUrl)
+                                    val youtubeAppIntent = Intent(Intent.ACTION_VIEW, youtubeUri).apply {
+                                        setPackage("com.google.android.youtube")
+                                        if (context !is Activity) {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                    }
+                                    val browserIntent = Intent(Intent.ACTION_VIEW, youtubeUri).apply {
+                                        if (context !is Activity) {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                    }
+                                    try {
+                                        context.startActivity(youtubeAppIntent)
+                                    } catch (_: ActivityNotFoundException) {
+                                        runCatching { context.startActivity(browserIntent) }
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = emeraldAccent,
+                                    contentColor = Color(0xFF041C14)
+                                ),
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("downloads_open_youtube_button")
+                            ) {
+                                Icon(
+                                    imageVector = AbirIcons.OpenInNew,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Play on YouTube",
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                     }

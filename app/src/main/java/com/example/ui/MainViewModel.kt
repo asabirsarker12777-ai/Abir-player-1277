@@ -1388,6 +1388,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // Downloads
     fun fetchMediaInfo(rawUrl: String) {
         if (_isInspectingDownload.value) return
+        if (com.example.ui.screens.isYouTubeVideoUrl(rawUrl)) {
+            _inspectedMedia.value = null
+            _inspectError.value =
+                "YouTube content is subject to YouTube's Terms of Service and copyright rules. ABIR PLAYER does not support unauthorized downloading or copying of YouTube videos."
+            return
+        }
         _inspectError.value = null
         val serverUrl = settings.value.downloaderServerUrl
         viewModelScope.launch {

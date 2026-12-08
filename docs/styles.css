@@ -469,7 +469,7 @@ section {
   font-size: 0.95rem;
 }
 
-/* Real App Screenshots Showcase */
+/* Real App Screenshots 3-Photo Center-Focus Carousel */
 .screens-section {
   padding-top: 26px;
 }
@@ -483,7 +483,7 @@ section {
 }
 
 .screen-tab {
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.04);
   color: var(--text-secondary);
   font: inherit;
@@ -492,12 +492,12 @@ section {
   padding: 8px 16px;
   border-radius: 999px;
   cursor: pointer;
-  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+  transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease;
 }
 
 .screen-tab:hover {
   color: #ffffff;
-  border-color: rgba(255, 255, 255, 0.25);
+  border-color: rgba(255, 255, 255, 0.3);
 }
 
 .screen-tab.is-active {
@@ -506,15 +506,41 @@ section {
   border-color: #ffffff;
 }
 
-.screens-carousel {
+.screens-stage {
+  position: relative;
   display: flex;
-  gap: 18px;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  --shot-w: 244px;
+  --shot-gap: 14px;
+}
+
+.screens-viewport {
+  width: calc(var(--shot-w) * 3 + var(--shot-gap) * 2);
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: 26px;
+}
+
+.screens-carousel {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--shot-gap);
   overflow-x: auto;
   scroll-snap-type: x mandatory;
-  scroll-padding-inline: 20px;
-  padding: 8px 4px 16px;
+  padding: 22px calc(50% - var(--shot-w) / 2);
+  scroll-padding-inline: calc(50% - var(--shot-w) / 2);
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
+  cursor: grab;
+  user-select: none;
+}
+
+.screens-carousel.is-dragging {
+  cursor: grabbing;
+  scroll-snap-type: none;
 }
 
 .screens-carousel::-webkit-scrollbar {
@@ -523,70 +549,103 @@ section {
 
 .phone-shot {
   margin: 0;
-  flex: 0 0 218px;
+  flex: 0 0 var(--shot-w);
   scroll-snap-align: center;
+  scroll-snap-stop: always;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   cursor: pointer;
-  opacity: 0.72;
-  transform: scale(0.96);
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+  opacity: 0.68;
+  transform: scale(0.84);
+  transform-origin: center center;
+  will-change: transform, opacity;
 }
 
-.phone-shot.is-focused,
-.phone-shot:hover {
+.phone-shot.is-focused {
   opacity: 1;
-  transform: scale(1);
+  transform: scale(1.04);
+  z-index: 3;
 }
 
-.phone-bezel {
+.photo-card {
   width: 100%;
-  aspect-ratio: 9 / 19.5;
-  padding: 7px;
-  border-radius: 30px;
-  background: #14141a;
-  border: 1.5px solid rgba(255, 255, 255, 0.16);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    0 18px 36px rgba(0, 0, 0, 0.85);
+  aspect-ratio: 9 / 19;
+  border-radius: 26px;
+  border: 2px solid rgba(255, 255, 255, 0.72);
+  background: #000000;
   overflow: hidden;
-  transition: border-color 0.2s ease;
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.85);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
-.phone-shot.is-focused .phone-bezel {
-  border-color: rgba(255, 255, 255, 0.42);
+.phone-shot.is-focused .photo-card {
+  border: 2.5px solid #ffffff;
+  box-shadow:
+    0 22px 46px rgba(0, 0, 0, 0.95),
+    0 0 22px rgba(255, 255, 255, 0.14);
 }
 
-.phone-bezel img {
+.photo-card img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  border-radius: 23px;
   display: block;
   background: #000000;
+  pointer-events: none;
 }
 
 .phone-shot figcaption {
   text-align: center;
+  transition: opacity 0.2s ease;
 }
 
 .phone-shot figcaption strong {
   display: block;
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   font-weight: 700;
   color: #ffffff;
 }
 
 .phone-shot figcaption span {
   display: block;
-  font-size: 0.74rem;
+  font-size: 0.73rem;
   color: var(--text-muted);
 }
 
+.carousel-arrow {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(16, 16, 22, 0.86);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.carousel-arrow:hover {
+  background: #ffffff;
+  color: #050507;
+  border-color: #ffffff;
+  transform: scale(1.06);
+}
+
+.carousel-arrow:disabled {
+  opacity: 0.28;
+  cursor: default;
+  transform: none;
+  background: rgba(16, 16, 22, 0.6);
+  color: #ffffff;
+}
+
 .screen-caption-bar {
-  margin: 6px auto 0;
+  margin: 4px auto 0;
   text-align: center;
   font-size: 0.82rem;
   color: var(--text-secondary);
@@ -616,8 +675,8 @@ section {
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  background: rgba(20, 20, 26, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(20, 20, 26, 0.92);
   color: #ffffff;
   display: inline-flex;
   align-items: center;
@@ -626,7 +685,7 @@ section {
 }
 
 .lightbox-frame {
-  max-width: 380px;
+  max-width: 390px;
   width: 100%;
   display: flex;
   flex-direction: column;
@@ -638,8 +697,8 @@ section {
   max-height: 82vh;
   width: auto;
   max-width: 100%;
-  border-radius: 24px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 26px;
+  border: 2.5px solid #ffffff;
 }
 
 .lightbox-caption {
@@ -1031,22 +1090,12 @@ footer {
   color: #ffffff;
 }
 
-@media (min-width: 1040px) {
-  .screens-carousel {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 16px;
-    overflow: visible;
-    padding: 8px 0 12px;
-  }
-
-  .phone-shot {
-    flex: initial;
-    width: 100%;
-  }
-}
-
 @media (max-width: 920px) {
+  .screens-stage {
+    --shot-w: clamp(160px, 27vw, 210px);
+    --shot-gap: 12px;
+  }
+
   .yt-spotlight {
     grid-template-columns: 1fr;
   }
@@ -1064,6 +1113,20 @@ footer {
 @media (max-width: 640px) {
   .nav-links {
     display: none;
+  }
+
+  .screens-stage {
+    margin-inline: -20px;
+    --shot-w: clamp(108px, 31vw, 152px);
+    --shot-gap: 8px;
+  }
+
+  .carousel-arrow {
+    display: none;
+  }
+
+  .photo-card {
+    border-radius: 18px;
   }
 
   .yt-feature-pills,

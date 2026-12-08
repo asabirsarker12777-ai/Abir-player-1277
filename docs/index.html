@@ -151,111 +151,132 @@
       </div>
     </section>
 
-    <!-- Real App Screenshots Showcase (Lyrically-style clean interactive gallery) -->
+    <!-- Real App Screenshots Showcase (3-in-view Center-Focus Carousel) -->
     <section id="screenshots" class="screens-section reveal">
       <div class="section-header centered">
         <span class="eyebrow">INSIDE THE APP</span>
         <h2>Crafted for Pure OLED Black</h2>
-        <p>Swipe or tap any screen below to explore ABIR PLAYER across music, 4K video, IPTV, and media archiving.</p>
+        <p>Swipe left or right to bring any screen to the center — tap the center preview to view full size.</p>
       </div>
 
       <div class="screen-tabs" role="tablist" aria-label="App screen selector">
-        <button type="button" class="screen-tab is-active" data-screen="0" role="tab" aria-selected="true">Home</button>
-        <button type="button" class="screen-tab" data-screen="1" role="tab" aria-selected="false">Music</button>
-        <button type="button" class="screen-tab" data-screen="2" role="tab" aria-selected="false">Videos</button>
+        <button type="button" class="screen-tab" data-screen="0" role="tab" aria-selected="false">Music</button>
+        <button type="button" class="screen-tab" data-screen="1" role="tab" aria-selected="false">Videos</button>
+        <button type="button" class="screen-tab is-active" data-screen="2" role="tab" aria-selected="true">Home</button>
         <button type="button" class="screen-tab" data-screen="3" role="tab" aria-selected="false">Network IPTV</button>
         <button type="button" class="screen-tab" data-screen="4" role="tab" aria-selected="false">Downloader</button>
       </div>
 
-      <div class="screens-carousel" id="screens-carousel">
-        <figure class="phone-shot is-focused" data-screen-index="0" data-caption="Home — Continue Watching, Video to Audio Studio &amp; Quick Media Hub">
-          <div class="phone-bezel">
-            <img
-              src="assets/screen-home.jpg"
-              alt="ABIR PLAYER Home screen showing Continue Watching, Video to Audio Studio, Music, Videos, and Network IPTV"
-              width="360"
-              height="780"
-              loading="eager"
-              decoding="async"
-            />
-          </div>
-          <figcaption>
-            <strong>Home Hub</strong>
-            <span>Continue Watching &amp; Audio Studio</span>
-          </figcaption>
-        </figure>
+      <div class="screens-stage">
+        <button type="button" id="carousel-prev" class="carousel-arrow carousel-prev" aria-label="Previous screenshot">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M15 18l-6-6 6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
 
-        <figure class="phone-shot" data-screen-index="1" data-caption="Music Library — 777+ tracks, Liked Songs, Playlists, Albums &amp; instant sort">
-          <div class="phone-bezel">
-            <img
-              src="assets/screen-music.jpg"
-              alt="ABIR PLAYER Music Library screen showing Liked, Playlists, On your device, Albums, and track filters"
-              width="360"
-              height="780"
-              loading="lazy"
-              decoding="async"
-            />
-          </div>
-          <figcaption>
-            <strong>Music Library</strong>
-            <span>Tracks, Albums, Artists &amp; Playlists</span>
-          </figcaption>
-        </figure>
+        <div class="screens-viewport">
+          <div class="screens-carousel" id="screens-carousel">
+            <figure class="phone-shot" data-screen-index="0" data-caption="Music Library — 777+ tracks, Liked Songs, Playlists, Albums &amp; instant sort">
+              <div class="photo-card">
+                <img
+                  src="assets/screen-music.jpg"
+                  alt="ABIR PLAYER Music Library screen showing Liked, Playlists, On your device, Albums, and track filters"
+                  width="360"
+                  height="740"
+                  loading="eager"
+                  decoding="async"
+                  draggable="false"
+                />
+              </div>
+              <figcaption>
+                <strong>Music Library</strong>
+                <span>Tracks, Albums &amp; Playlists</span>
+              </figcaption>
+            </figure>
 
-        <figure class="phone-shot" data-screen-index="2" data-caption="Videos — Folder explorer, 1080p/1600p quality badges &amp; Private Vault access">
-          <div class="phone-bezel">
-            <img
-              src="assets/screen-videos.jpg"
-              alt="ABIR PLAYER Videos screen showing 278 videos, resolution badges, and Private Vault lock"
-              width="360"
-              height="780"
-              loading="lazy"
-              decoding="async"
-            />
-          </div>
-          <figcaption>
-            <strong>4K Video Browser</strong>
-            <span>Folders, Resolution Tags &amp; Vault</span>
-          </figcaption>
-        </figure>
+            <figure class="phone-shot" data-screen-index="1" data-caption="Videos — Folder explorer, 1080p/1600p quality badges &amp; Private Vault access">
+              <div class="photo-card">
+                <img
+                  src="assets/screen-videos.jpg"
+                  alt="ABIR PLAYER Videos screen showing 278 videos and resolution badges"
+                  width="360"
+                  height="740"
+                  loading="eager"
+                  decoding="async"
+                  draggable="false"
+                />
+              </div>
+              <figcaption>
+                <strong>4K Video Browser</strong>
+                <span>Folders &amp; Resolution Tags</span>
+              </figcaption>
+            </figure>
 
-        <figure class="phone-shot" data-screen-index="3" data-caption="Network IPTV — Direct HLS/DASH/RTSP/RTMP streams, M3U playlists &amp; Xtream servers">
-          <div class="phone-bezel">
-            <img
-              src="assets/screen-network.jpg"
-              alt="ABIR PLAYER Network IPTV screen showing Streams, Playlists, Xtream, and Open Stream URL"
-              width="360"
-              height="780"
-              loading="lazy"
-              decoding="async"
-            />
-          </div>
-          <figcaption>
-            <strong>Network &amp; IPTV</strong>
-            <span>Xtream, M3U, HLS, DASH &amp; RTSP</span>
-          </figcaption>
-        </figure>
+            <figure class="phone-shot is-focused" data-screen-index="2" data-caption="Home — Continue Watching, Video to Audio Studio &amp; Quick Media Hub">
+              <div class="photo-card">
+                <img
+                  src="assets/screen-home.jpg"
+                  alt="ABIR PLAYER Home screen showing Continue Watching, Video to Audio Studio, Music, Videos, and Network IPTV"
+                  width="360"
+                  height="740"
+                  loading="eager"
+                  decoding="async"
+                  draggable="false"
+                />
+              </div>
+              <figcaption>
+                <strong>Home Hub</strong>
+                <span>Continue Watching &amp; Studio</span>
+              </figcaption>
+            </figure>
 
-        <figure class="phone-shot" data-screen-index="4" data-caption="Media Downloader — Share links straight to ABIR PLAYER or paste URLs for MP4/Audio">
-          <div class="phone-bezel">
-            <img
-              src="assets/screen-downloader.jpg"
-              alt="ABIR PLAYER Media Downloader screen with URL paste and fetch controls"
-              width="360"
-              height="780"
-              loading="lazy"
-              decoding="async"
-            />
+            <figure class="phone-shot" data-screen-index="3" data-caption="Network IPTV — Direct HLS/DASH/RTSP/RTMP streams, M3U playlists &amp; Xtream servers">
+              <div class="photo-card">
+                <img
+                  src="assets/screen-network.jpg"
+                  alt="ABIR PLAYER Network IPTV screen showing Streams, Playlists, Xtream, and Open Stream URL"
+                  width="360"
+                  height="740"
+                  loading="eager"
+                  decoding="async"
+                  draggable="false"
+                />
+              </div>
+              <figcaption>
+                <strong>Network &amp; IPTV</strong>
+                <span>Xtream, M3U &amp; Live Streams</span>
+              </figcaption>
+            </figure>
+
+            <figure class="phone-shot" data-screen-index="4" data-caption="Media Downloader — Share links straight to ABIR PLAYER or paste URLs for MP4/Audio">
+              <div class="photo-card">
+                <img
+                  src="assets/screen-downloader.jpg"
+                  alt="ABIR PLAYER Media Downloader screen with URL paste and fetch controls"
+                  width="360"
+                  height="740"
+                  loading="eager"
+                  decoding="async"
+                  draggable="false"
+                />
+              </div>
+              <figcaption>
+                <strong>Media Downloader</strong>
+                <span>Share Links &amp; Queue</span>
+              </figcaption>
+            </figure>
           </div>
-          <figcaption>
-            <strong>Media Downloader</strong>
-            <span>Share Links &amp; Background Queue</span>
-          </figcaption>
-        </figure>
+        </div>
+
+        <button type="button" id="carousel-next" class="carousel-arrow carousel-next" aria-label="Next screenshot">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M9 18l6-6-6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
       </div>
 
       <p id="active-screen-caption" class="screen-caption-bar">
-        Home — Continue Watching, Video to Audio Studio &amp; Quick Media Hub · Tap any screenshot to zoom
+        Home — Continue Watching, Video to Audio Studio &amp; Quick Media Hub · Tap center photo to zoom
       </p>
     </section>
 

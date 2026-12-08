@@ -324,41 +324,113 @@
     });
   }
 
-  // Interactive 5-Screen Carousel, Tab Sync & Lightbox
+  // Interactive 3-in-View Center-Focus Carousel, Smooth Swipe & Lightbox
   const screenTabs = Array.from(document.querySelectorAll(".screen-tab"));
   const screenShots = Array.from(document.querySelectorAll(".phone-shot"));
   const screensCarousel = document.getElementById("screens-carousel");
   const activeCaption = document.getElementById("active-screen-caption");
+  const prevBtn = document.getElementById("carousel-prev");
+  const nextBtn = document.getElementById("carousel-next");
   const lightbox = document.getElementById("screen-lightbox");
   const lightboxImg = document.getElementById("lightbox-img");
   const lightboxCaption = document.getElementById("lightbox-caption");
   const lightboxClose = document.getElementById("lightbox-close");
 
-  function setActiveScreen(index, scrollIntoView) {
+  let activeIndex = 2; // Start centered on Home (index 2) so 3 photos appear at once
+  let scrollRafId = null;
+
+  function setFocusedMetadata(index) {
     if (index < 0 || index >= screenShots.length) return;
+    activeIndex = index;
+
     screenTabs.forEach((tab, idx) => {
       const selected = idx === index;
       tab.classList.toggle("is-active", selected);
       tab.setAttribute("aria-selected", selected ? "true" : "false");
     });
+
     screenShots.forEach((shot, idx) => {
       shot.classList.toggle("is-focused", idx === index);
     });
+
     const targetShot = screenShots[index];
     const caption = targetShot.getAttribute("data-caption") || "";
     if (activeCaption && caption) {
-      activeCaption.textContent = `${caption} · Tap any screenshot to zoom`;
+      activeCaption.textContent = `${caption} · Tap center photo to zoom`;
     }
-    if (scrollIntoView && screensCarousel && screensCarousel.scrollWidth > screensCarousel.clientWidth) {
-      targetShot.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+
+    if (prevBtn) prevBtn.disabled = index <= 0;
+    if (nextBtn) nextBtn.disabled = index >= screenShots.length - 1;
+  }
+
+  function updateCarouselTransforms() {
+    scrollRafId = null;
+    if (!screensCarousel || screenShots.length === 0) return;
+
+    const carouselCenter = screensCarousel.scrollLeft + screensCarousel.clientWidth / 2;
+    const firstWidth = screenShots[0].offsetWidth || 200;
+    const secondLeft = screenShots[1] ? screenShots[1].offsetLeft : firstWidth;
+    const stepDistance = Math.max(firstWidth, secondLeft - screenShots[0].offsetLeft);
+
+    let closestIdx = activeIndex;
+    let closestDist = Infinity;
+
+    screenShots.forEach((shot, idx) => {
+      const cardCenter = shot.offsetLeft + shot.offsetWidth / 2;
+      const dist = Math.abs(cardCenter - carouselCenter);
+      if (dist < closestDist) {
+        closestDist = dist;
+        closestIdx = idx;
+      }
+      const norm = Math.min(1, dist / stepDistance);
+      const focusWeight = 1 - norm;
+      const scale = 0.84 + 0.2 * focusWeight;
+      const opacity = 0.66 + 0.34 * focusWeight;
+      shot.style.transform = `scale(${scale.toFixed(4)})`;
+      shot.style.opacity = opacity.toFixed(3);
+      shot.style.zIndex = focusWeight > 0.55 ? "3" : "1";
+    });
+
+    if (closestIdx !== activeIndex) {
+      setFocusedMetadata(closestIdx);
     }
+  }
+
+  function scheduleTransformUpdate() {
+    if (scrollRafId !== null) return;
+    scrollRafId = requestAnimationFrame(updateCarouselTransforms);
+  }
+
+  function scrollToScreen(index, smooth = true) {
+    if (!screensCarousel || index < 0 || index >= screenShots.length) return;
+    const target = screenShots[index];
+    const targetLeft =
+      target.offsetLeft + target.offsetWidth / 2 - screensCarousel.clientWidth / 2;
+    screensCarousel.scrollTo({
+      left: Math.max(0, targetLeft),
+      behavior: smooth ? "smooth" : "auto"
+    });
+    setFocusedMetadata(index);
+    scheduleTransformUpdate();
   }
 
   screenTabs.forEach((tab, idx) => {
     tab.addEventListener("click", () => {
-      setActiveScreen(idx, true);
+      scrollToScreen(idx, true);
     });
   });
+
+  if (prevBtn) {
+    prevBtn.addEventListener("click", () => {
+      scrollToScreen(Math.max(0, activeIndex - 1), true);
+    });
+  }
+
+  if (nextBtn) {
+    nextBtn.addEventListener("click", () => {
+      scrollToScreen(Math.min(screenShots.length - 1, activeIndex + 1), true);
+    });
+  }
 
   function openLightbox(shot) {
     if (!lightbox || !lightboxImg || !lightboxCaption) return;
@@ -375,10 +447,60 @@
     lightbox.hidden = true;
   }
 
+  // Smooth desktop pointer drag + distinction between drag and click
+  let isPointerDown = false;
+  let dragMoved = false;
+  let dragStartX = 0;
+  let dragStartScroll = 0;
+
+  if (screensCarousel) {
+    screensCarousel.addEventListener("scroll", scheduleTransformUpdate, { passive: true });
+
+    screensCarousel.addEventListener("pointerdown", (e) => {
+      if (e.pointerType !== "mouse") return;
+      isPointerDown = true;
+      dragMoved = false;
+      dragStartX = e.clientX;
+      dragStartScroll = screensCarousel.scrollLeft;
+      screensCarousel.classList.add("is-dragging");
+    });
+
+    window.addEventListener("pointermove", (e) => {
+      if (!isPointerDown || !screensCarousel) return;
+      const dx = e.clientX - dragStartX;
+      if (Math.abs(dx) > 6) {
+        dragMoved = true;
+      }
+      if (dragMoved) {
+        screensCarousel.scrollLeft = dragStartScroll - dx;
+      }
+    });
+
+    window.addEventListener("pointerup", () => {
+      if (!isPointerDown || !screensCarousel) return;
+      isPointerDown = false;
+      screensCarousel.classList.remove("is-dragging");
+      if (dragMoved) {
+        scrollToScreen(activeIndex, true);
+      }
+    });
+
+    window.addEventListener("resize", () => {
+      scrollToScreen(activeIndex, false);
+    });
+  }
+
   screenShots.forEach((shot, idx) => {
     shot.addEventListener("click", () => {
-      setActiveScreen(idx, false);
-      openLightbox(shot);
+      if (dragMoved) {
+        dragMoved = false;
+        return;
+      }
+      if (idx === activeIndex) {
+        openLightbox(shot);
+      } else {
+        scrollToScreen(idx, true);
+      }
     });
   });
 
@@ -395,6 +517,9 @@
       closeLightbox();
     }
   });
+
+  // Initialize centered on Home immediately without animation
+  scrollToScreen(activeIndex, false);
 
   // Smooth Scroll Reveal using IntersectionObserver
   const revealNodes = Array.from(document.querySelectorAll(".reveal"));

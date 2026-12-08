@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ABIR PLAYER — Liquid Glass Media &amp; IPTV Player</title>
+  <title>ABIR PLAYER — Pure AMOLED Media, YouTube &amp; IPTV Player</title>
   <meta
     name="description"
-    content="Download ABIR PLAYER for Android. Pure AMOLED Liquid Glass media &amp; IPTV player with tactile haptic menus, multi-select batch actions, live Xtream &amp; M3U editing, 4K FFmpeg playback, Video-to-Audio converter, and Private Vault."
+    content="Download ABIR PLAYER for Android. Pure AMOLED Liquid Glass media, YouTube downloader &amp; IPTV player with 4K playback, Video-to-Audio studio, Private Vault, and In-App Auto-Updates."
   />
   <meta name="theme-color" content="#000000" />
   <link rel="icon" type="image/jpeg" href="assets/logo.jpg" />
@@ -19,25 +19,37 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="amoled-backdrop" aria-hidden="true">
-    <span class="ambient-glow glow-top"></span>
-    <span class="ambient-glow glow-left"></span>
-    <span class="ambient-glow glow-right"></span>
-  </div>
+  <!-- Lightweight static AMOLED radial backdrop (zero GPU blur filters for 120Hz scroll) -->
+  <div class="amoled-backdrop" aria-hidden="true"></div>
 
-  <!-- Dynamic-Island Floating Liquid Glass Toast -->
+  <!-- Dynamic-Island Floating Toast -->
   <div id="glass-toast" class="glass-toast" role="status" aria-live="polite" hidden>
     <span class="toast-dot" aria-hidden="true"></span>
     <span id="glass-toast-text">Copied to clipboard</span>
   </div>
 
+  <!-- Screenshot Lightbox Modal -->
+  <div id="screen-lightbox" class="lightbox" hidden role="dialog" aria-modal="true" aria-label="App screenshot preview">
+    <button id="lightbox-close" type="button" class="lightbox-close" aria-label="Close preview">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+      </svg>
+    </button>
+    <div class="lightbox-frame">
+      <img id="lightbox-img" src="assets/screen-home.jpg" alt="ABIR PLAYER Preview" />
+      <p id="lightbox-caption" class="lightbox-caption"></p>
+    </div>
+  </div>
+
   <header class="navbar-wrap">
-    <nav class="navbar glass-pill" aria-label="Primary navigation">
+    <nav class="navbar" aria-label="Primary navigation">
       <a href="#top" class="brand">
-        <img src="assets/logo.jpg" alt="ABIR PLAYER Icon" />
+        <img src="assets/logo.jpg" alt="ABIR PLAYER Icon" width="34" height="34" />
         <span>ABIR PLAYER</span>
       </a>
       <div class="nav-links">
+        <a href="#screenshots">Screens</a>
+        <a href="#youtube-downloader">Downloader</a>
         <a href="#features">Features</a>
         <a href="#whats-new">What's New</a>
         <a href="#install">Install</a>
@@ -54,15 +66,17 @@
   </header>
 
   <main id="top" class="container">
-    <!-- Minimal Centered AMOLED Liquid Glass Hero -->
+    <!-- Minimal Centered AMOLED Hero -->
     <section class="hero">
       <div class="hero-center">
         <div class="app-icon-stage">
-          <div class="icon-halo" aria-hidden="true"></div>
           <img
             src="assets/logo.jpg"
             alt="ABIR PLAYER App Logo"
             class="hero-app-icon"
+            width="92"
+            height="92"
+            decoding="async"
           />
         </div>
 
@@ -73,9 +87,8 @@
 
         <h1>ABIR PLAYER</h1>
         <p class="hero-sub">
-          Pure AMOLED Liquid Glass media &amp; IPTV player for Android. Stream 4K H.265 videos,
-          lossless music, Xtream Codes &amp; M3U playlists with crisp haptic menus, live server editing,
-          and built-in auto-updates.
+          Pure AMOLED media, YouTube &amp; IPTV player for Android. Stream 4K videos, lossless music,
+          Xtream &amp; M3U playlists, and download videos in the background with silky-smooth Liquid Glass UI.
         </p>
 
         <div class="hero-actions">
@@ -136,49 +149,119 @@
           <span class="meta-chip" id="release-date-meta">Direct APK · Auto-Update Ready</span>
         </div>
       </div>
+    </section>
 
-      <!-- Showcase Glass Card -->
-      <div class="showcase-shell glass-surface">
-        <div class="showcase-banner">
-          <img src="assets/banner.jpg" alt="ABIR PLAYER Obsidian Showcase" />
-          <div class="showcase-overlay">
-            <div class="showcase-identity">
-              <img src="assets/logo.jpg" alt="ABIR PLAYER Emblem" class="showcase-logo" />
-              <div>
-                <div class="showcase-title">ABIR PLAYER</div>
-                <div class="showcase-sub">Obsidian Liquid Glass · Heavy Haptics · Live IPTV</div>
-              </div>
-            </div>
-            <span class="showcase-chip">Universal Build</span>
-          </div>
-        </div>
-
-        <div class="showcase-pills">
-          <div class="mini-glass-tile">
-            <strong>3-Dot &amp; Hold Glass</strong>
-            <span>Translucent rounded menus with crisp haptic feedback</span>
-          </div>
-          <div class="mini-glass-tile">
-            <strong>Multi-Select Delete</strong>
-            <span>Batch pick tracks, videos, M3U &amp; Xtream servers</span>
-          </div>
-          <div class="mini-glass-tile">
-            <strong>Live Server Editor</strong>
-            <span>Update link, name, username &amp; password anytime</span>
-          </div>
-          <div class="mini-glass-tile">
-            <strong>In-App Auto Update</strong>
-            <span>One-tap Settings check with live progress sheet</span>
-          </div>
-        </div>
+    <!-- Real App Screenshots Showcase (Lyrically-style clean interactive gallery) -->
+    <section id="screenshots" class="screens-section reveal">
+      <div class="section-header centered">
+        <span class="eyebrow">INSIDE THE APP</span>
+        <h2>Crafted for Pure OLED Black</h2>
+        <p>Swipe or tap any screen below to explore ABIR PLAYER across music, 4K video, IPTV, and media archiving.</p>
       </div>
+
+      <div class="screen-tabs" role="tablist" aria-label="App screen selector">
+        <button type="button" class="screen-tab is-active" data-screen="0" role="tab" aria-selected="true">Home</button>
+        <button type="button" class="screen-tab" data-screen="1" role="tab" aria-selected="false">Music</button>
+        <button type="button" class="screen-tab" data-screen="2" role="tab" aria-selected="false">Videos</button>
+        <button type="button" class="screen-tab" data-screen="3" role="tab" aria-selected="false">Network IPTV</button>
+        <button type="button" class="screen-tab" data-screen="4" role="tab" aria-selected="false">Downloader</button>
+      </div>
+
+      <div class="screens-carousel" id="screens-carousel">
+        <figure class="phone-shot is-focused" data-screen-index="0" data-caption="Home — Continue Watching, Video to Audio Studio &amp; Quick Media Hub">
+          <div class="phone-bezel">
+            <img
+              src="assets/screen-home.jpg"
+              alt="ABIR PLAYER Home screen showing Continue Watching, Video to Audio Studio, Music, Videos, and Network IPTV"
+              width="360"
+              height="780"
+              loading="eager"
+              decoding="async"
+            />
+          </div>
+          <figcaption>
+            <strong>Home Hub</strong>
+            <span>Continue Watching &amp; Audio Studio</span>
+          </figcaption>
+        </figure>
+
+        <figure class="phone-shot" data-screen-index="1" data-caption="Music Library — 777+ tracks, Liked Songs, Playlists, Albums &amp; instant sort">
+          <div class="phone-bezel">
+            <img
+              src="assets/screen-music.jpg"
+              alt="ABIR PLAYER Music Library screen showing Liked, Playlists, On your device, Albums, and track filters"
+              width="360"
+              height="780"
+              loading="lazy"
+              decoding="async"
+            />
+          </div>
+          <figcaption>
+            <strong>Music Library</strong>
+            <span>Tracks, Albums, Artists &amp; Playlists</span>
+          </figcaption>
+        </figure>
+
+        <figure class="phone-shot" data-screen-index="2" data-caption="Videos — Folder explorer, 1080p/1600p quality badges &amp; Private Vault access">
+          <div class="phone-bezel">
+            <img
+              src="assets/screen-videos.jpg"
+              alt="ABIR PLAYER Videos screen showing 278 videos, resolution badges, and Private Vault lock"
+              width="360"
+              height="780"
+              loading="lazy"
+              decoding="async"
+            />
+          </div>
+          <figcaption>
+            <strong>4K Video Browser</strong>
+            <span>Folders, Resolution Tags &amp; Vault</span>
+          </figcaption>
+        </figure>
+
+        <figure class="phone-shot" data-screen-index="3" data-caption="Network IPTV — Direct HLS/DASH/RTSP/RTMP streams, M3U playlists &amp; Xtream servers">
+          <div class="phone-bezel">
+            <img
+              src="assets/screen-network.jpg"
+              alt="ABIR PLAYER Network IPTV screen showing Streams, Playlists, Xtream, and Open Stream URL"
+              width="360"
+              height="780"
+              loading="lazy"
+              decoding="async"
+            />
+          </div>
+          <figcaption>
+            <strong>Network &amp; IPTV</strong>
+            <span>Xtream, M3U, HLS, DASH &amp; RTSP</span>
+          </figcaption>
+        </figure>
+
+        <figure class="phone-shot" data-screen-index="4" data-caption="Media Downloader — Share links straight to ABIR PLAYER or paste URLs for MP4/Audio">
+          <div class="phone-bezel">
+            <img
+              src="assets/screen-downloader.jpg"
+              alt="ABIR PLAYER Media Downloader screen with URL paste and fetch controls"
+              width="360"
+              height="780"
+              loading="lazy"
+              decoding="async"
+            />
+          </div>
+          <figcaption>
+            <strong>Media Downloader</strong>
+            <span>Share Links &amp; Background Queue</span>
+          </figcaption>
+        </figure>
+      </div>
+
+      <p id="active-screen-caption" class="screen-caption-bar">
+        Home — Continue Watching, Video to Audio Studio &amp; Quick Media Hub · Tap any screenshot to zoom
+      </p>
     </section>
 
     <!-- Download Any YouTube Videos Spotlight -->
-    <section id="youtube-downloader" class="yt-section">
-      <div class="yt-spotlight glass-surface">
-        <div class="yt-glow-accent" aria-hidden="true"></div>
-
+    <section id="youtube-downloader" class="yt-section reveal">
+      <div class="yt-spotlight surface-card">
         <div class="yt-spotlight-content">
           <div class="yt-badge">
             <span class="yt-badge-icon" aria-hidden="true">
@@ -190,33 +273,32 @@
             <span>YOUTUBE VIDEO DOWNLOADER</span>
           </div>
 
-          <h2>Download Any YouTube Videos</h2>
+          <h2>Download &amp; Share Any YouTube Link</h2>
           <p class="yt-lead">
-            Paste any YouTube link inside ABIR PLAYER to inspect HD, Full HD &amp; 4K formats or audio streams,
-            merge video and audio automatically into MP4, and keep downloading smoothly in the background.
+            Share any YouTube link straight into ABIR PLAYER or paste a URL to inspect HD, Full HD &amp; 4K formats
+            or audio streams, auto-merge into MP4 on-device, and manage tasks on a dedicated Running Downloads screen.
           </p>
 
           <div class="yt-feature-pills">
             <div class="yt-mini-pill">
               <strong>Up to 4K &amp; Audio</strong>
-              <span>Pick MP4 video qualities or audio-only streams</span>
+              <span>Pick MP4 qualities or crisp M4A audio streams</span>
             </div>
             <div class="yt-mini-pill">
-              <strong>Chunked Fast Engine</strong>
-              <span>Auto-merges video + audio cleanly on device</span>
+              <strong>Share-to-ABIR</strong>
+              <span>Tap Share in YouTube to fetch formats automatically</span>
             </div>
             <div class="yt-mini-pill">
-              <strong>Background &amp; Resume</strong>
-              <span>Continues with screen off &amp; after app swipe</span>
+              <strong>Running Downloads Page</strong>
+              <span>Pause, resume &amp; track progress in the background</span>
             </div>
           </div>
         </div>
 
         <div class="yt-visual-card">
           <div class="yt-logo-stage">
-            <div class="yt-logo-halo" aria-hidden="true"></div>
             <div class="yt-logo-box" aria-label="YouTube Logo">
-              <svg width="68" height="48" viewBox="0 0 68 48" fill="none" aria-hidden="true">
+              <svg width="64" height="45" viewBox="0 0 68 48" fill="none" aria-hidden="true">
                 <path
                   d="M66.52 7.74C65.74 4.81 63.44 2.51 60.51 1.73C55.21 0.31 34 0.31 34 0.31C34 0.31 12.79 0.31 7.49 1.73C4.56 2.51 2.26 4.81 1.48 7.74C0.06 13.04 0.06 24.1 0.06 24.1C0.06 24.1 0.06 35.16 1.48 40.46C2.26 43.39 4.56 45.69 7.49 46.47C12.79 47.89 34 47.89 34 47.89C34 47.89 55.21 47.89 60.51 46.47C63.44 45.69 65.74 43.39 66.52 40.46C67.94 35.16 67.94 24.1 67.94 24.1C67.94 24.1 67.94 13.04 66.52 7.74Z"
                   fill="#FF0033"
@@ -254,15 +336,15 @@
     </section>
 
     <!-- Bento Features -->
-    <section id="features">
+    <section id="features" class="reveal">
       <div class="section-header">
         <span class="eyebrow">DESIGNED FOR FLUIDITY</span>
         <h2>Built Around Pure AMOLED Liquid Glass</h2>
-        <p>True #000000 black depth, luminous glass pills, smooth animations, and responsive tactile haptics.</p>
+        <p>True #000000 black depth, responsive haptics, zero bloat, and fast hardware-accelerated playback.</p>
       </div>
 
       <div class="bento-grid">
-        <article class="bento-card glass-surface bento-wide">
+        <article class="bento-card surface-card bento-wide">
           <div class="feature-icon" aria-hidden="true">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
               <circle cx="12" cy="5" r="1.8" fill="currentColor" />
@@ -271,20 +353,20 @@
             </svg>
           </div>
           <h3>Translucent 3-Dot &amp; Press-and-Hold Menus</h3>
-          <p>Tap any 3-dot button or press and hold a song, video, playlist, or server to open a rounded translucent Liquid Glass menu paired with tactile haptic vibration.</p>
+          <p>Tap any 3-dot button or press and hold a song, video, playlist, or server to open a crisp Liquid Glass menu paired with tactile haptic vibration.</p>
         </article>
 
-        <article class="bento-card glass-surface">
+        <article class="bento-card surface-card">
           <div class="feature-icon" aria-hidden="true">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
               <path d="M5 7h14M9 7V5h6v2m-7 4v6m4-6v6m4-6v6M7 7l1 13h8l1-13" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </div>
-          <h3>Multi-Select Batch Delete</h3>
+          <h3>Multi-Select Batch Actions</h3>
           <p>Select multiple tracks, videos, channels, or Xtream servers at once for instant playlist curation, vault hiding, or clean deletion.</p>
         </article>
 
-        <article class="bento-card glass-surface">
+        <article class="bento-card surface-card">
           <div class="feature-icon" aria-hidden="true">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
               <path d="M4 20h4l10.5-10.5a2.1 2.1 0 00-3-3L5 17v3z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" />
@@ -294,7 +376,7 @@
           <p>Modify Xtream server name, host link, username, password, M3U URLs, or custom playlist cover artwork directly in place.</p>
         </article>
 
-        <article class="bento-card glass-surface">
+        <article class="bento-card surface-card">
           <div class="feature-icon" aria-hidden="true">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
               <path d="M9 18V6l10-2v12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
@@ -306,33 +388,33 @@
           <p>Extract crisp M4A or WAV audio from local videos and play AC3, EAC3, DTS, TrueHD, HLS, DASH, RTSP &amp; RTMP streams effortlessly.</p>
         </article>
 
-        <article class="bento-card glass-surface bento-wide">
+        <article class="bento-card surface-card bento-wide">
           <div class="feature-icon" aria-hidden="true">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
               <rect x="5" y="11" width="14" height="10" rx="2" stroke="currentColor" stroke-width="2" />
               <path d="M8 11V7a4 4 0 118 0v4" stroke="currentColor" stroke-width="2" />
             </svg>
           </div>
-          <h3>Private Vault, Dual Themes &amp; Top Floating Pop-ups</h3>
-          <p>Protect private videos with PIN, Pattern, Password, or Biometrics, switch smoothly between glowing Dark and crisp Light Liquid Glass modes, and enjoy top Dynamic-Island status alerts.</p>
+          <h3>Private Vault, Keep-Screen-On &amp; Floating Alerts</h3>
+          <p>Protect private videos with PIN, Pattern, Password, or Biometrics, keep your screen awake during playback, and enjoy subtle top Dynamic-Island alerts.</p>
         </article>
       </div>
     </section>
 
     <!-- What's New & 3-Step Install -->
-    <section id="whats-new">
+    <section id="whats-new" class="reveal">
       <div class="split-grid">
-        <div class="panel-card glass-surface">
+        <div class="panel-card surface-card">
           <span class="eyebrow">WHAT'S NEW</span>
           <h2 id="changelog-title">Latest Release Highlights</h2>
           <p class="panel-sub">
             Automatically synced with the newest GitHub Release — zero manual page updates required.
           </p>
           <ul id="changelog-list" class="whats-new-list">
-            <li>Pure AMOLED Dark &amp; Light Liquid Glass redesign with Poppins bold typography</li>
-            <li>Dynamic-Island top floating pop-ups with heavy tactile haptic feedback</li>
-            <li>Translucent 3-dot &amp; press-and-hold menus across songs, videos &amp; servers</li>
-            <li>Multi-select batch delete and live Xtream / M3U credential editing</li>
+            <li>Share-to-ABIR: send any YouTube or web link straight into the Media Downloader</li>
+            <li>Dedicated Running Downloads page with live progress, pause, resume &amp; cancel</li>
+            <li>Keep-Screen-On during video playback &amp; smoother R8-optimized performance</li>
+            <li>YouTube MP4 &amp; Audio downloads via NewPipeExtractor with background merging</li>
             <li>Full-screen In-App Auto-Updater powered by GitHub Releases</li>
           </ul>
           <div class="panel-actions">
@@ -342,7 +424,7 @@
           </div>
         </div>
 
-        <div id="install" class="panel-card glass-surface">
+        <div id="install" class="panel-card surface-card">
           <span class="eyebrow">QUICK SETUP</span>
           <h2>Install in 3 Simple Steps</h2>
           <p class="panel-sub">

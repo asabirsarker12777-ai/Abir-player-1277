@@ -10,10 +10,10 @@
   const CACHE_KEY = "abir_latest_release_1277_amoled";
 
   const DEFAULT_NOTES = [
-    "Pure AMOLED Dark & Light Liquid Glass redesign with Poppins bold typography",
-    "Dynamic-Island top floating pop-ups with heavy tactile haptic feedback",
-    "Translucent 3-dot & press-and-hold menus across songs, videos & servers",
-    "Multi-select batch delete and live Xtream / M3U credential editing",
+    "Share-to-ABIR: send any YouTube or web link straight into the Media Downloader",
+    "Dedicated Running Downloads page with live progress, pause, resume & cancel",
+    "Keep-Screen-On during video playback & smoother R8-optimized performance",
+    "YouTube MP4 & Audio downloads via NewPipeExtractor with background merging",
     "Full-screen In-App Auto-Updater powered by GitHub Releases"
   ];
 
@@ -21,10 +21,11 @@
     apkUrl: LATEST_RELEASE_PAGE,
     mirrorUrl: RELEASES_PAGE,
     apkName: "app-debug.apk",
-    sizeBytes: 0,
     publishedAt: "",
     notes: DEFAULT_NOTES
   };
+
+  document.documentElement.classList.add("js-ready");
 
   const releaseBadge = document.getElementById("release-badge");
   const navDownloadBtn = document.getElementById("nav-download-btn");
@@ -57,7 +58,7 @@
         if (!glassToast.classList.contains("show")) {
           glassToast.hidden = true;
         }
-      }, 260);
+      }, 240);
     }, 2400);
   }
 
@@ -81,7 +82,6 @@
     });
   }
 
-  // Strip technical updater metadata (like versionCode: 6) and version strings so the website stays version-free
   function parseCleanChangelogLines(rawBody) {
     if (!rawBody || typeof rawBody !== "string") return DEFAULT_NOTES;
     const cleaned = rawBody
@@ -226,7 +226,6 @@
           apkUrl: apkAsset.browser_download_url,
           mirrorUrl: release.html_url || RELEASES_PAGE,
           apkName: apkAsset.name,
-          sizeBytes: Number(apkAsset.size) || 0,
           publishedAt: release.published_at || "",
           notes: parseCleanChangelogLines(release.body || "")
         }
@@ -246,7 +245,6 @@
         apkUrl: data.apkUrl,
         mirrorUrl: data.fallbackApkUrl || RELEASES_PAGE,
         apkName: "app-debug.apk",
-        sizeBytes: Number(data.sizeBytes) || 0,
         publishedAt: "",
         notes: parseCleanChangelogLines(data.changelog || "")
       };
@@ -324,6 +322,97 @@
         window.prompt("Copy this URL for In-App Updates:", REPO_URL);
       }
     });
+  }
+
+  // Interactive 5-Screen Carousel, Tab Sync & Lightbox
+  const screenTabs = Array.from(document.querySelectorAll(".screen-tab"));
+  const screenShots = Array.from(document.querySelectorAll(".phone-shot"));
+  const screensCarousel = document.getElementById("screens-carousel");
+  const activeCaption = document.getElementById("active-screen-caption");
+  const lightbox = document.getElementById("screen-lightbox");
+  const lightboxImg = document.getElementById("lightbox-img");
+  const lightboxCaption = document.getElementById("lightbox-caption");
+  const lightboxClose = document.getElementById("lightbox-close");
+
+  function setActiveScreen(index, scrollIntoView) {
+    if (index < 0 || index >= screenShots.length) return;
+    screenTabs.forEach((tab, idx) => {
+      const selected = idx === index;
+      tab.classList.toggle("is-active", selected);
+      tab.setAttribute("aria-selected", selected ? "true" : "false");
+    });
+    screenShots.forEach((shot, idx) => {
+      shot.classList.toggle("is-focused", idx === index);
+    });
+    const targetShot = screenShots[index];
+    const caption = targetShot.getAttribute("data-caption") || "";
+    if (activeCaption && caption) {
+      activeCaption.textContent = `${caption} · Tap any screenshot to zoom`;
+    }
+    if (scrollIntoView && screensCarousel && screensCarousel.scrollWidth > screensCarousel.clientWidth) {
+      targetShot.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+    }
+  }
+
+  screenTabs.forEach((tab, idx) => {
+    tab.addEventListener("click", () => {
+      setActiveScreen(idx, true);
+    });
+  });
+
+  function openLightbox(shot) {
+    if (!lightbox || !lightboxImg || !lightboxCaption) return;
+    const img = shot.querySelector("img");
+    if (!img) return;
+    lightboxImg.src = img.src;
+    lightboxImg.alt = img.alt;
+    lightboxCaption.textContent = shot.getAttribute("data-caption") || "";
+    lightbox.hidden = false;
+  }
+
+  function closeLightbox() {
+    if (!lightbox) return;
+    lightbox.hidden = true;
+  }
+
+  screenShots.forEach((shot, idx) => {
+    shot.addEventListener("click", () => {
+      setActiveScreen(idx, false);
+      openLightbox(shot);
+    });
+  });
+
+  if (lightboxClose) {
+    lightboxClose.addEventListener("click", closeLightbox);
+  }
+  if (lightbox) {
+    lightbox.addEventListener("click", (e) => {
+      if (e.target === lightbox) closeLightbox();
+    });
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && lightbox && !lightbox.hidden) {
+      closeLightbox();
+    }
+  });
+
+  // Smooth Scroll Reveal using IntersectionObserver
+  const revealNodes = Array.from(document.querySelectorAll(".reveal"));
+  if ("IntersectionObserver" in window && revealNodes.length > 0) {
+    const observer = new IntersectionObserver(
+      (entries, obs) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("is-visible");
+            obs.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.08, rootMargin: "0px 0px -24px 0px" }
+    );
+    revealNodes.forEach((node) => observer.observe(node));
+  } else {
+    revealNodes.forEach((node) => node.classList.add("is-visible"));
   }
 
   loadLatestRelease();

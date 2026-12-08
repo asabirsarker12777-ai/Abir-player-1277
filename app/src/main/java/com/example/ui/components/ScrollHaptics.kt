@@ -74,14 +74,24 @@ private fun performBoundaryVibration(context: Context, haptic: HapticFeedback) {
     )
 }
 
+@Volatile
+private var cachedVibrator: Vibrator? = null
+@Volatile
+private var vibratorResolved: Boolean = false
+
 private fun resolveVibrator(context: Context): Vibrator? {
-    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+    if (vibratorResolved) return cachedVibrator
+    val appCtx = context.applicationContext ?: context
+    val vib = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val vm = appCtx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
         vm?.defaultVibrator
     } else {
         @Suppress("DEPRECATION")
-        context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        appCtx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
     }
+    cachedVibrator = vib
+    vibratorResolved = true
+    return vib
 }
 
 private fun dispatchVibrationEffect(vibrator: Vibrator, effect: VibrationEffect) {
@@ -181,12 +191,13 @@ fun rememberBoundaryVibrationState(): Pair<LazyListState, NestedScrollConnection
         var prevCanForward = listState.canScrollForward
 
         snapshotFlow {
-            Triple(
-                listState.isScrollInProgress,
-                listState.canScrollBackward,
-                listState.canScrollForward
-            )
-        }.collect { (isScrolling, canBackward, canForward) ->
+            (if (listState.isScrollInProgress) 1 else 0) or
+                (if (listState.canScrollBackward) 2 else 0) or
+                (if (listState.canScrollForward) 4 else 0)
+        }.collect { mask ->
+            val isScrolling = (mask and 1) != 0
+            val canBackward = (mask and 2) != 0
+            val canForward = (mask and 4) != 0
             val isScrollable = canBackward || canForward
             if ((isScrolling || wasScrolling) && isScrollable) {
                 val hitTop = prevCanBackward && !canBackward
@@ -258,12 +269,13 @@ fun rememberBoundaryGridVibrationState(): Pair<LazyGridState, NestedScrollConnec
         var prevCanForward = gridState.canScrollForward
 
         snapshotFlow {
-            Triple(
-                gridState.isScrollInProgress,
-                gridState.canScrollBackward,
-                gridState.canScrollForward
-            )
-        }.collect { (isScrolling, canBackward, canForward) ->
+            (if (gridState.isScrollInProgress) 1 else 0) or
+                (if (gridState.canScrollBackward) 2 else 0) or
+                (if (gridState.canScrollForward) 4 else 0)
+        }.collect { mask ->
+            val isScrolling = (mask and 1) != 0
+            val canBackward = (mask and 2) != 0
+            val canForward = (mask and 4) != 0
             val isScrollable = canBackward || canForward
             if ((isScrolling || wasScrolling) && isScrollable) {
                 val hitTop = prevCanBackward && !canBackward

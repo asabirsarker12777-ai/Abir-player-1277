@@ -40,6 +40,7 @@ import com.example.model.AudioTrack
 import com.example.model.BackgroundPreset
 import com.example.model.DownloadMediaType
 import com.example.model.DownloadOption
+import com.example.model.DownloadStatus
 import com.example.model.InspectedMediaInfo
 import com.example.model.PlaybackEngine
 import com.example.model.PrivateLockType
@@ -63,7 +64,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
@@ -87,14 +90,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val settings: StateFlow<PlayerSettings> = repository.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PlayerSettings())
 
+    private val musicSortSpec = settings
+        .map { it.musicSortField to it.musicSortAscending }
+        .distinctUntilChanged()
+
+    private val videoSortSpec = settings
+        .map { it.videoSortField to it.videoSortAscending }
+        .distinctUntilChanged()
+
     val audioTracks: StateFlow<List<AudioTrack>> = combine(
         repository.audioTracks,
-        settings
-    ) { tracks, prefs ->
-        sortAudioTracks(tracks, prefs.musicSortField, prefs.musicSortAscending)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        musicSortSpec
+    ) { tracks, (field, ascending) ->
+        sortAudioTracks(tracks, field, ascending)
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val audioPlaybackState: StateFlow<AudioPlaybackState> = audioController.state
+
+    val activeTrackUri: StateFlow<String?> = audioPlaybackState
+        .map { it.currentTrack?.uri }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val hasMiniPlayerTrack: StateFlow<Boolean> = activeTrackUri
+        .map { it != null }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val albums: StateFlow<List<AlbumSummary>> = audioTracks.map { tracks ->
         tracks.groupBy { it.albumId to it.album }
@@ -109,7 +131,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             .sortedBy { it.name.lowercase() }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val artists: StateFlow<List<ArtistSummary>> = audioTracks.map { tracks ->
         tracks.groupBy { it.artist }
@@ -117,18 +140,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 ArtistSummary(
                     name = artist,
                     trackCount = items.size,
-                    albumCount = items.map { it.album }.distinct().size
+                    albumCount = items.asSequence().map { it.album }.distinct().count()
                 )
             }
             .sortedBy { it.name.lowercase() }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val videos: StateFlow<List<VideoItem>> = combine(
         repository.videos,
-        settings
-    ) { list, prefs ->
-        sortVideos(list, prefs.videoSortField, prefs.videoSortAscending)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        videoSortSpec
+    ) { list, (field, ascending) ->
+        sortVideos(list, field, ascending)
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val videoFolders: StateFlow<List<VideoFolderSummary>> = videos.map { list ->
         list.groupBy { it.bucketId to it.folderName }
@@ -140,7 +165,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             .sortedByDescending { it.videoCount }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val favoriteUris: StateFlow<Set<String>> = repository.favoriteUris
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
@@ -153,7 +179,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         favEntities.map { fav ->
             localByUri[fav.uri] ?: fav.toAudioTrack()
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val playlists: StateFlow<List<PlaylistWithTracks>> = repository.playlists
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -182,6 +209,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val downloads: StateFlow<List<DownloadItemEntity>> = repository.downloads
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val activeDownloadCount: StateFlow<Int> = repository.downloads
+        .map { list ->
+            list.count {
+                it.status == DownloadStatus.DOWNLOADING.name ||
+                    it.status == DownloadStatus.QUEUED.name ||
+                    it.status == DownloadStatus.PAUSED.name
+            }
+        }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
     val privateMedia: StateFlow<List<PrivateMediaEntity>> = repository.privateMedia
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -208,6 +247,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _isStartingDownload = MutableStateFlow(false)
     val isStartingDownload: StateFlow<Boolean> = _isStartingDownload.asStateFlow()
+
+    private val _pendingSharedUrl = MutableStateFlow<String?>(null)
+    val pendingSharedUrl: StateFlow<String?> = _pendingSharedUrl.asStateFlow()
 
     private val _activeVideoRequest = MutableStateFlow<ActiveVideoRequest?>(null)
     val activeVideoRequest: StateFlow<ActiveVideoRequest?> = _activeVideoRequest.asStateFlow()
@@ -1468,6 +1510,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _inspectError.value = null
     }
 
+    fun handleIncomingSharedText(rawText: String?) {
+        val extracted = extractValidHttpUrl(rawText) ?: return
+        _pendingSharedUrl.value = extracted
+    }
+
+    fun handleIncomingViewUri(uri: Uri?) {
+        val validated = extractValidHttpUrl(uri?.toString()) ?: return
+        _pendingSharedUrl.value = validated
+    }
+
+    fun consumePendingSharedUrl() {
+        _pendingSharedUrl.value = null
+    }
+
     fun saveDownloaderServerUrl(rawUrl: String): Boolean {
         val trimmed = rawUrl.trim()
         val resolved = if (trimmed.isEmpty()) {
@@ -1952,6 +2008,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val digest = MessageDigest.getInstance("SHA-256")
                 .digest("abir_vault:$pin".toByteArray(Charsets.UTF_8))
             return digest.joinToString("") { "%02x".format(it) }
+        }
+
+        private val HTTP_URL_REGEX = Regex("https?://[^\\s<>\"'`]+", RegexOption.IGNORE_CASE)
+
+        fun extractValidHttpUrl(raw: String?): String? {
+            if (raw.isNullOrBlank()) return null
+            val match = HTTP_URL_REGEX.find(raw) ?: return null
+            val cleaned = match.value.trimEnd('.', ',', ';', ')', ']', '"', '\'', '>')
+            val parsed = runCatching { Uri.parse(cleaned) }.getOrNull() ?: return null
+            val scheme = parsed.scheme?.lowercase() ?: return null
+            if (scheme != "http" && scheme != "https") return null
+            val host = parsed.host?.trim() ?: return null
+            if (host.isEmpty() || !host.contains('.')) return null
+            return cleaned
         }
 
         fun hashSecurityAnswer(answer: String): String {

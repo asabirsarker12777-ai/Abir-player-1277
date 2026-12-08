@@ -13,6 +13,9 @@ import com.example.data.mediastore.VideoThumbnailFetcher
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.MediaRepository
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+
 class AbirPlayerApp : Application(), ImageLoaderFactory {
 
     lateinit var repository: MediaRepository
@@ -32,13 +35,17 @@ class AbirPlayerApp : Application(), ImageLoaderFactory {
         )
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     override fun newImageLoader(): ImageLoader {
-        // Bounded memory & disk cache tuned for 4GB RAM and entry-level Android devices
+        // Bounded memory, disk cache, and IO parallelism tuned for smooth scrolling without thread contention
         return ImageLoader.Builder(this)
             .components {
                 add(AudioArtworkFetcher.Factory(this@AbirPlayerApp))
                 add(VideoThumbnailFetcher.Factory(this@AbirPlayerApp))
             }
+            .fetcherDispatcher(Dispatchers.IO.limitedParallelism(3))
+            .decoderDispatcher(Dispatchers.Default.limitedParallelism(2))
+            .allowRgb565(true)
             .memoryCache {
                 MemoryCache.Builder(this)
                     .maxSizePercent(0.15)
@@ -50,7 +57,7 @@ class AbirPlayerApp : Application(), ImageLoaderFactory {
                     .maxSizeBytes(48L * 1024 * 1024)
                     .build()
             }
-            .crossfade(true)
+            .crossfade(false)
             .build()
     }
 }

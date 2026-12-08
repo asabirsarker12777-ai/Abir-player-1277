@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -32,20 +30,18 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -98,7 +94,6 @@ fun isYouTubeVideoUrl(raw: String): Boolean {
         host.endsWith(".youtube-nocookie.com")
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DownloadsScreen(
     downloads: List<DownloadItemEntity>,
@@ -107,7 +102,10 @@ fun DownloadsScreen(
     isStartingDownload: Boolean,
     inspectError: String?,
     serverBaseUrl: String,
+    pendingSharedUrl: String? = null,
+    onConsumePendingSharedUrl: () -> Unit = {},
     onBack: () -> Unit,
+    onOpenRunningDownloads: () -> Unit,
     onFetchMedia: (String) -> Unit,
     onClearInspected: () -> Unit,
     onSaveServerUrl: (String) -> Boolean,
@@ -126,26 +124,33 @@ fun DownloadsScreen(
 
     var linkInput by remember { mutableStateOf("") }
     var showServerSettingsDialog by remember { mutableStateOf(false) }
-    var showRunningSheet by remember { mutableStateOf(false) }
     var selectedOptionId by remember(inspectedMedia?.originalUrl) {
         mutableStateOf(inspectedMedia?.options?.firstOrNull()?.id)
     }
 
-    val activeDownloads = remember(downloads) {
-        downloads.filter {
+    LaunchedEffect(pendingSharedUrl) {
+        val url = pendingSharedUrl ?: return@LaunchedEffect
+        linkInput = url
+        onConsumePendingSharedUrl()
+        onFetchMedia(url)
+    }
+
+    val activeDownloadCount = remember(downloads) {
+        downloads.count {
             it.status == DownloadStatus.DOWNLOADING.name ||
                 it.status == DownloadStatus.QUEUED.name ||
                 it.status == DownloadStatus.PAUSED.name
         }
     }
 
-    val hasFinishedHistory = remember(downloads) {
-        downloads.any {
+    val historyDownloads = remember(downloads) {
+        downloads.filter {
             it.status == DownloadStatus.COMPLETED.name ||
-                it.status == DownloadStatus.CANCELED.name ||
                 it.status == DownloadStatus.FAILED.name
         }
     }
+
+    val hasFinishedHistory = historyDownloads.isNotEmpty()
 
     Column(
         modifier = Modifier
@@ -197,7 +202,7 @@ fun DownloadsScreen(
             }
             Box(contentAlignment = Alignment.TopEnd) {
                 IconButton(
-                    onClick = { showRunningSheet = true },
+                    onClick = onOpenRunningDownloads,
                     modifier = Modifier
                         .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         .testTag("downloads_running_button")
@@ -208,7 +213,7 @@ fun DownloadsScreen(
                         tint = palette.accent
                     )
                 }
-                if (activeDownloads.isNotEmpty()) {
+                if (activeDownloadCount > 0) {
                     Box(
                         modifier = Modifier
                             .offset(x = (-4).dp, y = 4.dp)
@@ -220,7 +225,7 @@ fun DownloadsScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (activeDownloads.size > 9) "9+" else activeDownloads.size.toString(),
+                            text = if (activeDownloadCount > 9) "9+" else activeDownloadCount.toString(),
                             fontSize = 10.sp,
                             lineHeight = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
@@ -586,7 +591,7 @@ fun DownloadsScreen(
                 )
             }
 
-            if (downloads.isEmpty()) {
+            if (historyDownloads.isEmpty()) {
                 item {
                     EmptyStateGlassCard(
                         icon = AbirIcons.Download,
@@ -594,7 +599,7 @@ fun DownloadsScreen(
                     )
                 }
             } else {
-                items(downloads, key = { it.id }, contentType = { "download_history_item" }) { item ->
+                items(historyDownloads, key = { it.id }, contentType = { "download_history_item" }) { item ->
                     DownloadHistoryCard(
                         item = item,
                         onPause = onPauseDownload,
@@ -608,194 +613,12 @@ fun DownloadsScreen(
         }
     }
 
-    if (showRunningSheet) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showRunningSheet = false },
-            sheetState = sheetState,
-            containerColor = palette.glassSurfaceElevated,
-            contentColor = palette.textPrimary
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .testTag("running_downloads_sheet")
-            ) {
-                Text(
-                    text = "Running Downloads (${activeDownloads.size})",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = palette.textPrimary
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                if (activeDownloads.isEmpty()) {
-                    EmptyStateGlassCard(
-                        icon = AbirIcons.Download,
-                        title = "No Running Downloads"
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 440.dp),
-                        contentPadding = PaddingValues(bottom = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        items(activeDownloads, key = { it.id }, contentType = { "active_download_row" }) { item ->
-                            RunningDownloadRowCard(
-                                item = item,
-                                onPause = onPauseDownload,
-                                onResume = onResumeDownload,
-                                onCancel = onCancelDownload
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     if (showServerSettingsDialog) {
         ServerUrlSettingsDialog(
             currentServerUrl = serverBaseUrl,
             onDismiss = { showServerSettingsDialog = false },
             onSave = onSaveServerUrl
         )
-    }
-}
-
-@Composable
-private fun RunningDownloadRowCard(
-    item: DownloadItemEntity,
-    onPause: (Long) -> Unit,
-    onResume: (Long) -> Unit,
-    onCancel: (Long) -> Unit
-) {
-    val palette = LocalAbirPalette.current
-    val status = remember(item.status) {
-        runCatching { DownloadStatus.valueOf(item.status) }.getOrDefault(DownloadStatus.DOWNLOADING)
-    }
-    val progressFraction = remember(item.downloadedBytes, item.totalBytes) {
-        if (item.totalBytes > 0L) {
-            (item.downloadedBytes.toFloat() / item.totalBytes.toFloat()).coerceIn(0f, 1f)
-        } else 0f
-    }
-    val pct = remember(progressFraction, item.totalBytes) {
-        if (item.totalBytes > 0L) (progressFraction * 100f).toInt() else null
-    }
-
-    LiquidGlassCard(
-        cornerRadius = 18.dp,
-        modifier = Modifier.testTag("running_download_item_${item.id}")
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ArtworkThumbnail(
-                    artworkUri = item.thumbnailUrl,
-                    contentDescription = item.title,
-                    modifier = Modifier.size(44.dp),
-                    cornerRadius = 10.dp
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = item.qualityLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.accent,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = "• ${status.label}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = palette.textSecondary,
-                            maxLines = 1
-                        )
-                    }
-                }
-                if (status == DownloadStatus.PAUSED) {
-                    IconButton(
-                        onClick = { onResume(item.id) },
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(
-                            imageVector = AbirIcons.PlayArrow,
-                            contentDescription = "Resume",
-                            tint = palette.accent
-                        )
-                    }
-                } else {
-                    IconButton(
-                        onClick = { onPause(item.id) },
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(
-                            imageVector = AbirIcons.Pause,
-                            contentDescription = "Pause",
-                            tint = palette.accent
-                        )
-                    }
-                }
-                IconButton(
-                    onClick = { onCancel(item.id) },
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(
-                        imageVector = AbirIcons.Close,
-                        contentDescription = "Cancel",
-                        tint = palette.textSecondary
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            if (item.totalBytes > 0L) {
-                LinearProgressIndicator(
-                    progress = { progressFraction },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp)),
-                    color = palette.accent,
-                    trackColor = palette.textSecondary.copy(alpha = 0.16f)
-                )
-            } else {
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp)),
-                    color = palette.accent,
-                    trackColor = palette.textSecondary.copy(alpha = 0.16f)
-                )
-            }
-            Spacer(modifier = Modifier.height(4.dp))
-            val pctText = if (pct != null) "$pct%" else status.label
-            Text(
-                text = pctText,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = palette.textSecondary
-            )
-        }
     }
 }
 

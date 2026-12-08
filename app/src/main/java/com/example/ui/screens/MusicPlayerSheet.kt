@@ -228,7 +228,8 @@ fun MusicPlayerSheet(
                     artworkUri = track.artworkUri,
                     contentDescription = track.title,
                     modifier = Modifier.fillMaxSize(),
-                    cornerRadius = 28.dp
+                    cornerRadius = 28.dp,
+                    decodeSizeDp = 252.dp
                 )
             }
 

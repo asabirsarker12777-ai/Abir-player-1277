@@ -131,6 +131,9 @@ interface AbirDao {
     @Query("SELECT * FROM playback_progress WHERE mediaType = 'VIDEO' ORDER BY updatedAt DESC LIMIT 10")
     fun observeRecentVideos(): Flow<List<PlaybackProgressEntity>>
 
+    @Query("SELECT * FROM playback_progress WHERE mediaType = 'VIDEO' ORDER BY updatedAt DESC")
+    fun observeVideoProgress(): Flow<List<PlaybackProgressEntity>>
+
     @Query("SELECT * FROM playback_progress WHERE mediaType = 'AUDIO' ORDER BY updatedAt DESC")
     fun observeAudioProgress(): Flow<List<PlaybackProgressEntity>>
 

@@ -17,6 +17,7 @@ import coil.fetch.DrawableResult
 import coil.fetch.FetchResult
 import coil.fetch.Fetcher
 import coil.request.Options
+import coil.size.pxOrElse
 import androidx.core.graphics.drawable.toDrawable
 import com.example.model.AudioTrack
 import com.example.model.VideoItem
@@ -320,9 +321,9 @@ class VideoThumbnailFetcher(
     private val options: Options
 ) : Fetcher {
 
-    override suspend fun fetch(): FetchResult? = withContext(Dispatchers.IO) {
-        val bitmap = loadVideoThumbnail(context.contentResolver, data) ?: return@withContext null
-        DrawableResult(
+    override suspend fun fetch(): FetchResult? {
+        val bitmap = loadVideoThumbnail(context.contentResolver, data) ?: return null
+        return DrawableResult(
             drawable = bitmap.toDrawable(context.resources),
             isSampled = true,
             dataSource = DataSource.DISK
@@ -333,7 +334,9 @@ class VideoThumbnailFetcher(
         return runCatching {
             val uri = Uri.parse(key.uri)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                resolver.loadThumbnail(uri, Size(480, 270), null)
+                val targetW = options.size.width.pxOrElse { 480 }.coerceIn(192, 512)
+                val targetH = options.size.height.pxOrElse { 270 }.coerceIn(108, 320)
+                resolver.loadThumbnail(uri, Size(targetW, targetH), null)
             } else {
                 @Suppress("DEPRECATION")
                 MediaStore.Video.Thumbnails.getThumbnail(

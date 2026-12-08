@@ -422,28 +422,14 @@ fun MusicScreen(
             },
             modifier = Modifier.fillMaxSize()
         ) {
-            // Directional horizontal slide transition between sub-views (matching Lyrically videos)
             AnimatedContent(
                 targetState = viewKey,
                 transitionSpec = {
-                    val isDrillDown = targetState.startsWith("playlist_") ||
-                        targetState.startsWith("album_") ||
-                        targetState.startsWith("artist_")
-                    val sign = if (isDrillDown) 1 else -1
-                    (slideInHorizontally(
-                        animationSpec = spring(
-                            dampingRatio = 0.86f,
-                            stiffness = Spring.StiffnessMediumLow
-                        )
-                    ) { fullWidth -> sign * fullWidth / 2 } + fadeIn()) togetherWith
-                        (slideOutHorizontally(
-                            animationSpec = spring(
-                                dampingRatio = 0.88f,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
-                        ) { fullWidth -> -sign * fullWidth / 3 } + fadeOut())
+                    androidx.compose.animation.core.tween<Float>(110).let { spec ->
+                        fadeIn(spec) togetherWith fadeOut(androidx.compose.animation.core.tween(80))
+                    }
                 },
-                label = "musicSubViewSlide"
+                label = "musicSubViewFade"
             ) { _ ->
                 val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
 
@@ -708,7 +694,6 @@ fun MusicScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(horizontal = 16.dp)
-                                            .springPressScale(rowInteraction, pressedScale = 0.98f)
                                             .clip(RoundedCornerShape(14.dp))
                                             .background(if (isSel) palette.accentContainer else Color.Transparent)
                                             .combinedClickable(
@@ -1677,7 +1662,6 @@ private fun AudioTrackRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .springPressScale(interactionSource, pressedScale = 0.98f)
             .clip(shape)
             .background(
                 when {

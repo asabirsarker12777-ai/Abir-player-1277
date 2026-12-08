@@ -545,7 +545,7 @@ object AppUpdateManager {
             val cleanVersionName = rawVersion.removePrefix("v").removePrefix("V").trim()
             val bodyNotes = json.str("body")
 
-            val parsedBodyCode = Regex("""versionCode\s*[:=]\s*(\d+)""", RegexOption.IGNORE_CASE)
+            val parsedBodyCode = Regex("""versionCode[*`_ ]*[:=][*`_ ]*(\d+)""", RegexOption.IGNORE_CASE)
                 .find(bodyNotes)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
 
             val assets = json["assets"] as? JsonArray ?: JsonArray(emptyList())

@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
+import android.util.LruCache
 import android.util.Size
 import androidx.core.graphics.drawable.toDrawable
 import coil.ImageLoader
@@ -14,10 +15,12 @@ import coil.fetch.DrawableResult
 import coil.fetch.FetchResult
 import coil.fetch.Fetcher
 import coil.request.Options
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import coil.size.pxOrElse
 
 const val ABIR_AUDIO_ART_SCHEME = "abirart"
+
+private val missingEmbeddedArtCache = object : LruCache<String, Boolean>(512) {}
+private val missingAlbumArtCache = object : LruCache<Long, Boolean>(256) {}
 
 fun buildAudioArtworkUri(
     trackUri: String,
@@ -60,22 +63,36 @@ fun loadAudioArtworkBitmap(context: Context, artUri: Uri, maxSize: Int = 512): B
     val folder = artUri.getQueryParameter("folder").orEmpty()
 
     // 1. Always prioritize the track's own embedded artwork so songs never borrow another track's cover
-    val embeddedBytes = runCatching {
-        val retriever = MediaMetadataRetriever()
-        try {
-            retriever.setDataSource(context, Uri.parse(trackUriStr))
-            retriever.embeddedPicture
-        } finally {
-            runCatching { retriever.release() }
-        }
-    }.getOrNull()
+    val knownNoEmbedded = synchronized(missingEmbeddedArtCache) {
+        missingEmbeddedArtCache.get(trackUriStr) == true
+    }
+    if (!knownNoEmbedded) {
+        val embeddedBytes = runCatching {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, Uri.parse(trackUriStr))
+                retriever.embeddedPicture
+            } finally {
+                runCatching { retriever.release() }
+            }
+        }.getOrNull()
 
-    if (embeddedBytes != null && embeddedBytes.isNotEmpty()) {
-        decodeSampledBitmap(embeddedBytes, maxSize)?.let { return it }
+        if (embeddedBytes != null && embeddedBytes.isNotEmpty()) {
+            decodeSampledBitmap(embeddedBytes, maxSize)?.let { return it }
+        } else {
+            synchronized(missingEmbeddedArtCache) {
+                missingEmbeddedArtCache.put(trackUriStr, true)
+            }
+        }
     }
 
     // 2. Only fall back to album artwork when the track belongs to a real, non-generic album
     if (albumId > 0L && isDistinctAlbumName(album, folder)) {
+        val knownNoAlbumArt = synchronized(missingAlbumArtCache) {
+            missingAlbumArtCache.get(albumId) == true
+        }
+        if (knownNoAlbumArt) return null
+
         val albumArtUri = Uri.parse("content://media/external/audio/albumart/$albumId")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val thumb = runCatching {
@@ -88,6 +105,9 @@ fun loadAudioArtworkBitmap(context: Context, artUri: Uri, maxSize: Int = 512): B
         }.getOrNull()
         if (streamBytes != null && streamBytes.isNotEmpty()) {
             decodeSampledBitmap(streamBytes, maxSize)?.let { return it }
+        }
+        synchronized(missingAlbumArtCache) {
+            missingAlbumArtCache.put(albumId, true)
         }
     }
     return null
@@ -126,19 +146,26 @@ private fun decodeSampledBitmap(bytes: ByteArray, maxDim: Int): Bitmap? {
                 sampleSize *= 2
             }
         }
-        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val decodeOpts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
     }.getOrNull()
 }
 
 class AudioArtworkFetcher(
     private val context: Context,
-    private val data: Uri
+    private val data: Uri,
+    private val options: Options
 ) : Fetcher {
 
-    override suspend fun fetch(): FetchResult? = withContext(Dispatchers.IO) {
-        val bitmap = loadAudioArtworkBitmap(context, data, maxSize = 512) ?: return@withContext null
-        DrawableResult(
+    override suspend fun fetch(): FetchResult? {
+        val reqW = options.size.width.pxOrElse { 192 }
+        val reqH = options.size.height.pxOrElse { 192 }
+        val targetSize = maxOf(reqW, reqH).coerceIn(96, 512)
+        val bitmap = loadAudioArtworkBitmap(context, data, maxSize = targetSize) ?: return null
+        return DrawableResult(
             drawable = bitmap.toDrawable(context.resources),
             isSampled = true,
             dataSource = DataSource.DISK
@@ -152,7 +179,7 @@ class AudioArtworkFetcher(
             imageLoader: ImageLoader
         ): Fetcher? {
             return if (data.scheme == ABIR_AUDIO_ART_SCHEME) {
-                AudioArtworkFetcher(context, data)
+                AudioArtworkFetcher(context, data, options)
             } else {
                 null
             }

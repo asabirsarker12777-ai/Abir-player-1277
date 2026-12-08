@@ -114,6 +114,24 @@ fun SnowfallOverlay(
     if (!isActive || globalAlpha <= 0.005f) return
 
     val density = LocalDensity.current
+    val resolvedFlakes = remember(flakes, density) {
+        with(density) {
+            flakes.map { flake ->
+                ResolvedSnowflake(
+                    startXFraction = flake.startXFraction,
+                    initialYOffsetFraction = flake.initialYOffsetFraction,
+                    radiusPx = flake.radiusDp.dp.toPx(),
+                    speedPx = flake.speedDpPerSec.dp.toPx(),
+                    swayPx = flake.swayAmplitudeDp.dp.toPx(),
+                    windPx = flake.windDriftDpPerSec.dp.toPx(),
+                    swayFrequency = flake.swayFrequency,
+                    swayPhase = flake.swayPhase,
+                    baseAlpha = flake.baseAlpha,
+                    isCrystal = flake.isCrystal
+                )
+            }
+        }
+    }
     val flakeCoreColor = if (isDarkTheme) Color.White else Color(0xFF3B82F6)
     val flakeHaloColor = if (isDarkTheme) Color(0xFF93C5FD) else Color(0xFF93C5FD)
     val crystalHighlight = if (isDarkTheme) Color(0xFFE0F2FE) else Color.White
@@ -126,13 +144,9 @@ fun SnowfallOverlay(
         val t = elapsedSec
         val wrapHeight = heightPx * 1.15f
 
-        flakes.forEach { flake ->
-            val radiusPx = with(density) { flake.radiusDp.dp.toPx() }
-            val speedPx = with(density) { flake.speedDpPerSec.dp.toPx() }
-            val swayPx = with(density) { flake.swayAmplitudeDp.dp.toPx() }
-            val windPx = with(density) { flake.windDriftDpPerSec.dp.toPx() }
-
-            val rawY = flake.initialYOffsetFraction * heightPx + speedPx * t
+        resolvedFlakes.forEach { flake ->
+            val radiusPx = flake.radiusPx
+            val rawY = flake.initialYOffsetFraction * heightPx + flake.speedPx * t
             val y = if (rawY < -radiusPx * 3f) {
                 rawY
             } else {
@@ -142,8 +156,8 @@ fun SnowfallOverlay(
             if (y < -radiusPx * 3f || y > heightPx + radiusPx * 3f) return@forEach
 
             val rawX = flake.startXFraction * widthPx +
-                windPx * t +
-                sin(t * flake.swayFrequency + flake.swayPhase) * swayPx
+                flake.windPx * t +
+                sin(t * flake.swayFrequency + flake.swayPhase) * flake.swayPx
             val x = ((rawX % widthPx) + widthPx) % widthPx
             val alpha = (flake.baseAlpha * globalAlpha).coerceIn(0f, 1f)
             val center = Offset(x, y)
@@ -182,3 +196,16 @@ fun SnowfallOverlay(
         }
     }
 }
+
+private data class ResolvedSnowflake(
+    val startXFraction: Float,
+    val initialYOffsetFraction: Float,
+    val radiusPx: Float,
+    val speedPx: Float,
+    val swayPx: Float,
+    val windPx: Float,
+    val swayFrequency: Float,
+    val swayPhase: Float,
+    val baseAlpha: Float,
+    val isCrystal: Boolean
+)

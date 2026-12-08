@@ -2,12 +2,9 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -384,21 +381,9 @@ fun VideosScreen(
             AnimatedContent(
                 targetState = viewModeKey,
                 transitionSpec = {
-                    val forward = targetState.startsWith("folder_") ||
-                        (initialState == "all_videos" && targetState == "folders")
-                    val slideSpec = spring<androidx.compose.ui.unit.IntOffset>(
-                        dampingRatio = 0.86f,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
-                    if (forward) {
-                        (slideInHorizontally(slideSpec) { it / 3 } + fadeIn())
-                            .togetherWith(slideOutHorizontally(slideSpec) { -it / 4 } + fadeOut())
-                    } else {
-                        (slideInHorizontally(slideSpec) { -it / 3 } + fadeIn())
-                            .togetherWith(slideOutHorizontally(slideSpec) { it / 4 } + fadeOut())
-                    }
+                    fadeIn(tween(110)) togetherWith fadeOut(tween(80))
                 },
-                label = "videoContentSlide"
+                label = "videoContentFade"
             ) { mode ->
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val isWide = maxWidth >= 600.dp
@@ -585,7 +570,6 @@ private fun VideoItemCard(
 ) {
     val palette = LocalAbirPalette.current
     val context = LocalContext.current
-    val density = LocalDensity.current
     val resumeRatio = remember(video.durationMs, video.resumePositionMs) {
         if (video.durationMs > 0L && video.resumePositionMs > 0L) {
             (video.resumePositionMs.toFloat() / video.durationMs.toFloat()).coerceIn(0f, 1f)
@@ -602,22 +586,20 @@ private fun VideoItemCard(
         onLongClick = onOpenMenu
     ) {
         Column {
-            BoxWithConstraints(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
                     .background(Color(0xFF0A0A0C))
             ) {
-                val thumbW = remember(maxWidth, density) {
-                    with(density) { maxWidth.roundToPx() }.coerceIn(240, 720)
-                }
-                val thumbH = remember(thumbW) { (thumbW * 9 / 16).coerceIn(135, 405) }
-                val thumbRequest = remember(video.uri, video.id, thumbW, thumbH) {
+                val thumbRequest = remember(video.uri, video.id) {
                     ImageRequest.Builder(context)
                         .data(VideoThumbnailKey(video.uri, video.id))
-                        .size(thumbW, thumbH)
+                        .size(480, 270)
+                        .allowRgb565(true)
                         .memoryCachePolicy(CachePolicy.ENABLED)
                         .diskCachePolicy(CachePolicy.ENABLED)
+                        .crossfade(false)
                         .build()
                 }
                 AsyncImage(

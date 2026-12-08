@@ -36,6 +36,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
@@ -55,25 +57,34 @@ class MediaRepository(
     private val downloadManager: MediaDownloadManager
 ) {
     private val _rawAudioTracks = MutableStateFlow<List<AudioTrack>>(emptyList())
-    val privateUris: Flow<Set<String>> = dao.observePrivateUris().map { it.toSet() }
+    val privateUris: Flow<Set<String>> = dao.observePrivateUris()
+        .map { it.toSet() }
+        .distinctUntilChanged()
     val privateMedia: Flow<List<PrivateMediaEntity>> = dao.observePrivateMedia()
 
     val audioTracks: Flow<List<AudioTrack>> = combine(_rawAudioTracks, privateUris) { tracks, hidden ->
-        tracks.filterNot { hidden.contains(it.uri) }
-    }
+        if (hidden.isEmpty()) tracks else tracks.filterNot { hidden.contains(it.uri) }
+    }.flowOn(Dispatchers.Default)
 
     private val _rawVideos = MutableStateFlow<List<VideoItem>>(emptyList())
 
-    val videos: Flow<List<VideoItem>> = combine(_rawVideos, dao.observeAllProgress(), privateUris) { vids, progressList, hidden ->
-        val progressMap = progressList.associateBy { it.mediaUri }
-        vids.filterNot { hidden.contains(it.uri) }
-            .map { video ->
-                val saved = progressMap[video.uri]
-                video.copy(resumePositionMs = saved?.positionMs ?: 0L)
-            }
-    }
+    private val videoProgressMap: Flow<Map<String, Long>> = dao.observeVideoProgress()
+        .map { progressList -> progressList.associate { it.mediaUri to it.positionMs } }
+        .distinctUntilChanged()
 
-    val favoriteUris: Flow<Set<String>> = dao.observeFavoriteUris().map { it.toSet() }
+    val videos: Flow<List<VideoItem>> = combine(_rawVideos, videoProgressMap, privateUris) { vids, progressMap, hidden ->
+        vids.asSequence()
+            .filterNot { hidden.contains(it.uri) }
+            .map { video ->
+                val saved = progressMap[video.uri] ?: 0L
+                if (video.resumePositionMs == saved) video else video.copy(resumePositionMs = saved)
+            }
+            .toList()
+    }.flowOn(Dispatchers.Default)
+
+    val favoriteUris: Flow<Set<String>> = dao.observeFavoriteUris()
+        .map { it.toSet() }
+        .distinctUntilChanged()
     val favorites: Flow<List<FavoriteTrackEntity>> = dao.observeFavorites()
     val playlists: Flow<List<PlaylistWithTracks>> = dao.observePlaylistsWithTracks()
     val savedStreams: Flow<List<NetworkStreamEntity>> = dao.observeSavedStreams()
@@ -83,6 +94,8 @@ class MediaRepository(
     val recentVideoProgress: Flow<List<PlaybackProgressEntity>> = dao.observeRecentVideos()
     val audioProgressMap: Flow<Map<String, Long>> = dao.observeAudioProgress()
         .map { list -> list.associate { it.mediaUri to it.positionMs } }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
     val downloads: Flow<List<DownloadItemEntity>> = dao.observeDownloads()
     val settings: Flow<PlayerSettings> = prefs.settingsFlow
 

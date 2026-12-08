@@ -1,8 +1,8 @@
 {
-  "versionCode": 7,
-  "versionName": "1.5.0",
+  "versionCode": 8,
+  "versionName": "1.6.0",
   "apkUrl": "https://raw.githubusercontent.com/asabirsarker12777-ai/Abir-player-1277/main/app-debug.apk",
   "fallbackApkUrl": "https://github.com/asabirsarker12777-ai/Abir-player-1277/releases/latest/download/app-debug.apk",
-  "sizeBytes": 26818515,
-  "changelog": "- Download any YouTube videos directly in-app with quality selection up to 4K & MP4 auto-merge\n- Persistent foreground download service that continues in background, screen off, and after swipe away\n- Smoother animations, lower RAM usage, and instant bottom-bar tab switching\n- Fewer delete permission prompts on Android 12+ with single-batch multi-select delete\n- Running Downloads quick sheet and live badge counter in Home & Downloads"
+  "sizeBytes": 11531030,
+  "changelog": "- YouTube download (NewPipeExtractor)\n- Share link to Abir Player\n- Running downloads panel\n- Smoother UI and lower RAM\n- Fewer delete prompts\n- New release build"
 }

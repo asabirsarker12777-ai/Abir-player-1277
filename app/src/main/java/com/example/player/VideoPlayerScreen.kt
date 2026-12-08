@@ -9,6 +9,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.view.LayoutInflater
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -292,6 +293,21 @@ fun VideoPlayerScreen(
         }
     }
 
+    val keepScreenOn = isPlaying && errorMessage == null
+    DisposableEffect(activity, keepScreenOn) {
+        val window = activity?.window
+        if (window != null) {
+            if (keepScreenOn) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
     fun exitPlayer() {
         handoffTriggered = true
         onSaveProgress(request.uri, request.title, request.isNetworkStream, currentPosMs, durationMs)
@@ -455,9 +471,14 @@ fun VideoPlayerScreen(
                 preferSoftwareAudio = preferSoftwareAudio,
                 selectedAudioDeviceId = selectedAudioDeviceId,
                 startPositionMs = currentPosMs,
+                keepScreenOn = keepScreenOn,
                 onPlayerReady = { player ->
                     exoPlayerRef = player
+                    isPlaying = player.isPlaying
                     refreshTracks(player)
+                },
+                onIsPlayingChanged = { playing ->
+                    isPlaying = playing
                 },
                 onTracksChanged = { player, tracks ->
                     exoPlayerRef = player
@@ -1491,7 +1512,9 @@ private fun ExoVideoSurface(
     preferSoftwareAudio: Boolean,
     selectedAudioDeviceId: Int?,
     startPositionMs: Long,
+    keepScreenOn: Boolean,
     onPlayerReady: (ExoPlayer) -> Unit,
+    onIsPlayingChanged: (Boolean) -> Unit,
     onTracksChanged: (ExoPlayer, Tracks) -> Unit,
     onBufferingChanged: (Boolean) -> Unit,
     onError: (message: String, canHttpRetry: Boolean) -> Unit,
@@ -1524,10 +1547,12 @@ private fun ExoVideoSurface(
     }
 
     val latestOnPlayerReady by rememberUpdatedState(onPlayerReady)
+    val latestOnIsPlayingChanged by rememberUpdatedState(onIsPlayingChanged)
     val latestOnTracksChanged by rememberUpdatedState(onTracksChanged)
     val latestOnBufferingChanged by rememberUpdatedState(onBufferingChanged)
     val latestOnError by rememberUpdatedState(onError)
     val latestOnPlayingFirstFrame by rememberUpdatedState(onPlayingFirstFrame)
+    var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
 
     val player = remember(request.uri, forceRtspTcp, httpFallbackStage, preferSoftwareAudio) {
         val dataSourceFactory = NetworkHttpClient.buildMediaDataSourceFactory(
@@ -1642,11 +1667,20 @@ private fun ExoVideoSurface(
     DisposableEffect(player) {
         latestOnPlayerReady(player)
         val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                latestOnIsPlayingChanged(isPlaying)
+                playerViewRef?.keepScreenOn = isPlaying
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 latestOnBufferingChanged(playbackState == Player.STATE_BUFFERING)
                 if (playbackState == Player.STATE_READY) {
                     latestOnPlayingFirstFrame(player)
                     latestOnTracksChanged(player, player.currentTracks)
+                }
+                if (playbackState == Player.STATE_ENDED || playbackState == Player.STATE_IDLE) {
+                    latestOnIsPlayingChanged(false)
+                    playerViewRef?.keepScreenOn = false
                 }
             }
 
@@ -1656,6 +1690,8 @@ private fun ExoVideoSurface(
 
             override fun onPlayerError(error: PlaybackException) {
                 latestOnBufferingChanged(false)
+                latestOnIsPlayingChanged(false)
+                playerViewRef?.keepScreenOn = false
                 val recoverableHttp = isRecoverableHttpPlaybackError(error)
                 val causeDetail = error.cause?.localizedMessage?.takeIf { it.isNotBlank() }
                 val message = if (causeDetail != null) {
@@ -1668,6 +1704,8 @@ private fun ExoVideoSurface(
         }
         player.addListener(listener)
         onDispose {
+            playerViewRef?.keepScreenOn = false
+            latestOnIsPlayingChanged(false)
             player.removeListener(listener)
             player.release()
         }
@@ -1682,15 +1720,19 @@ private fun ExoVideoSurface(
             }
             inflated.apply {
                 useController = false
+                setKeepScreenOn(keepScreenOn)
                 layoutParams = FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
                 this.player = player
+                playerViewRef = this
             }
         },
         update = { view ->
+            playerViewRef = view
             view.player = player
+            view.keepScreenOn = keepScreenOn
             view.resizeMode = when (resizeModeIndex) {
                 1 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                 2 -> AspectRatioFrameLayout.RESIZE_MODE_FILL

@@ -2,10 +2,6 @@ package com.example.ui.screens
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -16,7 +12,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -134,6 +129,7 @@ fun HomeScreen(
     onToggleDarkWhite: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenDownloads: () -> Unit,
+    onOpenRunningDownloads: () -> Unit = {},
     onOpenVideoToAudio: () -> Unit,
     onOpenAudioOutput: () -> Unit,
     onOpenSleepTimer: () -> Unit,
@@ -254,65 +250,26 @@ fun HomeScreen(
                 }
                 val currentSlide = heroSlides[heroIndex.coerceIn(0, heroSlides.lastIndex)]
 
-                val kenBurnsScale: Float
-                val ambientGlowAlpha: Float
-                if (animateHero) {
-                    val heroInfinite = rememberInfiniteTransition(label = "heroMotion")
-                    kenBurnsScale = heroInfinite.animateFloat(
-                        initialValue = 1.0f,
-                        targetValue = 1.07f,
-                        animationSpec = infiniteRepeatable(
-                            animation = tween(6800, easing = FastOutSlowInEasing),
-                            repeatMode = RepeatMode.Reverse
-                        ),
-                        label = "heroKenBurns"
-                    ).value
-                    ambientGlowAlpha = heroInfinite.animateFloat(
-                        initialValue = 0.22f,
-                        targetValue = 0.40f,
-                        animationSpec = infiniteRepeatable(
-                            animation = tween(3600, easing = FastOutSlowInEasing),
-                            repeatMode = RepeatMode.Reverse
-                        ),
-                        label = "featuredGlow"
-                    ).value
-                } else {
-                    kenBurnsScale = 1.0f
-                    ambientGlowAlpha = 0.28f
-                }
-                val parallaxY by remember {
-                    derivedStateOf {
-                        if (listState.firstVisibleItemIndex == 0) {
-                            listState.firstVisibleItemScrollOffset * 0.42f
-                        } else 0f
-                    }
-                }
+                val ambientGlowAlpha = 0.28f
 
-                BoxWithConstraints(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(348.dp)
                         .clip(RoundedCornerShape(0.dp))
                 ) {
-                    val density = LocalDensity.current
-                    val heroWidthPx = remember(maxWidth, density) {
-                        with(density) { maxWidth.roundToPx() }.coerceIn(360, 1080)
-                    }
-                    val heroHeightPx = remember(maxHeight, density) {
-                        with(density) { maxHeight.roundToPx() }.coerceIn(360, 960)
-                    }
                     Crossfade(
                         targetState = currentSlide,
-                        animationSpec = tween(750, easing = FastOutSlowInEasing),
+                        animationSpec = tween(420, easing = FastOutSlowInEasing),
                         label = "heroCrossfade"
                     ) { slide ->
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {
-                                    scaleX = kenBurnsScale
-                                    scaleY = kenBurnsScale
-                                    translationY = parallaxY
+                                    translationY = if (listState.firstVisibleItemIndex == 0) {
+                                        listState.firstVisibleItemScrollOffset * 0.42f
+                                    } else 0f
                                 }
                         ) {
                             Image(
@@ -323,13 +280,14 @@ fun HomeScreen(
                             )
                             val artUri = slide.artworkUri
                             if (!artUri.isNullOrBlank()) {
-                                val heroArtRequest = remember(artUri, heroWidthPx, heroHeightPx) {
+                                val heroArtRequest = remember(artUri) {
                                     ImageRequest.Builder(context)
                                         .data(artUri)
-                                        .size(heroWidthPx, heroHeightPx)
+                                        .size(720, 640)
+                                        .allowRgb565(true)
                                         .memoryCachePolicy(CachePolicy.ENABLED)
                                         .diskCachePolicy(CachePolicy.ENABLED)
-                                        .crossfade(true)
+                                        .crossfade(false)
                                         .build()
                                 }
                                 AsyncImage(
@@ -425,9 +383,13 @@ fun HomeScreen(
                                         modifier = Modifier
                                             .align(Alignment.TopEnd)
                                             .offset(x = (-1).dp, y = 1.dp)
-                                            .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
+                                            .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
                                             .clip(CircleShape)
                                             .background(palette.accent)
+                                            .clickable {
+                                                performTapVibration(context, haptics)
+                                                onOpenRunningDownloads()
+                                            }
                                             .padding(horizontal = 4.dp)
                                             .testTag("home_downloads_badge"),
                                         contentAlignment = Alignment.Center
@@ -878,7 +840,6 @@ fun HomeScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .springPressScale(interactionSource, pressedScale = 0.98f)
                                         .clip(RoundedCornerShape(14.dp))
                                         .combinedClickable(
                                             interactionSource = interactionSource,

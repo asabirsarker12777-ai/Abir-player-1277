@@ -24,7 +24,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -83,7 +82,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
@@ -100,9 +98,9 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -114,7 +112,6 @@ import coil.request.ImageRequest
 import com.example.data.update.AppUpdateManager
 import com.example.data.update.AppUpdateUiState
 import com.example.model.AppThemeMode
-import com.example.model.DownloadStatus
 import com.example.model.PlaybackEngine
 import com.example.player.VideoPlayerScreen
 import com.example.ui.MainViewModel
@@ -137,13 +134,13 @@ import com.example.ui.screens.MusicPlayerSheet
 import com.example.ui.screens.MusicScreen
 import com.example.ui.screens.NetworkScreen
 import com.example.ui.screens.PrivateFolderScreen
+import com.example.ui.screens.RunningDownloadsScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.VideosScreen
 import com.example.ui.theme.AbirPlayerTheme
 import com.example.ui.theme.LocalAbirPalette
 import com.example.ui.util.ShareUtils
 import java.io.File
-import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -151,17 +148,28 @@ import kotlinx.serialization.Serializable
 @Serializable object MainTabsRoute
 @Serializable object SettingsRoute
 @Serializable object DownloadsRoute
+@Serializable object RunningDownloadsRoute
 @Serializable object PrivateFolderRoute
 
 class MainActivity : FragmentActivity() {
+
+    private companion object {
+        const val EXTRA_SHARED_INTENT_CONSUMED = "com.example.EXTRA_SHARED_INTENT_CONSUMED"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
         )
+        val viewModel = ViewModelProvider(this)[MainViewModel::class.java]
+        if (savedInstanceState == null &&
+            (intent?.flags?.and(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) ?: 0) == 0
+        ) {
+            handleIncomingIntent(intent, viewModel)
+        }
         setContent {
-            val viewModel: MainViewModel = viewModel()
             val settings by viewModel.settings.collectAsStateWithLifecycle()
             val isDark = when (settings.themeMode) {
                 AppThemeMode.DARK -> true
@@ -196,6 +204,29 @@ class MainActivity : FragmentActivity() {
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val viewModel = ViewModelProvider(this)[MainViewModel::class.java]
+        handleIncomingIntent(intent, viewModel)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?, viewModel: MainViewModel) {
+        if (intent == null) return
+        if (intent.getBooleanExtra(EXTRA_SHARED_INTENT_CONSUMED, false)) return
+        when (intent.action) {
+            Intent.ACTION_SEND -> {
+                intent.putExtra(EXTRA_SHARED_INTENT_CONSUMED, true)
+                val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+                viewModel.handleIncomingSharedText(sharedText)
+            }
+            Intent.ACTION_VIEW -> {
+                intent.putExtra(EXTRA_SHARED_INTENT_CONSUMED, true)
+                viewModel.handleIncomingViewUri(intent.data)
+            }
+        }
+    }
 }
 
 @Composable
@@ -225,13 +256,14 @@ private fun AbirPlayerRoot(
     val xtreamState by viewModel.xtreamState.collectAsStateWithLifecycle()
     val isImportingM3u by viewModel.isImportingM3u.collectAsStateWithLifecycle()
     val recentVideoProgress by viewModel.recentVideoProgress.collectAsStateWithLifecycle()
-    val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+    val activeDownloadCount by viewModel.activeDownloadCount.collectAsStateWithLifecycle()
     val inspectedMedia by viewModel.inspectedMedia.collectAsStateWithLifecycle()
     val isInspectingDownload by viewModel.isInspectingDownload.collectAsStateWithLifecycle()
     val inspectError by viewModel.inspectError.collectAsStateWithLifecycle()
     val isStartingDownload by viewModel.isStartingDownload.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val audioState by viewModel.audioPlaybackState.collectAsStateWithLifecycle()
+    val activeTrackUri by viewModel.activeTrackUri.collectAsStateWithLifecycle()
+    val hasMiniPlayerTrack by viewModel.hasMiniPlayerTrack.collectAsStateWithLifecycle()
     val activeVideoRequest by viewModel.activeVideoRequest.collectAsStateWithLifecycle()
     val isScanningAudio by viewModel.isScanningAudio.collectAsStateWithLifecycle()
     val isScanningVideos by viewModel.isScanningVideos.collectAsStateWithLifecycle()
@@ -241,13 +273,13 @@ private fun AbirPlayerRoot(
     val isPrivateUnlocked by viewModel.isPrivateUnlocked.collectAsStateWithLifecycle()
     val audioOutputDevices by viewModel.audioOutputDevices.collectAsStateWithLifecycle()
     val selectedAudioDeviceId by viewModel.selectedAudioDeviceId.collectAsStateWithLifecycle()
-    val sleepTimerState by viewModel.sleepTimerState.collectAsStateWithLifecycle()
     val uiMessage by viewModel.uiMessage.collectAsStateWithLifecycle()
     val appUpdateState by viewModel.appUpdateState.collectAsStateWithLifecycle()
     val snowfallTriggerId by viewModel.snowfallTriggerId.collectAsStateWithLifecycle()
     val videoToAudioState by viewModel.videoToAudioState.collectAsStateWithLifecycle()
     val pendingDeleteRequest by viewModel.pendingDeleteRequest.collectAsStateWithLifecycle()
     val pendingManageMediaUris by viewModel.pendingManageMediaUris.collectAsStateWithLifecycle()
+    val pendingSharedUrl by viewModel.pendingSharedUrl.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
 
     DisposableEffect(lifecycleOwner) {
@@ -460,6 +492,28 @@ private fun AbirPlayerRoot(
         if (hasVideoPermission) viewModel.scanVideos()
     }
 
+    LaunchedEffect(pendingSharedUrl) {
+        if (pendingSharedUrl == null) return@LaunchedEffect
+        showLaunchSplash = false
+        showFullAudioSheet = false
+        if (activeVideoRequest != null) {
+            viewModel.closeVideoPlayer()
+        }
+        if (navController.currentBackStackEntry?.destination?.hasRoute<DownloadsRoute>() != true) {
+            val hasDownloadsInBackStack = runCatching {
+                navController.getBackStackEntry<DownloadsRoute>()
+                true
+            }.getOrDefault(false)
+            if (hasDownloadsInBackStack) {
+                navController.popBackStack<DownloadsRoute>(inclusive = false)
+            } else {
+                navController.navigate(DownloadsRoute) {
+                    launchSingleTop = true
+                }
+            }
+        }
+    }
+
     // Surface info messages through the Dynamic Top Liquid Glass Pop-up
     LaunchedEffect(uiMessage) {
         val msg = uiMessage ?: return@LaunchedEffect
@@ -564,50 +618,32 @@ private fun AbirPlayerRoot(
     val currentDestination = navBackStackEntry?.destination
     val isSettingsRoute = currentDestination?.hasRoute<SettingsRoute>() == true
     val isDownloadsRoute = currentDestination?.hasRoute<DownloadsRoute>() == true
+    val isRunningDownloadsRoute = currentDestination?.hasRoute<RunningDownloadsRoute>() == true
     val isPrivateFolderRoute = currentDestination?.hasRoute<PrivateFolderRoute>() == true
-    val isSubScreen = isSettingsRoute || isDownloadsRoute || isPrivateFolderRoute
+    val isSubScreen = isSettingsRoute || isDownloadsRoute || isRunningDownloadsRoute || isPrivateFolderRoute
     val selectedTab = MainTab.entries[pagerState.currentPage.coerceIn(0, MainTab.entries.lastIndex)]
     val pageOffsetFloat = pagerState.currentPage.toFloat()
 
-    val showMiniPlayer = audioState.currentTrack != null && !isSubScreen && activeVideoRequest == null
+    val showMiniPlayer = hasMiniPlayerTrack && !isSubScreen && activeVideoRequest == null
     val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomPaddingForLists = navBarInset + (if (showMiniPlayer) 174.dp else 96.dp)
-    val activeDownloadCount = remember(downloads) {
-        downloads.count {
-            it.status == DownloadStatus.DOWNLOADING.name ||
-                it.status == DownloadStatus.QUEUED.name ||
-                it.status == DownloadStatus.PAUSED.name
-        }
+
+    val customBgFile = remember(settings.customBackgroundPath) {
+        settings.customBackgroundPath
+            ?.let(::File)
+            ?.takeIf { it.exists() }
     }
-
-    val customBgFile = settings.customBackgroundPath
-        ?.let(::File)
-        ?.takeIf { it.exists() }
-
-    val backdropBlur by animateDpAsState(
-        targetValue = if (overlayTracker.activeOverlayCount > 0) 12.dp else 0.dp,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
-        label = "backdropBlur"
-    )
+    val rootBgBrush = remember(palette.backgroundGradient) {
+        Brush.linearGradient(palette.backgroundGradient)
+    }
 
     CompositionLocalProvider(LocalGlassOverlayTracker provides overlayTracker) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Brush.linearGradient(palette.backgroundGradient))
+                .background(rootBgBrush)
         ) {
-            // Live backdrop container that blurs smoothly behind Liquid Glass menus & editors
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdropBlur > 0.5.dp) {
-                            Modifier.blur(backdropBlur)
-                        } else {
-                            Modifier
-                        }
-                    )
-            ) {
+            Box(modifier = Modifier.fillMaxSize()) {
                 if (customBgFile != null) {
                     val customBgRequest = remember(customBgFile) {
                         ImageRequest.Builder(context)
@@ -640,10 +676,12 @@ private fun AbirPlayerRoot(
                             .fillMaxSize()
                             .padding(innerPadding)
                     ) {
-                        val navSlideSpec = spring<IntOffset>(
-                            dampingRatio = 0.88f,
-                            stiffness = Spring.StiffnessMediumLow
-                        )
+                        val navSlideSpec = remember {
+                            spring<IntOffset>(
+                                dampingRatio = 0.88f,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
+                        }
                         NavHost(
                             navController = navController,
                             startDestination = MainTabsRoute,
@@ -680,7 +718,16 @@ private fun AbirPlayerRoot(
                                                 viewModel.setThemeMode(next)
                                             },
                                             onOpenSettings = { navController.navigate(SettingsRoute) },
-                                            onOpenDownloads = { navController.navigate(DownloadsRoute) },
+                                            onOpenDownloads = {
+                                                navController.navigate(DownloadsRoute) {
+                                                    launchSingleTop = true
+                                                }
+                                            },
+                                            onOpenRunningDownloads = {
+                                                navController.navigate(RunningDownloadsRoute) {
+                                                    launchSingleTop = true
+                                                }
+                                            },
                                             onOpenVideoToAudio = {
                                                 viewModel.resetVideoToAudio()
                                                 showVideoToAudioDialog = true
@@ -733,7 +780,7 @@ private fun AbirPlayerRoot(
                                             playlists = playlists,
                                             favorites = favoriteTracks,
                                             favoriteUris = favoriteUris,
-                                            activeTrackUri = audioState.currentTrack?.uri,
+                                            activeTrackUri = activeTrackUri,
                                             hasAudioPermission = hasAudioPermission,
                                             isScanning = isScanningAudio,
                                             sortField = settings.musicSortField,
@@ -876,6 +923,7 @@ private fun AbirPlayerRoot(
                             }
 
                             composable<DownloadsRoute> {
+                                val downloads by viewModel.downloads.collectAsStateWithLifecycle()
                                 DownloadsScreen(
                                     downloads = downloads,
                                     inspectedMedia = inspectedMedia,
@@ -883,7 +931,14 @@ private fun AbirPlayerRoot(
                                     isStartingDownload = isStartingDownload,
                                     inspectError = inspectError,
                                     serverBaseUrl = settings.downloaderServerUrl,
+                                    pendingSharedUrl = pendingSharedUrl,
+                                    onConsumePendingSharedUrl = { viewModel.consumePendingSharedUrl() },
                                     onBack = { navController.popBackStack() },
+                                    onOpenRunningDownloads = {
+                                        navController.navigate(RunningDownloadsRoute) {
+                                            launchSingleTop = true
+                                        }
+                                    },
                                     onFetchMedia = { viewModel.fetchMediaInfo(it) },
                                     onClearInspected = { viewModel.clearInspectedMedia() },
                                     onSaveServerUrl = { viewModel.saveDownloaderServerUrl(it) },
@@ -905,6 +960,20 @@ private fun AbirPlayerRoot(
                                         }
                                         viewModel.playDownloadedItem(item)
                                     }
+                                )
+                            }
+
+                            composable<RunningDownloadsRoute> {
+                                val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+                                RunningDownloadsScreen(
+                                    downloads = downloads,
+                                    onBack = { navController.popBackStack() },
+                                    onPauseDownload = { viewModel.pauseDownload(it) },
+                                    onResumeDownload = {
+                                        requestNotificationPermissionIfNeeded()
+                                        viewModel.resumeDownload(it)
+                                    },
+                                    onCancelDownload = { viewModel.cancelDownload(it) }
                                 )
                             }
 
@@ -1000,6 +1069,7 @@ private fun AbirPlayerRoot(
                                     enter = slideInVertically { it } + fadeIn(),
                                     exit = slideOutVertically { it } + fadeOut()
                                 ) {
+                                    val audioState by viewModel.audioPlaybackState.collectAsStateWithLifecycle()
                                     Column {
                                         AudioMiniPlayerBar(
                                             playbackState = audioState,
@@ -1024,12 +1094,14 @@ private fun AbirPlayerRoot(
                 }
             }
 
-            // Fullscreen Now Playing Audio Sheet
+            // Fullscreen Now Playing Audio Sheet (isolated from root so 400ms ticks don't recompose tabs)
             AnimatedVisibility(
-                visible = showFullAudioSheet && audioState.currentTrack != null && activeVideoRequest == null,
+                visible = showFullAudioSheet && hasMiniPlayerTrack && activeVideoRequest == null,
                 enter = slideInVertically { it } + fadeIn(),
                 exit = slideOutVertically { it } + fadeOut()
             ) {
+                val audioState by viewModel.audioPlaybackState.collectAsStateWithLifecycle()
+                val sleepTimerState by viewModel.sleepTimerState.collectAsStateWithLifecycle()
                 val currentTrack = audioState.currentTrack
                 MusicPlayerSheet(
                     state = audioState,
@@ -1092,6 +1164,7 @@ private fun AbirPlayerRoot(
 
             // Fullscreen Video & Network Stream Player
             activeVideoRequest?.let { videoReq ->
+                val sleepTimerState by viewModel.sleepTimerState.collectAsStateWithLifecycle()
                 VideoPlayerScreen(
                     request = videoReq,
                     defaultSpeed = settings.defaultVideoSpeed,
@@ -1125,6 +1198,7 @@ private fun AbirPlayerRoot(
             }
 
             if (showSleepTimerDialog) {
+                val sleepTimerState by viewModel.sleepTimerState.collectAsStateWithLifecycle()
                 SleepTimerDialog(
                     state = sleepTimerState,
                     onSelectMinutes = { viewModel.startSleepTimer(it) },

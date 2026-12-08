@@ -547,27 +547,11 @@ fun NetworkScreen(
             AnimatedContent(
                 targetState = viewKey,
                 transitionSpec = {
-                    val targetIsDetail = targetState.startsWith("playlist_")
-                    val slideSpec = spring<androidx.compose.ui.unit.IntOffset>(
-                        dampingRatio = 0.86f,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
-                    val isForward = when {
-                        targetIsDetail -> true
-                        initialState.startsWith("playlist_") -> false
-                        else -> runCatching {
-                            NetworkSubTab.valueOf(targetState).ordinal > NetworkSubTab.valueOf(initialState).ordinal
-                        }.getOrDefault(true)
-                    }
-                    if (isForward) {
-                        (slideInHorizontally(slideSpec) { it / 3 } + fadeIn())
-                            .togetherWith(slideOutHorizontally(slideSpec) { -it / 4 } + fadeOut())
-                    } else {
-                        (slideInHorizontally(slideSpec) { -it / 3 } + fadeIn())
-                            .togetherWith(slideOutHorizontally(slideSpec) { it / 4 } + fadeOut())
+                    androidx.compose.animation.core.tween<Float>(110).let { spec ->
+                        fadeIn(spec) togetherWith fadeOut(androidx.compose.animation.core.tween(80))
                     }
                 },
-                label = "networkContentSlide"
+                label = "networkContentFade"
             ) { currentKey ->
                 val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
                 LazyColumn(

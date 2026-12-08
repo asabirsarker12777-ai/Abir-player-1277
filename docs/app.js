@@ -33,7 +33,6 @@
   const mirrorBtn = document.getElementById("mirror-apk-btn");
   const copyApkBtn = document.getElementById("copy-apk-btn");
   const webviewNotice = document.getElementById("webview-notice");
-  const sizeMeta = document.getElementById("apk-size-meta");
   const dateMeta = document.getElementById("release-date-meta");
   const releaseHint = document.getElementById("release-status-hint");
   const changelogTitle = document.getElementById("changelog-title");
@@ -69,12 +68,6 @@
 
   if (webviewNotice && isInAppWebView()) {
     webviewNotice.hidden = false;
-  }
-
-  function formatBytes(bytes) {
-    if (!bytes || bytes <= 0) return "";
-    const mb = bytes / (1024 * 1024);
-    return `${mb.toFixed(1)} MB`;
   }
 
   function formatDate(isoString) {
@@ -146,7 +139,6 @@
   function applyReleaseData(info, hintText) {
     if (!info || !info.apkUrl) return;
     currentApkUrl = info.apkUrl;
-    const sizeText = formatBytes(info.sizeBytes);
 
     if (releaseBadge) {
       releaseBadge.textContent = "LATEST OFFICIAL RELEASE · ANDROID";
@@ -159,15 +151,10 @@
       navDownloadBtn.href = info.apkUrl;
     }
     if (downloadLabel) {
-      downloadLabel.textContent = sizeText
-        ? `Download Latest APK (${sizeText})`
-        : "Download Latest APK";
+      downloadLabel.textContent = "Download Latest APK";
     }
     if (mirrorBtn) {
       mirrorBtn.href = info.mirrorUrl || RELEASES_PAGE;
-    }
-    if (sizeMeta) {
-      sizeMeta.textContent = sizeText || "Latest Build";
     }
     if (hintText && releaseHint) {
       releaseHint.textContent = hintText;

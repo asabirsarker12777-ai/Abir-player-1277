@@ -2,7 +2,7 @@
   "versionCode": 10,
   "versionName": "1.7.1",
   "apkUrl": "https://raw.githubusercontent.com/asabirsarker12777-ai/Abir-player-1277/main/app-release.apk",
-  "fallbackApkUrl": "https://github.com/asabirsarker12777-ai/Abir-player-1277/releases/latest/download/app-release.apk",
+  "fallbackApkUrl": "https://github.com/asabirsarker12777-ai/Abir-player-1277/releases/latest/download/Abir-player.apk",
   "sizeBytes": 11563794,
   "changelog": "- Fixed Facebook & Instagram Reel AV1 video downloads with Media3 MP4 muxing\n- Smoother bottom navigation bar drag animation (switches section on release)\n- Cleaner Settings, Downloads & Update screens\n- Portrait video quality labels & Share-to-ABIR improvements"
 }

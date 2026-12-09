@@ -5,9 +5,9 @@
   const RELEASES_PAGE = `${REPO_URL}/releases`;
   const LATEST_RELEASE_PAGE = `${RELEASES_PAGE}/latest`;
   const LATEST_API = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases/latest`;
-  const RAW_MAIN_APK = `https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/main/app-debug.apk`;
-  const RAW_MASTER_APK = `https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/master/app-debug.apk`;
-  const CACHE_KEY = "abir_latest_release_1277_amoled";
+  const RAW_MAIN_APK = `https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/main/app-release.apk`;
+  const RAW_MASTER_APK = `https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/master/app-release.apk`;
+  const CACHE_KEY = "abir_latest_release_1277_amoled_v2";
 
   const DEFAULT_NOTES = [
     "Share-to-ABIR: send any YouTube or web link straight into the Media Downloader",
@@ -20,7 +20,7 @@
   const DEFAULT_APK = {
     apkUrl: LATEST_RELEASE_PAGE,
     mirrorUrl: RELEASES_PAGE,
-    apkName: "app-debug.apk",
+    apkName: "Abir-player.apk",
     publishedAt: "",
     notes: DEFAULT_NOTES
   };
@@ -114,7 +114,8 @@
     apks.sort((a, b) => {
       const score = (name) => {
         const lower = name.toLowerCase();
-        if (lower.includes("release")) return 3;
+        if (lower.includes("debug")) return -10;
+        if (lower.includes("release") || lower.includes("abir-player")) return 3;
         if (lower.includes("universal") || lower.includes("arm64")) return 2;
         return 1;
       };
@@ -175,7 +176,10 @@
       const raw = localStorage.getItem(CACHE_KEY);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
-      return parsed && typeof parsed.apkUrl === "string" && parsed.apkUrl.startsWith("https://")
+      return parsed &&
+        typeof parsed.apkUrl === "string" &&
+        parsed.apkUrl.startsWith("https://") &&
+        !parsed.apkUrl.toLowerCase().includes("app-debug.apk")
         ? parsed
         : null;
     } catch (_) {
@@ -241,10 +245,11 @@
       if (!res.ok) return null;
       const data = await res.json();
       if (!data || typeof data.apkUrl !== "string") return null;
+      const cleanName = data.apkUrl.split("/").pop()?.split("?")[0] || "app-release.apk";
       return {
         apkUrl: data.apkUrl,
         mirrorUrl: data.fallbackApkUrl || RELEASES_PAGE,
-        apkName: "app-debug.apk",
+        apkName: cleanName,
         publishedAt: "",
         notes: parseCleanChangelogLines(data.changelog || "")
       };
@@ -254,10 +259,10 @@
   }
 
   async function loadLatestRelease() {
-    const [releaseResult, verifiedRawApk, manifestInfo] = await Promise.all([
+    const [releaseResult, manifestInfo, verifiedRawApk] = await Promise.all([
       fetchGitHubRelease(),
-      findVerifiedRawApk(),
-      fetchVersionManifest()
+      fetchVersionManifest(),
+      findVerifiedRawApk()
     ]);
 
     if (releaseResult.ok) {
@@ -270,21 +275,21 @@
       return;
     }
 
-    if (verifiedRawApk) {
-      const rawFallback = {
-        ...(manifestInfo || DEFAULT_APK),
-        apkUrl: verifiedRawApk,
-        mirrorUrl: RELEASES_PAGE,
-        apkName: "app-debug.apk"
-      };
-      writeCachedRelease(rawFallback);
-      applyReleaseData(rawFallback, "Direct repository APK mirror ready.");
+    if (manifestInfo) {
+      writeCachedRelease(manifestInfo);
+      applyReleaseData(manifestInfo, "Direct release APK ready.");
       return;
     }
 
-    if (manifestInfo) {
-      writeCachedRelease(manifestInfo);
-      applyReleaseData(manifestInfo, "Direct APK ready from release manifest.");
+    if (verifiedRawApk) {
+      const rawFallback = {
+        ...DEFAULT_APK,
+        apkUrl: verifiedRawApk,
+        mirrorUrl: RELEASES_PAGE,
+        apkName: "app-release.apk"
+      };
+      writeCachedRelease(rawFallback);
+      applyReleaseData(rawFallback, "Direct repository release APK mirror ready.");
       return;
     }
 

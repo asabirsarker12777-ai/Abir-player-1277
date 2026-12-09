@@ -86,7 +86,6 @@ import coil.request.ImageRequest
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.preferences.PlayerSettings
-import com.example.data.update.AppUpdateManager
 import com.example.data.update.AppUpdateUiState
 import com.example.model.AccentPreset
 import com.example.model.AppThemeMode
@@ -98,7 +97,6 @@ import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.LiquidGlassSegmentedBar
 import com.example.ui.components.LiquidGlassToggle
-import com.example.ui.components.UpdateGuideDialog
 import com.example.ui.components.accentGlowHalo
 import com.example.ui.components.performTapVibration
 import com.example.ui.components.rememberBoundaryVibrationState
@@ -144,11 +142,7 @@ fun SettingsScreen(
     val palette = LocalAbirPalette.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
-    var showUpdateGuide by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
-    var draftUpdateUrl by remember(settings.updateManifestUrl) {
-        mutableStateOf(settings.updateManifestUrl)
-    }
 
     var expandThemeSection by remember { mutableStateOf(true) }
     var expandColorWheel by remember { mutableStateOf(true) }
@@ -820,7 +814,7 @@ fun SettingsScreen(
                 }
             }
 
-            if (matches("update", "version", "github", "apk", "release")) {
+            if (matches("update", "version", "apk", "release")) {
                 item {
                     if (q.isEmpty()) {
                         Text(
@@ -901,7 +895,7 @@ fun SettingsScreen(
                                             enabled = !isChecking && !isDownloading
                                         ) {
                                             performTapVibration(context, haptics)
-                                            onCheckForUpdates(draftUpdateUrl)
+                                            onCheckForUpdates(settings.updateManifestUrl)
                                         }
                                         .padding(horizontal = 16.dp, vertical = 9.dp)
                                         .testTag("settings_check_updates_button"),
@@ -926,80 +920,11 @@ fun SettingsScreen(
 
                             HorizontalDivider(color = palette.glassBorder)
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "Update Source (GitHub / JSON)",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.textPrimary
-                                )
-                                IconButton(
-                                    onClick = { showUpdateGuide = true },
-                                    modifier = Modifier.testTag("settings_update_guide_button")
-                                ) {
-                                    Icon(
-                                        imageVector = AbirIcons.HelpOutline,
-                                        contentDescription = "How In-App Updates Work",
-                                        tint = palette.textSecondary
-                                    )
-                                }
-                            }
-
-                            OutlinedTextField(
-                                value = draftUpdateUrl,
-                                onValueChange = { draftUpdateUrl = it },
-                                singleLine = true,
-                                shape = RoundedCornerShape(16.dp),
-                                label = { Text("GitHub Repo or version.json URL") },
-                                placeholder = { Text(AppUpdateManager.DEFAULT_UPDATE_SOURCE_URL) },
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = palette.accent,
-                                    unfocusedBorderColor = palette.glassBorder,
-                                    cursorColor = palette.accent,
-                                    focusedLabelColor = palette.accent,
-                                    unfocusedLabelColor = palette.textSecondary,
-                                    focusedTextColor = palette.textPrimary,
-                                    unfocusedTextColor = palette.textPrimary,
-                                    focusedContainerColor = palette.glassSurface,
-                                    unfocusedContainerColor = palette.glassSurface
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("settings_update_url_input")
-                            )
-
                             SettingsSwitchRow(
                                 title = "Auto-Check on Launch",
                                 checked = settings.autoCheckUpdates,
                                 onCheckedChange = onToggleAutoCheckUpdates
                             )
-
-                            OutlinedButton(
-                                onClick = {
-                                    performTapVibration(context, haptics)
-                                    onSaveUpdateUrl(draftUpdateUrl)
-                                },
-                                border = BorderStroke(1.dp, palette.glassBorder),
-                                shape = RoundedCornerShape(22.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = palette.glassSurface,
-                                    contentColor = palette.textPrimary
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .testTag("settings_save_update_url")
-                            ) {
-                                Text(
-                                    text = "Save Update Source URL",
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.textPrimary
-                                )
-                            }
                         }
                     }
                 }
@@ -1026,16 +951,6 @@ fun SettingsScreen(
                 }
             }
         }
-    }
-
-    if (showUpdateGuide) {
-        UpdateGuideDialog(
-            onCopiedTemplate = {
-                onCopiedUpdateTemplate()
-                showUpdateGuide = false
-            },
-            onDismiss = { showUpdateGuide = false }
-        )
     }
 }
 

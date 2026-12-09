@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+import re
 from typing import Any
 from urllib.parse import urlparse
 
@@ -7,6 +9,8 @@ import yt_dlp
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+
+logging.basicConfig(level=logging.INFO)
 
 app = FastAPI(title="ABIR PLAYER Media Backend")
 
@@ -87,13 +91,98 @@ def _is_direct_http_format(fmt: dict[str, Any]) -> bool:
     return True
 
 
-def _quality_height(fmt: dict[str, Any]) -> int:
-    width = fmt.get("width")
-    height = fmt.get("height")
-    if isinstance(width, (int, float)) and isinstance(height, (int, float)) and width > 0 and height > 0:
-        return int(min(width, height))
-    if isinstance(height, (int, float)) and height > 0:
-        return int(height)
+def _video_codec_priority(fmt: dict[str, Any]) -> int:
+    vcodec = str(fmt.get("vcodec") or "").strip().lower()
+    if vcodec.startswith(("avc", "h264")):
+        return 3
+    if vcodec.startswith(("hvc", "hev", "h265", "hevc")):
+        return 2
+    if vcodec.startswith(("av01", "av1", "vp09", "vp9", "vp8")):
+        return 0
+    return 1
+
+
+def _is_direct_video_container_for_mp4_mux(fmt: dict[str, Any]) -> bool:
+    ext = str(fmt.get("ext") or "mp4").strip().lower()
+    return ext in {"mp4", "m4v", "mov"}
+
+
+STANDARD_QUALITIES = [144, 240, 360, 480, 540, 576, 720, 1080, 1440, 2160, 4320]
+_RESOLUTION_RE = re.compile(r"^\s*(\d+)\s*[xX×]\s*(\d+)\s*$")
+
+
+def _positive_int(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)) and value > 0:
+        return int(round(value))
+    return None
+
+
+def _parse_resolution_pair(resolution: Any) -> tuple[int, int] | None:
+    if not isinstance(resolution, str):
+        return None
+    match = _RESOLUTION_RE.match(resolution)
+    if not match:
+        return None
+    w = int(match.group(1))
+    h = int(match.group(2))
+    if w > 0 and h > 0:
+        return w, h
+    return None
+
+
+def _snap_to_standard_quality(value: int) -> int:
+    if value <= 0:
+        return 0
+    nearest = min(STANDARD_QUALITIES, key=lambda std: abs(value - std))
+    if abs(value - nearest) / nearest <= 0.05:
+        return nearest
+    return value
+
+
+def get_quality_number(
+    fmt: dict[str, Any],
+    info: dict[str, Any],
+    all_formats: list[dict[str, Any]],
+) -> int:
+    width = _positive_int(fmt.get("width"))
+    height = _positive_int(fmt.get("height"))
+
+    if width is not None and height is not None:
+        raw_short = min(width, height)
+        return _snap_to_standard_quality(raw_short)
+
+    res_pair = _parse_resolution_pair(fmt.get("resolution"))
+    if res_pair is not None:
+        raw_short = min(res_pair[0], res_pair[1])
+        return _snap_to_standard_quality(raw_short)
+
+    if height is not None:
+        ref_w = _positive_int(info.get("width"))
+        ref_h = _positive_int(info.get("height"))
+
+        if ref_w is None or ref_h is None:
+            for candidate in all_formats:
+                cw = _positive_int(candidate.get("width"))
+                ch = _positive_int(candidate.get("height"))
+                if cw is not None and ch is not None:
+                    ref_w, ref_h = cw, ch
+                    break
+
+        if ref_w is not None and ref_h is not None:
+            if ref_h > ref_w:
+                raw_short = int(round(height * ref_w / ref_h))
+            else:
+                raw_short = height
+            return _snap_to_standard_quality(raw_short)
+
+        if height in {960, 1024, 1280, 1920} or (height > 1000 and height != 1080):
+            raw_short = int(round(height * 9 / 16))
+            return _snap_to_standard_quality(raw_short)
+
+        return _snap_to_standard_quality(height)
+
     return 0
 
 
@@ -102,12 +191,34 @@ def _build_format_options(info: dict[str, Any]) -> list[dict[str, Any]]:
     options: list[dict[str, Any]] = []
     seen_labels: set[str] = set()
 
+    for fmt in raw_formats:
+        logging.info(
+            "Raw format: format_id=%s ext=%s protocol=%s vcodec=%s acodec=%s width=%s height=%s resolution=%s tbr=%s",
+            fmt.get("format_id"),
+            fmt.get("ext"),
+            fmt.get("protocol"),
+            fmt.get("vcodec"),
+            fmt.get("acodec"),
+            fmt.get("width"),
+            fmt.get("height"),
+            fmt.get("resolution"),
+            fmt.get("tbr"),
+        )
+
+    video_exts = {"mp4", "m4v", "mov", "webm", "mkv", "3gp"}
+    audio_exts = {"m4a", "mp3", "aac", "opus", "ogg", "wav", "flac"}
+
     # Audio-only formats (also used to pick the best audio stream for video-only options)
     audio_formats = [
         f for f in raw_formats
         if f.get("url")
-        and f.get("vcodec") in {None, "none"}
-        and f.get("acodec") not in {None, "none"}
+        and (
+            (f.get("vcodec") == "none" and f.get("acodec") not in {None, "none"})
+            or (
+                f.get("vcodec") in {None, "none"}
+                and str(f.get("ext") or "").strip().lower() in audio_exts
+            )
+        )
     ]
     direct_audio_formats = [f for f in audio_formats if _is_direct_http_format(f)]
     direct_audio_formats.sort(
@@ -123,19 +234,58 @@ def _build_format_options(info: dict[str, Any]) -> list[dict[str, Any]]:
         else None
     )
 
-    # Combined video + audio formats (keep existing behavior intact)
+    # Combined video + audio formats (including progressive MP4s like Facebook sd/hd where vcodec/acodec may be None)
     video_formats = [
         f for f in raw_formats
         if f.get("url")
-        and f.get("vcodec") not in {None, "none"}
-        and f.get("acodec") not in {None, "none"}
+        and (
+            (f.get("vcodec") not in {None, "none"} and f.get("acodec") not in {None, "none"})
+            or (
+                f.get("vcodec") is None
+                and f.get("acodec") is None
+                and str(f.get("ext") or "").strip().lower() in video_exts
+                and _is_direct_http_format(f)
+            )
+            or (
+                f.get("vcodec") not in {None, "none"}
+                and f.get("acodec") is None
+                and str(f.get("format_id") or "").strip().lower() in {"hd", "sd"}
+                and str(f.get("ext") or "").strip().lower() in video_exts
+                and _is_direct_http_format(f)
+            )
+        )
     ]
-    video_formats.sort(key=lambda f: (_quality_height(f), f.get("tbr") or 0), reverse=True)
+    video_formats.sort(
+        key=lambda f: (
+            get_quality_number(f, info, raw_formats),
+            1 if str(f.get("format_id") or "").strip().lower() == "hd" else 0,
+            _video_codec_priority(f),
+            f.get("tbr") or 0,
+        ),
+        reverse=True,
+    )
 
     for fmt in video_formats:
-        short_side = _quality_height(fmt)
+        short_side = get_quality_number(fmt, info, raw_formats)
         ext = (fmt.get("ext") or "mp4").lower()
-        label = f"{short_side}p {ext.upper()}" if short_side > 0 else f"Video {ext.upper()}"
+        fmt_id_lower = str(fmt.get("format_id") or "").strip().lower()
+        if short_side > 0:
+            label = f"{short_side}p {ext.upper()}"
+        elif fmt_id_lower == "hd":
+            label = f"HD {ext.upper()}"
+        elif fmt_id_lower == "sd":
+            label = f"SD {ext.upper()}"
+        else:
+            label = f"Video {ext.upper()}"
+        logging.info(
+            "Video format: format_id=%s vcodec=%s width=%s height=%s resolution=%s label=%s",
+            fmt.get("format_id"),
+            fmt.get("vcodec"),
+            fmt.get("width"),
+            fmt.get("height"),
+            fmt.get("resolution"),
+            label,
+        )
         if label in seen_labels:
             continue
         seen_labels.add(label)
@@ -152,16 +302,19 @@ def _build_format_options(info: dict[str, Any]) -> list[dict[str, Any]]:
             }
         )
 
-    # Direct video-only formats (e.g. Facebook / Instagram HD streams paired with best audioUrl)
+    # Direct video-only formats (e.g. Facebook / Instagram HD streams paired with best audioUrl).
+    # Prefer H.264 (avc1) over HEVC and AV1/VP9, while keeping AV1/VP9 if H.264 is absent.
     video_only_formats = [
         f for f in raw_formats
         if f.get("vcodec") not in {None, "none"}
         and f.get("acodec") in {None, "none"}
         and _is_direct_http_format(f)
+        and _is_direct_video_container_for_mp4_mux(f)
     ]
     video_only_formats.sort(
         key=lambda f: (
-            _quality_height(f),
+            get_quality_number(f, info, raw_formats),
+            _video_codec_priority(f),
             1 if (f.get("ext") or "").lower() == "mp4" else 0,
             f.get("tbr") or 0,
         ),
@@ -169,9 +322,18 @@ def _build_format_options(info: dict[str, Any]) -> list[dict[str, Any]]:
     )
 
     for fmt in video_only_formats:
-        short_side = _quality_height(fmt)
+        short_side = get_quality_number(fmt, info, raw_formats)
         ext = (fmt.get("ext") or "mp4").lower()
         label = f"{short_side}p {ext.upper()}" if short_side > 0 else f"Video {ext.upper()}"
+        logging.info(
+            "Video format: format_id=%s vcodec=%s width=%s height=%s resolution=%s label=%s",
+            fmt.get("format_id"),
+            fmt.get("vcodec"),
+            fmt.get("width"),
+            fmt.get("height"),
+            fmt.get("resolution"),
+            label,
+        )
         if label in seen_labels:
             continue
         seen_labels.add(label)

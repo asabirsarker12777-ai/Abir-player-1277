@@ -26,7 +26,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -57,7 +56,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.download.MediaDownloadManager
 import com.example.data.local.DownloadItemEntity
 import com.example.model.DownloadMediaType
 import com.example.model.DownloadOption
@@ -124,7 +122,6 @@ fun DownloadsScreen(
     BackHandler(onBack = onBack)
 
     var linkInput by remember { mutableStateOf("") }
-    var showServerSettingsDialog by remember { mutableStateOf(false) }
     var showSlowServerHint by remember { mutableStateOf(false) }
     var selectedOptionId by remember(inspectedMedia?.originalUrl) {
         mutableStateOf(inspectedMedia?.options?.firstOrNull()?.id)
@@ -245,18 +242,6 @@ fun DownloadsScreen(
                     }
                 }
             }
-            IconButton(
-                onClick = { showServerSettingsDialog = true },
-                modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .testTag("downloads_server_settings_button")
-            ) {
-                Icon(
-                    imageVector = AbirIcons.Settings,
-                    contentDescription = "Server Settings",
-                    tint = palette.accent
-                )
-            }
         }
 
         val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
@@ -288,35 +273,6 @@ fun DownloadsScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.textSecondary
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Surface(
-                            onClick = { showServerSettingsDialog = true },
-                            shape = RoundedCornerShape(12.dp),
-                            color = palette.glassSurface,
-                            border = BorderStroke(1.dp, palette.glassBorder),
-                            modifier = Modifier.testTag("downloads_server_chip")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = AbirIcons.Settings,
-                                    contentDescription = null,
-                                    tint = palette.accent,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Server: $serverBaseUrl",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = palette.textSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
                         Spacer(modifier = Modifier.height(12.dp))
                         OutlinedTextField(
                             value = linkInput,
@@ -652,14 +608,6 @@ fun DownloadsScreen(
             }
         }
     }
-
-    if (showServerSettingsDialog) {
-        ServerUrlSettingsDialog(
-            currentServerUrl = serverBaseUrl,
-            onDismiss = { showServerSettingsDialog = false },
-            onSave = onSaveServerUrl
-        )
-    }
 }
 
 @Composable
@@ -915,130 +863,4 @@ private fun DownloadHistoryCard(
     }
 }
 
-@Composable
-private fun ServerUrlSettingsDialog(
-    currentServerUrl: String,
-    onDismiss: () -> Unit,
-    onSave: (String) -> Boolean
-) {
-    val palette = LocalAbirPalette.current
-    val clipboard = LocalClipboardManager.current
-    var urlInput by remember(currentServerUrl) { mutableStateOf(currentServerUrl) }
-    var validationError by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = palette.glassSurfaceElevated,
-        titleContentColor = palette.textPrimary,
-        textContentColor = palette.textSecondary,
-        title = {
-            Text(
-                text = "Backend Server URL",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.ExtraBold,
-                color = palette.textPrimary
-            )
-        },
-        text = {
-            Column {
-                Text(
-                    text = "Pre-configured to ${MediaDownloadManager.API_BASE_URL}. You can switch to a local or custom server URL anytime.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.textSecondary
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = urlInput,
-                    onValueChange = {
-                        urlInput = it
-                        validationError = null
-                    },
-                    label = { Text("Server URL", fontWeight = FontWeight.Bold) },
-                    placeholder = { Text(MediaDownloadManager.API_BASE_URL) },
-                    trailingIcon = {
-                        IconButton(
-                            onClick = {
-                                val clip = clipboard.getText()?.text?.trim().orEmpty()
-                                if (clip.isNotEmpty()) {
-                                    urlInput = clip
-                                    validationError = null
-                                }
-                            },
-                            modifier = Modifier.testTag("downloads_server_paste_button")
-                        ) {
-                            Icon(
-                                imageVector = AbirIcons.ContentPaste,
-                                contentDescription = "Paste Server URL",
-                                tint = palette.accent
-                            )
-                        }
-                    },
-                    singleLine = true,
-                    isError = validationError != null,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = palette.textPrimary,
-                        unfocusedTextColor = palette.textPrimary,
-                        cursorColor = palette.accent,
-                        focusedLabelColor = palette.accent,
-                        unfocusedLabelColor = palette.textSecondary,
-                        focusedBorderColor = palette.accent,
-                        unfocusedBorderColor = palette.glassBorder,
-                        focusedContainerColor = palette.glassSurface,
-                        unfocusedContainerColor = palette.glassSurface
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("downloads_server_url_input")
-                )
-                validationError?.let { err ->
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = err,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ErrorCoral
-                    )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                TextButton(
-                    onClick = {
-                        urlInput = MediaDownloadManager.API_BASE_URL
-                        validationError = null
-                    },
-                    modifier = Modifier.testTag("downloads_server_reset_button")
-                ) {
-                    Text(
-                        text = "Reset to Default Server",
-                        color = palette.accent,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val saved = onSave(urlInput)
-                    if (saved) {
-                        onDismiss()
-                    } else {
-                        validationError = "Enter a valid http:// or https:// server URL."
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = palette.accent,
-                    contentColor = palette.onAccent
-                ),
-                modifier = Modifier.testTag("downloads_server_save_button")
-            ) {
-                Text("Save", fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", color = palette.textSecondary, fontWeight = FontWeight.Bold)
-            }
-        },
-        modifier = Modifier.testTag("downloads_server_settings_dialog")
-    )
-}

@@ -17,8 +17,8 @@ android {
     applicationId = "com.abir.player"
     minSdk = 24
     targetSdk = 36
-    versionCode = 9
-    versionName = "1.7.0"
+    versionCode = 10
+    versionName = "1.7.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -146,6 +146,7 @@ dependencies {
   implementation(libs.androidx.media3.session)
   implementation(libs.androidx.media3.ui)
   implementation(libs.androidx.media3.common)
+  implementation(libs.androidx.media3.muxer)
   implementation(libs.jellyfin.media3.ffmpeg.decoder)
 
   // LibVLC omitted to keep APK lightweight (<25MB); Media3 handles HTTP/HTTPS/HLS/RTSP

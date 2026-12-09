@@ -11,6 +11,12 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.util.MediaFormatUtil
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.muxer.BufferInfo as Media3BufferInfo
+import androidx.media3.muxer.Mp4Muxer
 import com.example.data.local.AbirDao
 import com.example.data.local.DownloadItemEntity
 import com.example.model.DownloadMediaType
@@ -1009,21 +1015,51 @@ class MediaDownloadManager(
             val videoMime = videoFormat.getString(MediaFormat.KEY_MIME).orEmpty()
             val audioMime = audioFormat.getString(MediaFormat.KEY_MIME).orEmpty()
 
-            muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-            val muxVideoTrack = try {
-                muxer.addTrack(videoFormat)
-            } catch (t: Throwable) {
-                throw IllegalStateException(
-                    "Video codec ($videoMime) is not compatible with MP4 merging. Try another MP4 quality.",
-                    t
+            if (requiresMedia3Mp4Muxer(videoMime, audioMime)) {
+                runCatching { videoExtractor.release() }
+                runCatching { audioExtractor.release() }
+                return muxWithMedia3Mp4Muxer(
+                    id = id,
+                    videoFile = videoFile,
+                    audioFile = audioFile,
+                    outputFile = outputFile,
+                    videoMime = videoMime,
+                    audioMime = audioMime
                 )
             }
-            val muxAudioTrack = try {
-                muxer.addTrack(audioFormat)
-            } catch (t: Throwable) {
-                throw IllegalStateException(
-                    "Audio codec ($audioMime) is not compatible with MP4 merging. Try another MP4 quality.",
-                    t
+
+            muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            var fallbackToMedia3 = false
+            val muxVideoTrack = try {
+                muxer.addTrack(videoFormat)
+            } catch (_: Throwable) {
+                fallbackToMedia3 = true
+                -1
+            }
+            val muxAudioTrack = if (!fallbackToMedia3) {
+                try {
+                    muxer.addTrack(audioFormat)
+                } catch (_: Throwable) {
+                    fallbackToMedia3 = true
+                    -1
+                }
+            } else {
+                -1
+            }
+
+            if (fallbackToMedia3) {
+                runCatching { muxer.release() }
+                muxer = null
+                runCatching { outputFile.delete() }
+                runCatching { videoExtractor.release() }
+                runCatching { audioExtractor.release() }
+                return muxWithMedia3Mp4Muxer(
+                    id = id,
+                    videoFile = videoFile,
+                    audioFile = audioFile,
+                    outputFile = outputFile,
+                    videoMime = videoMime,
+                    audioMime = audioMime
                 )
             }
 
@@ -1092,6 +1128,148 @@ class MediaDownloadManager(
                 runCatching { muxer?.stop() }
             }
             runCatching { muxer?.release() }
+            runCatching { videoExtractor.release() }
+            runCatching { audioExtractor.release() }
+        }
+    }
+
+    private fun requiresMedia3Mp4Muxer(videoMime: String, audioMime: String): Boolean {
+        val v = videoMime.lowercase()
+        val a = audioMime.lowercase()
+        return v.contains("av01") ||
+            v.contains("vp9") ||
+            v.contains("vp09") ||
+            a.contains("opus") ||
+            a.contains("vorbis")
+    }
+
+    @OptIn(UnstableApi::class)
+    private suspend fun muxWithMedia3Mp4Muxer(
+        id: Long,
+        videoFile: File,
+        audioFile: File,
+        outputFile: File,
+        videoMime: String,
+        audioMime: String
+    ): Boolean {
+        if (outputFile.exists()) {
+            runCatching { outputFile.delete() }
+        }
+        val videoExtractor = MediaExtractor()
+        val audioExtractor = MediaExtractor()
+        var fos: FileOutputStream? = null
+        var mp4Muxer: Mp4Muxer? = null
+
+        try {
+            videoExtractor.setDataSource(videoFile.absolutePath)
+            audioExtractor.setDataSource(audioFile.absolutePath)
+
+            val videoTrackIdx = findTrackIndex(videoExtractor, "video/")
+                ?: error("Could not locate a video track in the downloaded stream.")
+            val audioTrackIdx = findTrackIndex(audioExtractor, "audio/")
+                ?: error("Could not locate an audio track in the downloaded stream.")
+
+            videoExtractor.selectTrack(videoTrackIdx)
+            audioExtractor.selectTrack(audioTrackIdx)
+
+            val videoFormat = videoExtractor.getTrackFormat(videoTrackIdx)
+            val audioFormat = audioExtractor.getTrackFormat(audioTrackIdx)
+            val m3VideoFormat = MediaFormatUtil.createFormatFromMediaFormat(videoFormat)
+            val m3AudioFormat = MediaFormatUtil.createFormatFromMediaFormat(audioFormat)
+
+            fos = FileOutputStream(outputFile)
+            mp4Muxer = Mp4Muxer.Builder(fos)
+                .setSampleCopyingEnabled(true)
+                .build()
+
+            val muxVideoTrack = try {
+                mp4Muxer.addTrack(m3VideoFormat)
+            } catch (t: Throwable) {
+                throw IllegalStateException(
+                    "Video codec ($videoMime) is not compatible with MP4 merging. Try another MP4 quality.",
+                    t
+                )
+            }
+            val muxAudioTrack = try {
+                mp4Muxer.addTrack(m3AudioFormat)
+            } catch (t: Throwable) {
+                throw IllegalStateException(
+                    "Audio codec ($audioMime) is not compatible with MP4 merging. Try another MP4 quality.",
+                    t
+                )
+            }
+
+            val videoMax = if (videoFormat.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                videoFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE)
+            } else 0
+            val audioMax = if (audioFormat.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                audioFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE)
+            } else 0
+            val bufferSize = maxOf(videoMax, audioMax, 2 * 1024 * 1024).coerceAtMost(8 * 1024 * 1024)
+            val buffer = ByteBuffer.allocate(bufferSize)
+
+            var videoDone = false
+            var audioDone = false
+            var lastVideoPts = 0L
+            var lastAudioPts = 0L
+            var sampleCount = 0
+
+            while (!videoDone || !audioDone) {
+                if (sampleCount++ % 256 == 0) {
+                    if (!currentCoroutineContext().isActive || pausedIds.contains(id) || canceledIds.contains(id)) {
+                        return false
+                    }
+                }
+
+                val pickVideo = !videoDone && (audioDone || videoExtractor.sampleTime <= audioExtractor.sampleTime)
+                if (pickVideo) {
+                    buffer.clear()
+                    val sampleSize = videoExtractor.readSampleData(buffer, 0)
+                    if (sampleSize < 0) {
+                        videoDone = true
+                    } else {
+                        val rawPts = videoExtractor.sampleTime
+                        val pts = if (rawPts >= 0L) rawPts else lastVideoPts
+                        lastVideoPts = maxOf(lastVideoPts, pts)
+                        buffer.position(0)
+                        buffer.limit(sampleSize)
+                        val flags = if ((videoExtractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+                            C.BUFFER_FLAG_KEY_FRAME
+                        } else {
+                            0
+                        }
+                        mp4Muxer.writeSampleData(muxVideoTrack, buffer, Media3BufferInfo(pts, sampleSize, flags))
+                        if (!videoExtractor.advance()) {
+                            videoDone = true
+                        }
+                    }
+                } else if (!audioDone) {
+                    buffer.clear()
+                    val sampleSize = audioExtractor.readSampleData(buffer, 0)
+                    if (sampleSize < 0) {
+                        audioDone = true
+                    } else {
+                        val rawPts = audioExtractor.sampleTime
+                        val pts = if (rawPts >= 0L) rawPts else lastAudioPts
+                        lastAudioPts = maxOf(lastAudioPts, pts)
+                        buffer.position(0)
+                        buffer.limit(sampleSize)
+                        val flags = if ((audioExtractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+                            C.BUFFER_FLAG_KEY_FRAME
+                        } else {
+                            0
+                        }
+                        mp4Muxer.writeSampleData(muxAudioTrack, buffer, Media3BufferInfo(pts, sampleSize, flags))
+                        if (!audioExtractor.advance()) {
+                            audioDone = true
+                        }
+                    }
+                }
+            }
+            return true
+        } finally {
+            runCatching { mp4Muxer?.close() }
+            runCatching { fos?.close() }
             runCatching { videoExtractor.release() }
             runCatching { audioExtractor.release() }
         }

@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -47,12 +49,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -90,6 +95,8 @@ import com.example.ui.theme.BodyFontFamily
 import com.example.ui.theme.LocalAbirPalette
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 
 fun Modifier.accentGlowHalo(
     glowColor: Color,
@@ -850,7 +857,30 @@ fun GlassBottomNavBar(
     val haptics = LocalHapticFeedback.current
     val tabCount = MainTab.entries.size
 
-    var dragOffsetIndex by remember { mutableStateOf<Float?>(null) }
+    val coroutineScope = rememberCoroutineScope()
+    val currentSelectedTab by rememberUpdatedState(selectedTab)
+    val currentOnSelectTab by rememberUpdatedState(onSelectTab)
+    val pillAnim = remember { Animatable(selectedTab.ordinal.toFloat()) }
+    var isDragging by remember { mutableStateOf(false) }
+    var dragHoveredIndex by remember { mutableStateOf<Int?>(null) }
+
+    LaunchedEffect(selectedTab, isDragging) {
+        if (!isDragging) {
+            val target = selectedTab.ordinal.toFloat()
+            if (abs(pillAnim.value - target) > 0.005f) {
+                pillAnim.animateTo(
+                    targetValue = target,
+                    animationSpec = spring(
+                        dampingRatio = 0.78f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                )
+            } else {
+                pillAnim.snapTo(target)
+            }
+        }
+    }
+
     val outerScrimBrush = remember(palette.isDark) {
         Brush.verticalGradient(
             listOf(
@@ -918,52 +948,86 @@ fun GlassBottomNavBar(
                 .padding(horizontal = 6.dp, vertical = 6.dp)
         ) {
             val pillWidth = maxWidth / tabCount
-            val clampedOffset = pageOffsetFloat.coerceIn(0f, (tabCount - 1).toFloat())
-            val activeTarget = (dragOffsetIndex ?: clampedOffset).coerceIn(0f, (tabCount - 1).toFloat())
-            val animatedIndex by animateFloatAsState(
-                targetValue = activeTarget,
-                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-                label = "navPillSlide"
-            )
-            val displayIndex = when {
-                dragOffsetIndex != null -> dragOffsetIndex!!
-                abs(clampedOffset - clampedOffset.roundToInt()) > 0.01f -> clampedOffset
-                else -> animatedIndex
+            val displayIndex = if (isDragging) {
+                pillAnim.value.coerceIn(0f, (tabCount - 1).toFloat())
+            } else if (abs(pageOffsetFloat - pageOffsetFloat.roundToInt()) > 0.01f) {
+                pageOffsetFloat.coerceIn(0f, (tabCount - 1).toFloat())
+            } else {
+                pillAnim.value.coerceIn(0f, (tabCount - 1).toFloat())
             }
+            val activeSlotIndex = if (isDragging) {
+                dragHoveredIndex ?: selectedTab.ordinal
+            } else {
+                selectedTab.ordinal
+            }
+            val travelDelta = abs(activeSlotIndex.toFloat() - displayIndex).coerceIn(0f, 1f)
+            val pillScaleX = if (isDragging) 1.045f else 1f + travelDelta * 0.12f
+            val pillScaleY = if (isDragging) 1.02f else 1f - travelDelta * 0.04f
 
-            var lastHapticTab by remember { mutableIntStateOf(selectedTab.ordinal) }
             val dragModifier = Modifier.pointerInput(tabCount) {
                 var currentX = 0f
+                var latestIdx = currentSelectedTab.ordinal.toFloat()
+                var lastHapticTab = currentSelectedTab.ordinal
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
+                        isDragging = true
                         currentX = offset.x
                         val idx = ((currentX / size.width.coerceAtLeast(1)) * tabCount - 0.5f)
                             .coerceIn(0f, (tabCount - 1).toFloat())
-                        dragOffsetIndex = idx
-                        lastHapticTab = idx.roundToInt()
-                    },
-                    onDragEnd = {
-                        val finalIdx = (dragOffsetIndex ?: clampedOffset)
-                            .roundToInt()
-                            .coerceIn(0, tabCount - 1)
-                        dragOffsetIndex = null
-                        val targetTab = MainTab.entries[finalIdx]
-                        if (targetTab != selectedTab) {
-                            performTapVibration(context, haptics)
-                            onSelectTab(targetTab)
+                        latestIdx = idx
+                        val snapped = idx.roundToInt().coerceIn(0, tabCount - 1)
+                        lastHapticTab = snapped
+                        dragHoveredIndex = snapped
+                        coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                            pillAnim.snapTo(idx)
                         }
                     },
-                    onDragCancel = { dragOffsetIndex = null },
+                    onDragEnd = {
+                        val finalIdx = latestIdx.roundToInt().coerceIn(0, tabCount - 1)
+                        isDragging = false
+                        dragHoveredIndex = null
+                        val targetTab = MainTab.entries[finalIdx]
+                        if (targetTab != currentSelectedTab) {
+                            performTapVibration(context, haptics)
+                            currentOnSelectTab(targetTab)
+                        } else {
+                            coroutineScope.launch {
+                                pillAnim.animateTo(
+                                    targetValue = finalIdx.toFloat(),
+                                    animationSpec = spring(
+                                        dampingRatio = 0.78f,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                )
+                            }
+                        }
+                    },
+                    onDragCancel = {
+                        isDragging = false
+                        dragHoveredIndex = null
+                        coroutineScope.launch {
+                            pillAnim.animateTo(
+                                targetValue = currentSelectedTab.ordinal.toFloat(),
+                                animationSpec = spring(
+                                    dampingRatio = 0.78f,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            )
+                        }
+                    },
                     onHorizontalDrag = { _, dragAmount ->
                         currentX += dragAmount
                         val idx = ((currentX / size.width.coerceAtLeast(1)) * tabCount - 0.5f)
                             .coerceIn(0f, (tabCount - 1).toFloat())
-                        dragOffsetIndex = idx
+                        latestIdx = idx
+                        coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                            pillAnim.snapTo(idx)
+                        }
                         val snapped = idx.roundToInt().coerceIn(0, tabCount - 1)
+                        dragHoveredIndex = snapped
                         if (snapped != lastHapticTab) {
                             lastHapticTab = snapped
                             performTapVibration(context, haptics)
-                            onSelectTab(MainTab.entries[snapped])
                         }
                     }
                 )
@@ -977,6 +1041,10 @@ fun GlassBottomNavBar(
                     }
                     .width(pillWidth)
                     .height(54.dp)
+                    .graphicsLayer {
+                        scaleX = pillScaleX
+                        scaleY = pillScaleY
+                    }
                     .clip(pillShape)
                     .background(pillBgBrush)
                     .border(
@@ -994,9 +1062,18 @@ fun GlassBottomNavBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 MainTab.entries.forEach { tab ->
-                    val isSelected = tab == selectedTab
+                    val highlighted = if (isDragging) {
+                        tab.ordinal == (dragHoveredIndex ?: selectedTab.ordinal)
+                    } else {
+                        tab == selectedTab
+                    }
                     val activeTint = palette.accent
                     val inactiveTint = palette.textSecondary
+                    val contentTint by animateColorAsState(
+                        targetValue = if (highlighted) activeTint else inactiveTint,
+                        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                        label = "navTabTint"
+                    )
 
                     Box(
                         modifier = Modifier
@@ -1025,7 +1102,7 @@ fun GlassBottomNavBar(
                             Icon(
                                 imageVector = tab.icon,
                                 contentDescription = tab.label,
-                                tint = if (isSelected) activeTint else inactiveTint,
+                                tint = contentTint,
                                 modifier = Modifier.size(21.dp)
                             )
                             Spacer(modifier = Modifier.height(2.dp))
@@ -1033,8 +1110,8 @@ fun GlassBottomNavBar(
                                 text = tab.label,
                                 fontFamily = BodyFontFamily,
                                 fontSize = 11.sp,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (isSelected) activeTint else inactiveTint,
+                                fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
+                                color = contentTint,
                                 maxLines = 1
                             )
                         }

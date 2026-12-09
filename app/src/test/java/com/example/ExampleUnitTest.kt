@@ -52,6 +52,18 @@ class ExampleUnitTest {
     }
 
     @Test
+    fun resolutionBadgeFormatting_usesShorterSideAndCommonNames() {
+        assertEquals("1080p", com.example.ui.util.formatResolutionBadge(1080, 1920))
+        assertEquals("1080p", com.example.ui.util.formatResolutionBadge(1920, 1080))
+        assertEquals("720p", com.example.ui.util.formatResolutionBadge(720, 1280))
+        assertEquals("4K", com.example.ui.util.formatResolutionBadge(2160, 3840))
+        assertEquals("4K", com.example.ui.util.formatResolutionBadge(3840, 2160))
+        assertEquals("2K", com.example.ui.util.formatResolutionBadge(1440, 2560))
+        assertEquals("720p", com.example.ui.util.formatResolutionBadge(0, 720))
+        assertNull(com.example.ui.util.formatResolutionBadge(0, 0))
+    }
+
+    @Test
     fun mediaDownloaderApiParsers_parseInfoAndDownloadLinksAccurately() {
         assertEquals("https://abir-media-server.onrender.com", MediaDownloadManager.API_BASE_URL)
 
@@ -63,6 +75,7 @@ class ExampleUnitTest {
               "durationLabel": "04:12",
               "formats": [
                 { "formatId": "720p", "label": "720p MP4", "ext": "mp4", "mediaType": "VIDEO", "sizeBytes": 12582912 },
+                { "formatId": "1080p_v", "label": "1080p MP4", "ext": "mp4", "mediaType": "video", "downloadUrl": "https://cdn.example.com/v1080.mp4", "audioUrl": "https://cdn.example.com/a128.m4a", "sizeBytes": -1 },
                 { "formatId": "480p", "label": "480p MP4", "ext": "mp4", "mediaType": "VIDEO", "sizeBytes": 7340032 },
                 { "formatId": "mp3", "label": "MP3 Audio", "ext": "mp3", "mediaType": "AUDIO", "sizeBytes": 3145728 }
               ]
@@ -74,10 +87,21 @@ class ExampleUnitTest {
         assertEquals("Personal Archive", parsedInfo.author)
         assertEquals("https://cdn.example.com/thumb.jpg", parsedInfo.thumbnailUrl)
         assertEquals("04:12", parsedInfo.durationLabel)
-        assertEquals(3, parsedInfo.options.size)
+        assertEquals(4, parsedInfo.options.size)
         assertEquals("720p MP4", parsedInfo.options[0].label)
-        assertEquals(com.example.model.DownloadMediaType.AUDIO, parsedInfo.options[2].mediaType)
-        assertEquals("audio/mpeg", parsedInfo.options[2].mimeType)
+        assertNull(parsedInfo.options[0].audioUrl)
+        assertEquals("1080p MP4", parsedInfo.options[1].label)
+        assertEquals(com.example.model.DownloadMediaType.MP4, parsedInfo.options[1].mediaType)
+        assertEquals("https://cdn.example.com/v1080.mp4", parsedInfo.options[1].downloadUrl)
+        assertEquals("https://cdn.example.com/a128.m4a", parsedInfo.options[1].audioUrl)
+        assertEquals(com.example.model.DownloadMediaType.AUDIO, parsedInfo.options[3].mediaType)
+        assertEquals("audio/mpeg", parsedInfo.options[3].mimeType)
+
+        assertTrue(com.example.data.download.YoutubeExtractor.isYoutubeUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
+        assertTrue(com.example.data.download.YoutubeExtractor.isYoutubeUrl("https://youtu.be/dQw4w9WgXcQ"))
+        assertFalse(com.example.data.download.YoutubeExtractor.isYoutubeUrl("https://www.facebook.com/reel/123456789"))
+        assertFalse(com.example.data.download.YoutubeExtractor.isYoutubeUrl("https://www.instagram.com/reel/ABC123/"))
+        assertFalse(com.example.data.download.YoutubeExtractor.isYoutubeUrl("https://vimeo.com/123456"))
 
         assertTrue(MediaDownloadManager.parseMediaInfoResponse("https://example.com/archive/clip", """{"title":"No Formats"}""").isFailure)
 

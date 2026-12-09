@@ -570,7 +570,11 @@ class MediaRepository(
         info: InspectedMediaInfo,
         option: DownloadOption,
         serverBaseUrl: String
-    ): Result<Long> = downloadManager.startBackendDownload(info, option, serverBaseUrl)
+    ): Result<Long> = if (!option.audioUrl.isNullOrBlank()) {
+        downloadManager.startDirectDownload(info, option)
+    } else {
+        downloadManager.startBackendDownload(info, option, serverBaseUrl)
+    }
 
     suspend fun startDirectDownload(
         info: InspectedMediaInfo,

@@ -72,6 +72,7 @@ import com.example.ui.components.rememberBoundaryVibrationState
 import com.example.ui.theme.ErrorCoral
 import com.example.ui.theme.LocalAbirPalette
 import com.example.ui.util.formatFileSize
+import kotlinx.coroutines.delay
 
 private val YOUTUBE_HOSTS = setOf(
     "youtube.com",
@@ -124,8 +125,17 @@ fun DownloadsScreen(
 
     var linkInput by remember { mutableStateOf("") }
     var showServerSettingsDialog by remember { mutableStateOf(false) }
+    var showSlowServerHint by remember { mutableStateOf(false) }
     var selectedOptionId by remember(inspectedMedia?.originalUrl) {
         mutableStateOf(inspectedMedia?.options?.firstOrNull()?.id)
+    }
+
+    LaunchedEffect(isInspecting) {
+        showSlowServerHint = false
+        if (isInspecting) {
+            delay(8_000L)
+            showSlowServerHint = true
+        }
     }
 
     LaunchedEffect(pendingSharedUrl) {
@@ -441,6 +451,36 @@ fun DownloadsScreen(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text("Fetch Media", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        if (isInspecting && showSlowServerHint) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = palette.accentGlow,
+                                border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.35f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("downloads_slow_server_hint")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        color = palette.accent,
+                                        strokeWidth = 2.dp
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = "Contacting server… first request can take up to a minute",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = palette.textPrimary
+                                    )
                                 }
                             }
                         }

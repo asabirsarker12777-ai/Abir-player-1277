@@ -44,6 +44,7 @@ import com.example.model.VideoTechnicalInfo
 import com.example.ui.components.AbirIcons
 import com.example.ui.theme.LocalAbirPalette
 import com.example.ui.util.formatDuration
+import com.example.ui.util.formatResolutionBadge
 import java.util.Locale
 
 @OptIn(UnstableApi::class)
@@ -91,8 +92,9 @@ fun extractTrackOptions(tracks: Tracks, trackType: Int): List<MediaTrackOption> 
                 }
 
                 C.TRACK_TYPE_VIDEO -> {
-                    val res = if (format.width > 0 && format.height > 0) {
-                        "${format.height}p (${format.width}x${format.height})"
+                    val resBadge = formatResolutionBadge(format.width, format.height)
+                    val res = if (format.width > 0 && format.height > 0 && resBadge != null) {
+                        "$resBadge (${format.width}x${format.height})"
                     } else {
                         "Stream ${result.size + 1}"
                     }
@@ -221,7 +223,12 @@ fun buildVideoTechnicalInfo(
         }
     }
 
-    val resolutionText = if (width > 0 && height > 0) "${width} x ${height}" else "Unknown"
+    val resBadge = formatResolutionBadge(width, height)
+    val resolutionText = if (width > 0 && height > 0 && resBadge != null) {
+        "$resBadge (${width} x ${height})"
+    } else {
+        "Unknown"
+    }
     val fpsText = if (fpsVal > 0f) String.format(Locale.US, "%.2f fps", fpsVal) else "Variable / Unknown"
     val videoCodecText = listOfNotNull(
         vFmt?.sampleMimeType?.substringAfter('/')?.uppercase(),

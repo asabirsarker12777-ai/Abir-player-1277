@@ -384,8 +384,8 @@
       }
       const norm = Math.min(1, dist / stepDistance);
       const focusWeight = 1 - norm;
-      const scale = 0.84 + 0.2 * focusWeight;
-      const opacity = 0.66 + 0.34 * focusWeight;
+      const scale = 0.76 + 0.38 * focusWeight;
+      const opacity = 0.58 + 0.42 * focusWeight;
       shot.style.transform = `scale(${scale.toFixed(4)})`;
       shot.style.opacity = opacity.toFixed(3);
       shot.style.zIndex = focusWeight > 0.55 ? "3" : "1";

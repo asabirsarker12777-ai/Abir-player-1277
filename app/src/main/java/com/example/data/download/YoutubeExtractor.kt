@@ -269,6 +269,7 @@ object YoutubeExtractor {
     }
 
     private fun VideoStream.heightValue(): Int {
+        if (width > 0 && height > 0) return minOf(width, height)
         if (height > 0) return height
         val resDigits = Regex("""(\d{3,4})p""").find(getResolution().orEmpty())
             ?.groupValues?.getOrNull(1)?.toIntOrNull()
@@ -276,6 +277,9 @@ object YoutubeExtractor {
     }
 
     private fun VideoStream.readableResolution(): String {
+        if (width > 0 && height > 0) {
+            return "${minOf(width, height)}p"
+        }
         val rawRes = getResolution()?.trim().orEmpty()
         if (rawRes.isNotEmpty() && rawRes != VideoStream.RESOLUTION_UNKNOWN) {
             return rawRes

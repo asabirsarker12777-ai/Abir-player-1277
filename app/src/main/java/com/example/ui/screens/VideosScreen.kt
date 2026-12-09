@@ -88,6 +88,7 @@ import com.example.ui.components.performTapVibration
 import com.example.ui.components.rememberBoundaryGridVibrationState
 import com.example.ui.theme.LocalAbirPalette
 import com.example.ui.util.formatDuration
+import com.example.ui.util.formatResolutionBadge
 
 private enum class VideoSubTab(val label: String) {
     ALL("All Videos"),
@@ -659,7 +660,10 @@ private fun VideoItemCard(
                     }
                 }
 
-                if (video.height > 0) {
+                val resolutionBadge = remember(video.width, video.height) {
+                    formatResolutionBadge(video.width, video.height)
+                }
+                if (resolutionBadge != null) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = Color.Black.copy(alpha = 0.68f),
@@ -668,7 +672,7 @@ private fun VideoItemCard(
                             .padding(10.dp)
                     ) {
                         Text(
-                            text = "${video.height}p",
+                            text = resolutionBadge,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,

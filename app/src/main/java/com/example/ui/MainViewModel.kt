@@ -1551,7 +1551,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val serverUrl = settings.value.downloaderServerUrl
         viewModelScope.launch {
             _isStartingDownload.value = true
-            val result = if (isYoutube) {
+            val result = if (isYoutube || !option.audioUrl.isNullOrBlank()) {
                 repository.startDirectDownload(info, option)
             } else {
                 repository.startBackendDownload(info, option, serverUrl)

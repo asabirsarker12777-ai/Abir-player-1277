@@ -26,3 +26,17 @@ fun formatFileSize(bytes: Long): String {
         else -> String.format(Locale.US, "%.0f KB", kb)
     }
 }
+
+fun formatResolutionBadge(width: Int, height: Int): String? {
+    val shortSide = when {
+        width > 0 && height > 0 -> minOf(width, height)
+        height > 0 -> height
+        width > 0 -> width
+        else -> return null
+    }
+    return when (shortSide) {
+        2160 -> "4K"
+        1440 -> "2K"
+        else -> "${shortSide}p"
+    }
+}

@@ -1377,6 +1377,8 @@ class MediaDownloadManager(
                     }
                 val directUrl = listOf("downloadUrl", "download_url", "url")
                     .firstNotNullOfOrNull { fmt.str(it).takeIf { s -> s.isNotEmpty() } }
+                val audioUrl = listOf("audioUrl", "audio_url")
+                    .firstNotNullOfOrNull { fmt.str(it).takeIf { s -> s.isNotEmpty() } }
                 val sizeBytes = fmt.longVal("sizeBytes") ?: fmt.longVal("filesize") ?: fmt.longVal("size") ?: -1L
 
                 DownloadOption(
@@ -1387,7 +1389,8 @@ class MediaDownloadManager(
                     ext = ext,
                     mimeType = mimeType,
                     downloadUrl = directUrl,
-                    sizeBytes = sizeBytes
+                    sizeBytes = sizeBytes,
+                    audioUrl = audioUrl
                 )
             }
 

@@ -1,8 +1,8 @@
 {
-  "versionCode": 8,
-  "versionName": "1.6.0",
-  "apkUrl": "https://raw.githubusercontent.com/asabirsarker12777-ai/Abir-player-1277/main/app-debug.apk",
-  "fallbackApkUrl": "https://github.com/asabirsarker12777-ai/Abir-player-1277/releases/latest/download/app-debug.apk",
-  "sizeBytes": 11531030,
-  "changelog": "- YouTube download (NewPipeExtractor)\n- Share link to Abir Player\n- Running downloads panel\n- Smoother UI and lower RAM\n- Fewer delete prompts\n- New release build"
+  "versionCode": 9,
+  "versionName": "1.7.0",
+  "apkUrl": "https://raw.githubusercontent.com/asabirsarker12777-ai/Abir-player-1277/main/app-release.apk",
+  "fallbackApkUrl": "https://github.com/asabirsarker12777-ai/Abir-player-1277/releases/latest/download/app-release.apk",
+  "sizeBytes": 11547410,
+  "changelog": "- Facebook, Instagram & web HD video downloads with audio merge\n- Fixed portrait video quality labels (1080p, 720p, 2K, 4K)\n- Added server wake-up indicator during slow first fetches\n- YouTube download & Share-to-ABIR improvements\n- Updated release build"
 }

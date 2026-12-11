@@ -6,10 +6,12 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.annotation.OptIn
 import androidx.media3.common.C
@@ -19,6 +21,7 @@ import androidx.media3.muxer.BufferInfo as Media3BufferInfo
 import androidx.media3.muxer.Mp4Muxer
 import com.example.data.local.AbirDao
 import com.example.data.local.DownloadItemEntity
+import com.example.data.mediastore.clearAudioArtworkMissingCaches
 import com.example.model.DownloadMediaType
 import com.example.model.DownloadOption
 import com.example.model.DownloadStatus
@@ -30,10 +33,15 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -58,6 +66,8 @@ import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
+import kotlin.coroutines.resume
+
 class MediaDownloadManager(
     private val context: Context,
     private val dao: AbirDao
@@ -66,6 +76,9 @@ class MediaDownloadManager(
     private val activeJobs = ConcurrentHashMap<Long, Job>()
     private val pausedIds = ConcurrentHashMap.newKeySet<Long>()
     private val canceledIds = ConcurrentHashMap.newKeySet<Long>()
+
+    private val _completedAudioEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val completedAudioEvents: SharedFlow<Unit> = _completedAudioEvents.asSharedFlow()
 
     private val apiClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -89,6 +102,10 @@ class MediaDownloadManager(
 
     private val partDir: File by lazy {
         File(context.filesDir, "downloads_part").apply { mkdirs() }
+    }
+
+    private val audioArtDir: File by lazy {
+        File(context.filesDir, "audio_art").apply { mkdirs() }
     }
 
     init {
@@ -121,6 +138,7 @@ class MediaDownloadManager(
                     }
                 }
             }
+            backfillMissingAudioArtwork()
         }
     }
 
@@ -501,6 +519,19 @@ class MediaDownloadManager(
                     return
                 }
 
+                if (mediaType == DownloadMediaType.AUDIO.name) {
+                    val item = dao.getDownloadById(id)
+                    processCompletedAudioBeforeExport(
+                        id = id,
+                        title = item?.title ?: title,
+                        author = item?.author.orEmpty(),
+                        thumbnailUrl = item?.thumbnailUrl,
+                        existingLocalArtworkPath = item?.localArtworkPath,
+                        partFile = partFile,
+                        mimeType = mimeType
+                    )
+                }
+
                 val finalUri = exportCompletedFile(
                     partFile = partFile,
                     title = title,
@@ -515,6 +546,10 @@ class MediaDownloadManager(
                     localUri = finalUri,
                     updatedAt = System.currentTimeMillis()
                 )
+                if (mediaType == DownloadMediaType.AUDIO.name) {
+                    clearAudioArtworkMissingCaches()
+                    _completedAudioEvents.tryEmit(Unit)
+                }
             }
         } catch (_: CancellationException) {
             when {
@@ -645,6 +680,18 @@ class MediaDownloadManager(
                 return
             }
 
+            if (item.mediaType == DownloadMediaType.AUDIO.name) {
+                processCompletedAudioBeforeExport(
+                    id = id,
+                    title = item.title,
+                    author = item.author,
+                    thumbnailUrl = item.thumbnailUrl,
+                    existingLocalArtworkPath = item.localArtworkPath,
+                    partFile = partFile,
+                    mimeType = item.mimeType
+                )
+            }
+
             val finalUri = exportCompletedFile(
                 partFile = partFile,
                 title = item.title,
@@ -659,6 +706,10 @@ class MediaDownloadManager(
                 localUri = finalUri,
                 updatedAt = System.currentTimeMillis()
             )
+            if (item.mediaType == DownloadMediaType.AUDIO.name) {
+                clearAudioArtworkMissingCaches()
+                _completedAudioEvents.tryEmit(Unit)
+            }
         } catch (_: CancellationException) {
             when {
                 canceledIds.remove(id) ->
@@ -834,13 +885,22 @@ class MediaDownloadManager(
         requireDualStream: Boolean
     ): DownloadOption {
         val info = YoutubeExtractor.fetchInfo(item.sourceUrl).getOrThrow()
-        return selectMatchingRefreshOption(
+        val matched = selectMatchingRefreshOption(
             options = info.options,
             qualityLabel = item.qualityLabel,
             mediaType = item.mediaType,
             mimeType = item.mimeType,
             requireDualStream = requireDualStream
         ) ?: error("Could not find matching YouTube stream (${item.qualityLabel}) to resume.")
+
+        val requestedLang = item.qualityLabel.substringAfter("•", "").trim()
+        val chosenTrack = if (requestedLang.isNotEmpty()) {
+            info.audioTracks.firstOrNull {
+                it.language.equals(requestedLang, ignoreCase = true)
+            }
+        } else null
+
+        return YoutubeExtractor.applySelectedAudioTrack(matched, chosenTrack)
     }
 
     private suspend fun downloadStreamInChunks(
@@ -1317,7 +1377,106 @@ class MediaDownloadManager(
             t.localizedMessage?.takeIf { it.isNotBlank() } ?: "Download failed."
     }
 
-    private fun exportCompletedFile(
+    private suspend fun processCompletedAudioBeforeExport(
+        id: Long,
+        title: String,
+        author: String,
+        thumbnailUrl: String?,
+        existingLocalArtworkPath: String?,
+        partFile: File,
+        mimeType: String
+    ) {
+        runCatching {
+            val coverBytes = existingLocalArtworkPath
+                ?.takeIf { it.isNotBlank() }
+                ?.let { File(it) }
+                ?.takeIf { it.exists() && it.length() > 0L }
+                ?.let { runCatching { it.readBytes() }.getOrNull() }
+                ?: downloadAndSaveSquareArtwork(id, thumbnailUrl)
+
+            val resolvedArtist = author.takeIf { it.isNotBlank() } ?: "ABIR PLAYER"
+            val embedded = AudioMetadataTagger.embedAudioMetadata(
+                audioFile = partFile,
+                mimeType = mimeType,
+                title = title.ifBlank { "Media Download" },
+                artist = resolvedArtist,
+                album = resolvedArtist,
+                coverJpegBytes = coverBytes
+            )
+            Log.d(
+                TAG,
+                "Embed result id=$id embedded=$embedded mime=$mimeType hasCover=${coverBytes != null} file=${partFile.name}"
+            )
+        }.onFailure { err ->
+            Log.w(TAG, "Audio metadata processing failed for id=$id: ${err.message}", err)
+        }
+    }
+
+    private suspend fun downloadAndSaveSquareArtwork(
+        downloadId: Long,
+        thumbnailUrl: String?
+    ): ByteArray? {
+        Log.d(TAG, "Audio download id=$downloadId thumbnailUrl=$thumbnailUrl")
+        val normalizedUrl = normalizeHttpUrl(thumbnailUrl.orEmpty()) ?: return null
+        return runCatching {
+            val request = Request.Builder()
+                .url(normalizedUrl)
+                .header("User-Agent", STREAM_USER_AGENT)
+                .build()
+            val rawBytes = apiClient.newCall(request).execute().use { res ->
+                val bytes = if (res.isSuccessful) res.body?.bytes() else null
+                Log.d(
+                    TAG,
+                    "Thumbnail download id=$downloadId http=${res.code} bytes=${bytes?.size ?: 0}"
+                )
+                bytes
+            } ?: return null
+
+            val squareJpeg = AudioMetadataTagger.prepareSquareJpegArtwork(rawBytes, targetSize = 600)
+                ?: return null
+            audioArtDir.mkdirs()
+            val artFile = File(audioArtDir, "$downloadId.jpg")
+            FileOutputStream(artFile, false).use { out ->
+                out.write(squareJpeg)
+                out.flush()
+            }
+            dao.updateDownloadLocalArtworkPath(downloadId, artFile.absolutePath)
+            Log.d(
+                TAG,
+                "Saved square audio artwork id=$downloadId path=${artFile.absolutePath} bytes=${squareJpeg.size}"
+            )
+            squareJpeg
+        }.onFailure { err ->
+            Log.w(TAG, "Thumbnail download/save failed for id=$downloadId: ${err.message}")
+        }.getOrNull()
+    }
+
+    private suspend fun backfillMissingAudioArtwork() {
+        runCatching {
+            val candidates = dao.getCompletedDownloads().filter { item ->
+                item.mediaType == DownloadMediaType.AUDIO.name &&
+                    !item.thumbnailUrl.isNullOrBlank() &&
+                    (item.localArtworkPath.isNullOrBlank() || !File(item.localArtworkPath).exists())
+            }
+            if (candidates.isEmpty()) return
+            Log.d(TAG, "Starting startup artwork backfill for ${candidates.size} audio download(s)")
+            var anySaved = false
+            for (item in candidates) {
+                val saved = downloadAndSaveSquareArtwork(item.id, item.thumbnailUrl)
+                if (saved != null) {
+                    anySaved = true
+                }
+            }
+            if (anySaved) {
+                clearAudioArtworkMissingCaches()
+                _completedAudioEvents.tryEmit(Unit)
+            }
+        }.onFailure { err ->
+            Log.w(TAG, "Startup artwork backfill error: ${err.message}")
+        }
+    }
+
+    private suspend fun exportCompletedFile(
         partFile: File,
         title: String,
         mediaType: String,
@@ -1351,6 +1510,12 @@ class MediaDownloadManager(
                 values.clear()
                 values.put(MediaStore.Downloads.IS_PENDING, 0)
                 resolver.update(uri, values, null, null)
+
+                val savedPath = resolveMediaStoreFilePath(uri)
+                Log.d(TAG, "Saved file path=$savedPath uri=$uri mime=$mimeType")
+                if (!savedPath.isNullOrBlank()) {
+                    scanExportedFileAndWait(savedPath, mimeType)
+                }
                 return uri.toString()
             }
         }
@@ -1360,7 +1525,49 @@ class MediaDownloadManager(
         partFile.inputStream().use { input ->
             FileOutputStream(destFile).use { out -> input.copyTo(out) }
         }
+        Log.d(TAG, "Saved file path=${destFile.absolutePath} uri=${Uri.fromFile(destFile)} mime=$mimeType")
+        scanExportedFileAndWait(destFile.absolutePath, mimeType)
         return Uri.fromFile(destFile).toString()
+    }
+
+    private fun resolveMediaStoreFilePath(uri: Uri): String? {
+        return runCatching {
+            @Suppress("DEPRECATION")
+            context.contentResolver.query(
+                uri,
+                arrayOf(MediaStore.MediaColumns.DATA),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val col = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
+                    if (col >= 0) cursor.getString(col)?.takeIf { it.isNotBlank() } else null
+                } else {
+                    null
+                }
+            }
+        }.getOrNull()
+    }
+
+    private suspend fun scanExportedFileAndWait(path: String, mimeType: String) {
+        withTimeoutOrNull(2500L) {
+            suspendCancellableCoroutine<Unit> { cont ->
+                runCatching {
+                    MediaScannerConnection.scanFile(
+                        context,
+                        arrayOf(path),
+                        arrayOf(mimeType)
+                    ) { _, scannedUri ->
+                        Log.d(TAG, "MediaScanner scanned path=$path uri=$scannedUri")
+                        if (cont.isActive) cont.resume(Unit)
+                    }
+                }.onFailure { err ->
+                    Log.w(TAG, "MediaScanner failed for $path: ${err.message}")
+                    if (cont.isActive) cont.resume(Unit)
+                }
+            }
+        }
     }
 
     private fun parseDispositionFilename(disposition: String?): String? {
@@ -1371,6 +1578,7 @@ class MediaDownloadManager(
     }
 
     companion object {
+        private const val TAG = "MediaDownloadManager"
         const val API_BASE_URL = "https://abir-media-server.onrender.com"
         internal const val CHUNK_SIZE_BYTES = 9L * 1024L * 1024L
         private const val DUAL_STREAM_SEPARATOR = "\n"

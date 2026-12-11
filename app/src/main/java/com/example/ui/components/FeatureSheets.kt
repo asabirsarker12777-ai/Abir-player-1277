@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -59,11 +58,8 @@ fun SleepTimerDialog(
     val palette = LocalAbirPalette.current
     val presets = listOf(10, 15, 30, 45, 60)
 
-    AlertDialog(
+    LiquidGlassDialogFrame(
         onDismissRequest = onDismiss,
-        containerColor = palette.glassSurfaceElevated,
-        titleContentColor = palette.textPrimary,
-        textContentColor = palette.textSecondary,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
@@ -224,11 +220,8 @@ fun AudioOutputDialog(
 ) {
     val palette = LocalAbirPalette.current
 
-    AlertDialog(
+    LiquidGlassDialogFrame(
         onDismissRequest = onDismiss,
-        containerColor = palette.glassSurfaceElevated,
-        titleContentColor = palette.textPrimary,
-        textContentColor = palette.textSecondary,
         title = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -350,22 +343,11 @@ fun SortSelectorBar(
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .clip(barShape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        palette.glassSurface,
-                        palette.glassSurfaceElevated.copy(alpha = 0.78f)
-                    )
-                )
-            )
+            .background(hyperGlassFrostBrush(palette, elevated = false))
+            .hyperGlassTopSheen(palette)
             .border(
-                width = 0.95.dp,
-                brush = Brush.verticalGradient(
-                    listOf(
-                        palette.glassHighlight.copy(alpha = if (palette.isDark) 0.65f else 0.95f),
-                        palette.glassBorder
-                    )
-                ),
+                width = 1.0.dp,
+                brush = hyperGlassRimBorderBrush(palette),
                 shape = barShape
             )
             .padding(4.dp),

@@ -233,6 +233,17 @@ enum class DownloadStatus(val label: String) {
 }
 
 @Immutable
+data class AudioTrackOption(
+    val id: String,
+    val label: String,
+    val language: String,
+    val isOriginal: Boolean,
+    val url: String,
+    val ext: String = "m4a",
+    val mimeType: String = "audio/mp4"
+)
+
+@Immutable
 data class DownloadOption(
     val id: String,
     val label: String,
@@ -242,7 +253,8 @@ data class DownloadOption(
     val mimeType: String,
     val downloadUrl: String? = null,
     val sizeBytes: Long = -1L,
-    val audioUrl: String? = null
+    val audioUrl: String? = null,
+    val audioTracks: List<AudioTrackOption> = emptyList()
 )
 
 @Immutable
@@ -252,7 +264,8 @@ data class InspectedMediaInfo(
     val author: String,
     val thumbnailUrl: String?,
     val durationLabel: String?,
-    val options: List<DownloadOption>
+    val options: List<DownloadOption>,
+    val audioTracks: List<AudioTrackOption> = emptyList()
 )
 
 enum class SortField(val label: String) {

@@ -1583,18 +1583,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun playDownloadedItem(item: DownloadItemEntity) {
         val uri = item.localUri ?: return
         if (item.mediaType == DownloadMediaType.AUDIO.name) {
+            val resolvedAlbum = item.author.ifBlank { "Downloads" }
+            val resolvedArtUri = item.localArtworkPath
+                ?.takeIf { it.isNotBlank() }
+                ?.let { java.io.File(it) }
+                ?.takeIf { it.exists() && it.length() > 0L }
+                ?.let { android.net.Uri.fromFile(it).toString() }
+                ?: com.example.data.mediastore.buildAudioArtworkUri(
+                    trackUri = uri,
+                    albumId = -1L,
+                    album = resolvedAlbum,
+                    folder = "Downloads"
+                )
             val track = AudioTrack(
                 id = item.id,
                 uri = uri,
                 title = item.title,
                 artist = item.author,
-                album = "Downloads",
+                album = resolvedAlbum,
                 albumId = -1L,
                 durationMs = 0L,
                 mimeType = item.mimeType,
                 sizeBytes = item.totalBytes.coerceAtLeast(0L),
                 dateAddedSec = item.createdAt / 1000L,
-                artworkUri = item.thumbnailUrl,
+                artworkUri = resolvedArtUri,
                 folderName = "Downloads",
                 formatBadge = item.qualityLabel
             )
@@ -1708,6 +1720,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSnowfallOnRefresh(enabled: Boolean) {
         viewModelScope.launch { repository.updateSnowfallOnRefresh(enabled) }
+    }
+
+    fun setLiquidGlassEnabled(enabled: Boolean) {
+        viewModelScope.launch { repository.updateLiquidGlassEnabled(enabled) }
+    }
+
+    fun setLiquidGlassIntensity(intensity: Float) {
+        viewModelScope.launch { repository.updateLiquidGlassIntensity(intensity) }
     }
 
     fun showMessage(msg: String) {

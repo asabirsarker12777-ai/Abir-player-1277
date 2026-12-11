@@ -31,7 +31,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -489,9 +488,8 @@ fun AppUpdateDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(
-                        if (palette.isDark) Color(0xE6050609) else palette.glassSurfaceElevated.copy(alpha = 0.96f)
-                    )
+                    .background(hyperGlassFrostBrush(palette = palette, elevated = true))
+                    .hyperGlassTopSheen(palette)
                     .navigationBarsPadding()
             ) {
                 HorizontalDivider(color = palette.glassBorder, thickness = 0.8.dp)
@@ -671,23 +669,13 @@ private fun UpdateGlassActionPill(
 
     val bgBrush = when {
         highlighted -> Brush.horizontalGradient(listOf(palette.accent, palette.accentDim))
-        palette.isDark -> Brush.verticalGradient(
-            listOf(Color(0xD81B1D24), Color(0xEB101116))
-        )
-        else -> Brush.verticalGradient(
-            listOf(palette.glassSurfaceElevated, palette.glassSurface)
-        )
+        else -> hyperGlassFrostBrush(palette = palette, elevated = true)
     }
 
     val borderBrush = if (highlighted) {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.65f), palette.accent))
+        hyperGlassRimBorderBrush(palette = palette, highlighted = true)
     } else {
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = if (palette.isDark) 0.34f else 0.96f),
-                palette.glassBorder
-            )
-        )
+        hyperGlassRimBorderBrush(palette = palette)
     }
 
     val contentColor = when {
@@ -708,7 +696,8 @@ private fun UpdateGlassActionPill(
             .then(if (enabled) Modifier.springPressScale(interactionSource, pressedScale = 0.965f) else Modifier)
             .clip(shape)
             .background(bgBrush)
-            .border(1.dp, borderBrush, shape)
+            .then(if (!highlighted) Modifier.hyperGlassTopSheen(palette) else Modifier)
+            .border(1.05.dp, borderBrush, shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(),
@@ -749,11 +738,8 @@ fun UpdateGuideDialog(
     val palette = LocalAbirPalette.current
     val clipboard = LocalClipboardManager.current
 
-    AlertDialog(
+    LiquidGlassDialogFrame(
         onDismissRequest = onDismiss,
-        containerColor = palette.glassSurfaceElevated,
-        titleContentColor = palette.textPrimary,
-        textContentColor = palette.textSecondary,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(

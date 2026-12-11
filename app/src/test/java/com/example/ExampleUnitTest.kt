@@ -538,4 +538,321 @@ class ExampleUnitTest {
         assertEquals("https://fresh.googlevideo.com/a140", matchedAudio?.downloadUrl)
         assertNull(matchedAudio?.audioUrl)
     }
+
+    @Test
+    fun youtubeMultiAudioHelpers_formatLabelsAndApplySelectedTrack() {
+        assertEquals(
+            "English",
+            com.example.data.download.YoutubeExtractor.resolveReadableLanguage(
+                locale = java.util.Locale.ENGLISH,
+                rawTrackName = "English original",
+                includeCountry = false
+            )
+        )
+        assertEquals(
+            "Hindi",
+            com.example.data.download.YoutubeExtractor.resolveReadableLanguage(
+                locale = java.util.Locale.forLanguageTag("hi"),
+                rawTrackName = "Hindi (dubbed)",
+                includeCountry = false
+            )
+        )
+        assertEquals(
+            "English (original)",
+            com.example.data.download.YoutubeExtractor.formatAudioTrackChipLabel(
+                language = "English",
+                trackType = org.schabi.newpipe.extractor.stream.AudioTrackType.ORIGINAL
+            )
+        )
+        assertEquals(
+            "Hindi (dubbed)",
+            com.example.data.download.YoutubeExtractor.formatAudioTrackChipLabel(
+                language = "Hindi",
+                trackType = org.schabi.newpipe.extractor.stream.AudioTrackType.DUBBED
+            )
+        )
+
+        val originalTrack = com.example.model.AudioTrackOption(
+            id = "en_orig",
+            label = "English (original)",
+            language = "English",
+            isOriginal = true,
+            url = "https://cdn.example.com/audio_en.m4a"
+        )
+        val hindiTrack = com.example.model.AudioTrackOption(
+            id = "hi_dub",
+            label = "Hindi (dubbed)",
+            language = "Hindi",
+            isOriginal = false,
+            url = "https://cdn.example.com/audio_hi.m4a"
+        )
+
+        val videoOnlyOption = com.example.model.DownloadOption(
+            id = "vonly_720",
+            label = "720p MP4",
+            mediaType = com.example.model.DownloadMediaType.MP4,
+            formatId = "136",
+            ext = "mp4",
+            mimeType = "video/mp4",
+            downloadUrl = "https://cdn.example.com/video_720.mp4",
+            audioUrl = originalTrack.url,
+            audioTracks = listOf(originalTrack, hindiTrack)
+        )
+        val audioOnlyOption = com.example.model.DownloadOption(
+            id = "aud_128",
+            label = "Audio 128kbps M4A",
+            mediaType = com.example.model.DownloadMediaType.AUDIO,
+            formatId = "140",
+            ext = "m4a",
+            mimeType = "audio/mp4",
+            downloadUrl = originalTrack.url,
+            audioTracks = listOf(originalTrack, hindiTrack)
+        )
+
+        val appliedVideoOriginal = com.example.data.download.YoutubeExtractor.applySelectedAudioTrack(videoOnlyOption, originalTrack)
+        assertEquals("720p MP4", appliedVideoOriginal.label)
+        assertEquals(originalTrack.url, appliedVideoOriginal.audioUrl)
+
+        val appliedVideoHindi = com.example.data.download.YoutubeExtractor.applySelectedAudioTrack(videoOnlyOption, hindiTrack)
+        assertEquals("720p MP4 • Hindi", appliedVideoHindi.label)
+        assertEquals(hindiTrack.url, appliedVideoHindi.audioUrl)
+
+        val appliedAudioHindi = com.example.data.download.YoutubeExtractor.applySelectedAudioTrack(audioOnlyOption, hindiTrack)
+        assertEquals("Audio 128kbps M4A • Hindi", appliedAudioHindi.label)
+        assertEquals(hindiTrack.url, appliedAudioHindi.downloadUrl)
+    }
+
+    @Test
+    fun whiteFrostedLiquidGlassPalette_scalesOpacityWithIntensityAndToggle() {
+        val subtle = buildAbirGlassPalette(
+            isDark = true,
+            accentPreset = AccentPreset.MONOCHROME_GLOW,
+            liquidGlassEnabled = true,
+            liquidGlassIntensity = 0.0f
+        )
+        val strong = buildAbirGlassPalette(
+            isDark = true,
+            accentPreset = AccentPreset.MONOCHROME_GLOW,
+            liquidGlassEnabled = true,
+            liquidGlassIntensity = 1.0f
+        )
+        val disabled = buildAbirGlassPalette(
+            isDark = true,
+            accentPreset = AccentPreset.MONOCHROME_GLOW,
+            liquidGlassEnabled = false,
+            liquidGlassIntensity = 1.0f
+        )
+
+        // Dark mode Liquid Glass uses pure translucent white frost instead of black fill
+        assertEquals(1f, subtle.glassSurface.red, 0.001f)
+        assertEquals(1f, subtle.glassSurface.green, 0.001f)
+        assertEquals(1f, subtle.glassSurface.blue, 0.001f)
+        assertEquals(1f, strong.glassSurface.red, 0.001f)
+        assertEquals(1f, strong.glassSurface.green, 0.001f)
+        assertEquals(1f, strong.glassSurface.blue, 0.001f)
+
+        assertTrue(subtle.glassSurface.alpha < strong.glassSurface.alpha)
+        assertTrue(strong.glassSurface.alpha < 0.7f)
+        assertTrue(disabled.glassSurface.alpha > 0.8f)
+        assertFalse(disabled.liquidGlassEnabled)
+
+        val lightGlass = buildAbirGlassPalette(
+            isDark = false,
+            accentPreset = AccentPreset.BLUE,
+            liquidGlassEnabled = true,
+            liquidGlassIntensity = 0.65f
+        )
+        assertTrue(lightGlass.glassSurface.alpha in 0.4f..0.95f)
+    }
+
+    @Test
+    fun miniLabelTypography_matchesToggleBarBodyFontFamily() {
+        assertEquals(
+            com.example.ui.theme.BodyFontFamily,
+            com.example.ui.theme.AbirTypography.labelMedium.fontFamily
+        )
+        assertEquals(
+            com.example.ui.theme.BodyFontFamily,
+            com.example.ui.theme.AbirTypography.labelSmall.fontFamily
+        )
+        assertEquals(
+            com.example.ui.theme.AbirTypography.bodyMedium.fontFamily,
+            com.example.ui.theme.AbirTypography.labelSmall.fontFamily
+        )
+    }
+
+    @Test
+    fun youtubeThumbnailSelector_prefersHttpsAndLargestResolution() {
+        val thumbs = listOf(
+            org.schabi.newpipe.extractor.Image(
+                "http://i.ytimg.com/vi/abc/maxresdefault.jpg",
+                720,
+                1280,
+                org.schabi.newpipe.extractor.Image.ResolutionLevel.HIGH
+            ),
+            org.schabi.newpipe.extractor.Image(
+                "https://i.ytimg.com/vi/abc/hqdefault.jpg",
+                360,
+                480,
+                org.schabi.newpipe.extractor.Image.ResolutionLevel.MEDIUM
+            ),
+            org.schabi.newpipe.extractor.Image(
+                "//i.ytimg.com/vi/abc/maxresdefault.jpg",
+                720,
+                1280,
+                org.schabi.newpipe.extractor.Image.ResolutionLevel.HIGH
+            )
+        )
+        assertEquals(
+            "https://i.ytimg.com/vi/abc/maxresdefault.jpg",
+            com.example.data.download.YoutubeExtractor.selectBestThumbnailUrl(thumbs)
+        )
+    }
+
+    @Test
+    fun audioMetadataTagger_embedsMp4AtomsAndUpdatesStcoChunkOffsets() {
+        fun u32(v: Int): ByteArray = byteArrayOf(
+            ((v ushr 24) and 0xFF).toByte(),
+            ((v ushr 16) and 0xFF).toByte(),
+            ((v ushr 8) and 0xFF).toByte(),
+            (v and 0xFF).toByte()
+        )
+        fun box(type: String, payload: ByteArray): ByteArray {
+            val size = 8 + payload.size
+            return u32(size) + type.toByteArray(Charsets.US_ASCII) + payload
+        }
+
+        val ftyp = box("ftyp", "M4A ".toByteArray(Charsets.US_ASCII) + u32(0) + "M4A ".toByteArray(Charsets.US_ASCII))
+        val mdatPayload = ByteArray(32) { 0x5A }
+        val mdat = box("mdat", mdatPayload)
+
+        val initialStcoOffset = ftyp.size + 8 // placeholder before we compute final offset
+        // Build stco -> stbl -> minf -> mdia -> trak -> moov (where mdat follows moov)
+        fun buildMoov(chunkOffset: Int): ByteArray {
+            val stco = box("stco", u32(0) + u32(1) + u32(chunkOffset))
+            val stbl = box("stbl", stco)
+            val minf = box("minf", stbl)
+            val mdia = box("mdia", minf)
+            val trak = box("trak", mdia)
+            val mvhd = box("mvhd", ByteArray(24))
+            return box("moov", mvhd + trak)
+        }
+
+        val probeMoov = buildMoov(initialStcoOffset)
+        val originalChunkOffset = ftyp.size + probeMoov.size + 8
+        val moov = buildMoov(originalChunkOffset)
+        val originalBytes = ftyp + moov + mdat
+
+        val tempFile = java.io.File.createTempFile("test_abir_", ".m4a")
+        try {
+            tempFile.writeBytes(originalBytes)
+            val fakeJpeg = byteArrayOf(
+                0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(),
+                0x00, 0x10, 'J'.code.toByte(), 'F'.code.toByte(), 'I'.code.toByte(), 'F'.code.toByte(),
+                0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0xFF.toByte(), 0xD9.toByte()
+            )
+
+            val ok = com.example.data.download.AudioMetadataTagger.embedAudioMetadata(
+                audioFile = tempFile,
+                mimeType = "audio/mp4",
+                title = "Night Drive",
+                artist = "Abir Studio",
+                album = "Abir Studio",
+                coverJpegBytes = fakeJpeg
+            )
+            assertTrue(ok)
+
+            val updated = tempFile.readBytes()
+            val asIso = String(updated, Charsets.ISO_8859_1)
+            assertTrue(asIso.contains("ilst"))
+            assertTrue(asIso.contains("covr"))
+            assertTrue(asIso.contains("Night Drive"))
+            assertTrue(asIso.contains("Abir Studio"))
+
+            // Locate mdat data start and check stco chunk offset matches exactly
+            var cursor = 0
+            var newMdatDataOffset = -1
+            var newStcoChunkOffset = -1
+            fun readInt(pos: Int): Int =
+                ((updated[pos].toInt() and 0xFF) shl 24) or
+                    ((updated[pos + 1].toInt() and 0xFF) shl 16) or
+                    ((updated[pos + 2].toInt() and 0xFF) shl 8) or
+                    (updated[pos + 3].toInt() and 0xFF)
+
+            while (cursor + 8 <= updated.size) {
+                val sz = readInt(cursor)
+                val tp = String(updated, cursor + 4, 4, Charsets.US_ASCII)
+                if (tp == "mdat") {
+                    newMdatDataOffset = cursor + 8
+                }
+                cursor += sz
+            }
+            val stcoPos = asIso.indexOf("stco")
+            assertTrue(stcoPos > 8)
+            newStcoChunkOffset = readInt(stcoPos + 12)
+            assertTrue(newMdatDataOffset > originalChunkOffset)
+            assertEquals(newMdatDataOffset, newStcoChunkOffset)
+        } finally {
+            tempFile.delete()
+        }
+    }
+
+    @Test
+    fun audioMetadataTagger_embedsId3v23TagsAndApicIntoMp3() {
+        val tempFile = java.io.File.createTempFile("test_abir_", ".mp3")
+        try {
+            // Minimal MP3 frame sync header + dummy frame body
+            val mp3Bytes = ByteArray(128)
+            mp3Bytes[0] = 0xFF.toByte()
+            mp3Bytes[1] = 0xFB.toByte()
+            tempFile.writeBytes(mp3Bytes)
+
+            val fakeJpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte())
+            val ok = com.example.data.download.AudioMetadataTagger.embedAudioMetadata(
+                audioFile = tempFile,
+                mimeType = "audio/mpeg",
+                title = "Skyline",
+                artist = "Abir Channel",
+                album = "Abir Channel",
+                coverJpegBytes = fakeJpeg
+            )
+            assertTrue(ok)
+            val updated = tempFile.readBytes()
+            assertEquals('I'.code.toByte(), updated[0])
+            assertEquals('D'.code.toByte(), updated[1])
+            assertEquals('3'.code.toByte(), updated[2])
+            assertEquals(3.toByte(), updated[3]) // ID3v2.3
+            val ascii = String(updated, Charsets.ISO_8859_1)
+            assertTrue(ascii.contains("TIT2"))
+            assertTrue(ascii.contains("TPE1"))
+            assertTrue(ascii.contains("TALB"))
+            assertTrue(ascii.contains("APIC"))
+            assertTrue(ascii.contains("image/jpeg"))
+        } finally {
+            tempFile.delete()
+        }
+    }
+
+    @Test
+    fun hazeGlassConfig_computesBlurRadiusAndWhiteFrostTints() {
+        val defaultPalette = buildAbirGlassPalette(
+            isDark = true,
+            accentPreset = AccentPreset.BLUE,
+            liquidGlassEnabled = true,
+            liquidGlassIntensity = 0.45f
+        )
+        val disabledPalette = buildAbirGlassPalette(
+            isDark = true,
+            accentPreset = AccentPreset.BLUE,
+            liquidGlassEnabled = false,
+            liquidGlassIntensity = 0.45f
+        )
+
+        assertEquals(5.15f, com.example.ui.components.hyperGlassBlurDp(defaultPalette).value, 0.01f)
+        assertEquals(0f, com.example.ui.components.hyperGlassBlurDp(disabledPalette).value, 0.01f)
+        val tints = com.example.ui.components.hyperGlassHazeTints(defaultPalette, highlighted = false, elevated = true)
+        assertEquals(1, tints.size)
+        assertTrue(tints[0].color.alpha in 0.015f..0.085f)
+    }
 }
+

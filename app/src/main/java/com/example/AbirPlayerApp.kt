@@ -1,6 +1,10 @@
 package com.example
 
+import android.Manifest
 import android.app.Application
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.content.ContextCompat
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
@@ -12,14 +16,19 @@ import com.example.data.mediastore.MediaStoreScanner
 import com.example.data.mediastore.VideoThumbnailFetcher
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.MediaRepository
-
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 class AbirPlayerApp : Application(), ImageLoaderFactory {
 
     lateinit var repository: MediaRepository
         private set
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
@@ -33,6 +42,20 @@ class AbirPlayerApp : Application(), ImageLoaderFactory {
             prefs = prefs,
             downloadManager = downloadManager
         )
+        appScope.launch {
+            repository.completedAudioEvents.collectLatest {
+                val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    Manifest.permission.READ_MEDIA_AUDIO
+                } else {
+                    Manifest.permission.READ_EXTERNAL_STORAGE
+                }
+                if (ContextCompat.checkSelfPermission(this@AbirPlayerApp, audioPermission) ==
+                    PackageManager.PERMISSION_GRANTED
+                ) {
+                    repository.refreshAudioLibrary()
+                }
+            }
+        }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

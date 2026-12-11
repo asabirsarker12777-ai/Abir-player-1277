@@ -56,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.download.YoutubeExtractor
 import com.example.data.local.DownloadItemEntity
 import com.example.model.DownloadMediaType
 import com.example.model.DownloadOption
@@ -125,6 +126,12 @@ fun DownloadsScreen(
     var showSlowServerHint by remember { mutableStateOf(false) }
     var selectedOptionId by remember(inspectedMedia?.originalUrl) {
         mutableStateOf(inspectedMedia?.options?.firstOrNull()?.id)
+    }
+    var selectedAudioTrackId by remember(inspectedMedia?.originalUrl) {
+        mutableStateOf(
+            inspectedMedia?.audioTracks?.firstOrNull { it.isOriginal }?.id
+                ?: inspectedMedia?.audioTracks?.firstOrNull()?.id
+        )
     }
 
     LaunchedEffect(isInspecting) {
@@ -449,6 +456,21 @@ fun DownloadsScreen(
                 item {
                     val selectedOption = info.options.firstOrNull { it.id == selectedOptionId }
                         ?: info.options.firstOrNull()
+                    val selectedAudioTrack = remember(info.audioTracks, selectedAudioTrackId) {
+                        if (info.audioTracks.size > 1) {
+                            info.audioTracks.firstOrNull { it.id == selectedAudioTrackId }
+                                ?: info.audioTracks.firstOrNull { it.isOriginal }
+                                ?: info.audioTracks.firstOrNull()
+                        } else null
+                    }
+                    val resolvedDownloadOption = remember(selectedOption, selectedAudioTrack, info.audioTracks.size) {
+                        when {
+                            selectedOption == null -> null
+                            info.audioTracks.size > 1 && selectedAudioTrack != null ->
+                                YoutubeExtractor.applySelectedAudioTrack(selectedOption, selectedAudioTrack)
+                            else -> selectedOption
+                        }
+                    }
 
                     LiquidGlassCard(
                         cornerRadius = 24.dp,
@@ -542,10 +564,32 @@ fun DownloadsScreen(
                                 }
                             }
 
-                            if (selectedOption != null) {
+                            if (info.audioTracks.size > 1) {
+                                Spacer(modifier = Modifier.height(14.dp))
+                                Text(
+                                    text = "Audio language",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.textPrimary
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(info.audioTracks, key = { it.id }) { track ->
+                                        LiquidGlassChip(
+                                            label = track.label,
+                                            selected = track.id == selectedAudioTrack?.id,
+                                            icon = AbirIcons.Headphones,
+                                            onClick = { selectedAudioTrackId = track.id },
+                                            modifier = Modifier.testTag("download_audio_track_${track.id}")
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (resolvedDownloadOption != null) {
                                 Spacer(modifier = Modifier.height(14.dp))
                                 Button(
-                                    onClick = { onStartDownload(info, selectedOption) },
+                                    onClick = { onStartDownload(info, resolvedDownloadOption) },
                                     enabled = !isStartingDownload,
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = palette.accent,
@@ -568,7 +612,7 @@ fun DownloadsScreen(
                                     } else {
                                         Icon(AbirIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(modifier = Modifier.width(8.dp))
-                                        Text("Download ${selectedOption.label}", fontWeight = FontWeight.Bold)
+                                        Text("Download ${resolvedDownloadOption.label}", fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -643,8 +687,16 @@ private fun DownloadHistoryCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val historyArtUri = remember(item.localArtworkPath, item.thumbnailUrl) {
+                    item.localArtworkPath
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { java.io.File(it) }
+                        ?.takeIf { it.exists() && it.length() > 0L }
+                        ?.let { android.net.Uri.fromFile(it).toString() }
+                        ?: item.thumbnailUrl
+                }
                 ArtworkThumbnail(
-                    artworkUri = item.thumbnailUrl,
+                    artworkUri = historyArtUri,
                     contentDescription = item.title,
                     modifier = Modifier.size(48.dp),
                     cornerRadius = 12.dp

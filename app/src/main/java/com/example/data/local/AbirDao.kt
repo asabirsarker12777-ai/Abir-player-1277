@@ -187,6 +187,15 @@ interface AbirDao {
     @Query("UPDATE download_items SET partFilePath = :partFilePath WHERE id = :id")
     suspend fun updateDownloadPartPath(id: Long, partFilePath: String)
 
+    @Query("UPDATE download_items SET localArtworkPath = :localArtworkPath WHERE id = :id")
+    suspend fun updateDownloadLocalArtworkPath(id: Long, localArtworkPath: String?)
+
+    @Query("SELECT * FROM download_items WHERE status = 'COMPLETED' ORDER BY updatedAt DESC")
+    suspend fun getCompletedDownloads(): List<DownloadItemEntity>
+
+    @Query("SELECT * FROM download_items WHERE status = 'COMPLETED' ORDER BY updatedAt DESC")
+    fun getCompletedDownloadsSync(): List<DownloadItemEntity>
+
     @Query("UPDATE download_items SET status = 'COMPLETED', downloadedBytes = :totalBytes, totalBytes = :totalBytes, localUri = :localUri, errorMessage = NULL, updatedAt = :updatedAt WHERE id = :id")
     suspend fun markDownloadCompleted(id: Long, totalBytes: Long, localUri: String, updatedAt: Long)
 

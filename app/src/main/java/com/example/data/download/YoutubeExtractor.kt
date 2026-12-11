@@ -1,6 +1,8 @@
 package com.example.data.download
 
 import android.net.Uri
+import android.util.Log
+import com.example.model.AudioTrackOption
 import com.example.model.DownloadMediaType
 import com.example.model.DownloadOption
 import com.example.model.InspectedMediaInfo
@@ -17,6 +19,7 @@ import org.schabi.newpipe.extractor.downloader.Response as NewPipeResponse
 import org.schabi.newpipe.extractor.exceptions.ExtractionException
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import org.schabi.newpipe.extractor.stream.AudioStream
+import org.schabi.newpipe.extractor.stream.AudioTrackType
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.VideoStream
 import java.io.IOException
@@ -101,54 +104,33 @@ object YoutubeExtractor {
             ensureInitialized()
             val streamInfo = StreamInfo.getInfo(cleanUrl)
 
-            val audioStreams = streamInfo.audioStreams
+            val allAudioStreams = streamInfo.audioStreams
                 .orEmpty()
                 .filter { it.isUrl && !it.content.isNullOrBlank() }
-                .sortedByDescending { it.effectiveBitrateKbps() }
 
-            val bestM4aAudioUrl = audioStreams
-                .firstOrNull { stream ->
-                    stream.format == MediaFormat.M4A ||
-                        stream.format?.suffix.equals("m4a", ignoreCase = true)
-                }
-                ?.content
-                ?.takeIf { it.isNotBlank() }
-                ?: audioStreams.firstOrNull()?.content?.takeIf { it.isNotBlank() }
+            val extractedTracks = extractDistinctAudioTracks(allAudioStreams)
+            val audioTrackOptions = extractedTracks.map { it.option }
+            val defaultTrack = extractedTracks.firstOrNull { it.option.isOriginal }
+                ?: extractedTracks.firstOrNull()
+
+            val defaultTrackStreams = (defaultTrack?.streams ?: allAudioStreams)
+                .sortedWith(
+                    compareByDescending<AudioStream> { isM4aOrMp4aStream(it) }
+                        .thenByDescending { it.effectiveBitrateKbps() }
+                )
+
+            val defaultAudioUrl = defaultTrack?.option?.url?.takeIf { it.isNotBlank() }
+                ?: defaultTrackStreams.firstOrNull()?.content?.takeIf { it.isNotBlank() }
 
             val options = mutableListOf<DownloadOption>()
             val seenIds = mutableSetOf<String>()
             val seenVideoKeys = mutableSetOf<String>()
 
-            // 1. Progressive video streams (video + audio muxed)
             val progressiveStreams = streamInfo.videoStreams
                 .orEmpty()
                 .filter { !it.isVideoOnly && it.isUrl && !it.content.isNullOrBlank() }
                 .sortedByDescending { it.heightValue() }
 
-            progressiveStreams.forEachIndexed { idx, stream ->
-                val res = stream.readableResolution()
-                val ext = stream.format?.suffix?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() } ?: "mp4"
-                val mime = stream.format?.mimeType?.takeIf { it.isNotBlank() } ?: "video/mp4"
-                val key = "${res.lowercase(Locale.ROOT)}_$ext"
-                if (seenVideoKeys.add(key)) {
-                    val formatId = stream.itag.takeIf { it > 0 }?.toString()
-                        ?: stream.id?.takeIf { it.isNotBlank() }
-                        ?: "prog_$idx"
-                    val uniqueId = uniqueOptionId("prog_$formatId", seenIds)
-                    options += DownloadOption(
-                        id = uniqueId,
-                        label = "$res ${ext.uppercase(Locale.US)}",
-                        mediaType = DownloadMediaType.MP4,
-                        formatId = formatId,
-                        ext = ext,
-                        mimeType = mime,
-                        downloadUrl = stream.content,
-                        sizeBytes = -1L
-                    )
-                }
-            }
-
-            // 2. Higher-quality video-only streams (720p, 1080p, ...)
             val videoOnlyStreams = streamInfo.videoOnlyStreams
                 .orEmpty()
                 .filter { it.isUrl && !it.content.isNullOrBlank() }
@@ -158,33 +140,73 @@ object YoutubeExtractor {
                         .thenByDescending { it.bitrate }
                 )
 
-            videoOnlyStreams.forEachIndexed { idx, stream ->
-                val res = stream.readableResolution()
-                val ext = stream.format?.suffix?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() } ?: "mp4"
-                val mime = stream.format?.mimeType?.takeIf { it.isNotBlank() } ?: "video/mp4"
-                val key = "${res.lowercase(Locale.ROOT)}_$ext"
-                if (seenVideoKeys.add(key)) {
-                    val formatId = stream.itag.takeIf { it > 0 }?.toString()
-                        ?: stream.id?.takeIf { it.isNotBlank() }
-                        ?: "vonly_$idx"
-                    val uniqueId = uniqueOptionId("vonly_$formatId", seenIds)
-                    options += DownloadOption(
-                        id = uniqueId,
-                        label = "$res ${ext.uppercase(Locale.US)}",
-                        mediaType = DownloadMediaType.MP4,
-                        formatId = formatId,
-                        ext = ext,
-                        mimeType = mime,
-                        downloadUrl = stream.content,
-                        sizeBytes = -1L,
-                        audioUrl = bestM4aAudioUrl
-                    )
+            fun addProgressiveStreams() {
+                progressiveStreams.forEachIndexed { idx, stream ->
+                    val res = stream.readableResolution()
+                    val ext = stream.format?.suffix?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() } ?: "mp4"
+                    val mime = stream.format?.mimeType?.takeIf { it.isNotBlank() } ?: "video/mp4"
+                    val key = "${res.lowercase(Locale.ROOT)}_$ext"
+                    if (seenVideoKeys.add(key)) {
+                        val formatId = stream.itag.takeIf { it > 0 }?.toString()
+                            ?: stream.id?.takeIf { it.isNotBlank() }
+                            ?: "prog_$idx"
+                        val uniqueId = uniqueOptionId("prog_$formatId", seenIds)
+                        options += DownloadOption(
+                            id = uniqueId,
+                            label = "$res ${ext.uppercase(Locale.US)}",
+                            mediaType = DownloadMediaType.MP4,
+                            formatId = formatId,
+                            ext = ext,
+                            mimeType = mime,
+                            downloadUrl = stream.content,
+                            sizeBytes = -1L,
+                            audioTracks = if (audioTrackOptions.size > 1) audioTrackOptions else emptyList()
+                        )
+                    }
                 }
             }
 
-            // 3. Audio-only streams, best bitrate first
+            fun addVideoOnlyStreams() {
+                videoOnlyStreams.forEachIndexed { idx, stream ->
+                    val res = stream.readableResolution()
+                    val ext = stream.format?.suffix?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() } ?: "mp4"
+                    val mime = stream.format?.mimeType?.takeIf { it.isNotBlank() } ?: "video/mp4"
+                    val key = "${res.lowercase(Locale.ROOT)}_$ext"
+                    if (seenVideoKeys.add(key)) {
+                        val formatId = stream.itag.takeIf { it > 0 }?.toString()
+                            ?: stream.id?.takeIf { it.isNotBlank() }
+                            ?: "vonly_$idx"
+                        val uniqueId = uniqueOptionId("vonly_$formatId", seenIds)
+                        options += DownloadOption(
+                            id = uniqueId,
+                            label = "$res ${ext.uppercase(Locale.US)}",
+                            mediaType = DownloadMediaType.MP4,
+                            formatId = formatId,
+                            ext = ext,
+                            mimeType = mime,
+                            downloadUrl = stream.content,
+                            sizeBytes = -1L,
+                            audioUrl = defaultAudioUrl,
+                            audioTracks = audioTrackOptions
+                        )
+                    }
+                }
+            }
+
+            // When multiple audio languages exist, prefer video-only DASH streams so every quality
+            // can mux with the user's chosen audio track; otherwise keep progressive first.
+            if (audioTrackOptions.size > 1 && videoOnlyStreams.isNotEmpty() && defaultAudioUrl != null) {
+                addVideoOnlyStreams()
+                addProgressiveStreams()
+            } else {
+                addProgressiveStreams()
+                addVideoOnlyStreams()
+            }
+
+            // Audio-only options use the selected default track, not simply highest bitrate across tracks
             val seenAudioKeys = mutableSetOf<String>()
-            audioStreams.forEachIndexed { idx, stream ->
+            val audioOptionCandidates = defaultTrackStreams.sortedByDescending { it.effectiveBitrateKbps() }
+            audioOptionCandidates.forEachIndexed { idx, stream ->
                 val ext = stream.format?.suffix?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() } ?: "m4a"
                 val mime = stream.format?.mimeType?.takeIf { it.isNotBlank() } ?: "audio/mp4"
                 val kbps = stream.effectiveBitrateKbps()
@@ -207,7 +229,8 @@ object YoutubeExtractor {
                         ext = ext,
                         mimeType = mime,
                         downloadUrl = stream.content,
-                        sizeBytes = -1L
+                        sizeBytes = -1L,
+                        audioTracks = audioTrackOptions
                     )
                 }
             }
@@ -218,15 +241,11 @@ object YoutubeExtractor {
                 )
             }
 
-            val thumbnailUrl = streamInfo.thumbnails
-                .orEmpty()
-                .maxByOrNull { img ->
-                    val w = img.width.coerceAtLeast(0)
-                    val h = img.height.coerceAtLeast(0)
-                    w * h
-                }
-                ?.url
-                ?.takeIf { it.isNotBlank() }
+            val thumbnailUrl = selectBestThumbnailUrl(streamInfo.thumbnails.orEmpty())
+            Log.d(
+                "YoutubeExtractor",
+                "fetchInfo thumbnailUrl=$thumbnailUrl (candidates=${streamInfo.thumbnails?.size ?: 0})"
+            )
 
             val title = streamInfo.name?.takeIf { it.isNotBlank() } ?: "YouTube Media"
             val author = streamInfo.uploaderName?.takeIf { it.isNotBlank() } ?: "YouTube"
@@ -239,7 +258,8 @@ object YoutubeExtractor {
                     author = author,
                     thumbnailUrl = thumbnailUrl,
                     durationLabel = durationLabel,
-                    options = options
+                    options = options,
+                    audioTracks = audioTrackOptions
                 )
             )
         } catch (e: ReCaptchaException) {
@@ -260,6 +280,213 @@ object YoutubeExtractor {
                 ?: "Unexpected error while loading YouTube video info."
             Result.failure(IllegalStateException(detail, t))
         }
+    }
+
+    internal data class ResolvedAudioTrack(
+        val groupKey: String,
+        val option: AudioTrackOption,
+        val streams: List<AudioStream>
+    )
+
+    internal data class AudioTrackMeta(
+        val key: String,
+        val language: String,
+        val trackType: AudioTrackType?,
+        val rawTrackName: String?,
+        val hasRegionVariant: Boolean
+    )
+
+    private fun extractDistinctAudioTracks(audioStreams: List<AudioStream>): List<ResolvedAudioTrack> {
+        if (audioStreams.isEmpty()) return emptyList()
+
+        // Group streams belonging to the same language / track type / variant
+        val grouped = LinkedHashMap<String, MutableList<AudioStream>>()
+        for (stream in audioStreams) {
+            val key = audioStreamGroupKey(stream)
+            grouped.getOrPut(key) { mutableListOf() }.add(stream)
+        }
+
+        // Determine if any base language appears multiple times with different locales (e.g. es-ES vs es-419)
+        val distinctTagsByLang = grouped.values
+            .mapNotNull { it.firstOrNull()?.audioLocale }
+            .groupBy { it.language.lowercase(Locale.ROOT) }
+            .mapValues { (_, locs) -> locs.map { it.toLanguageTag().lowercase(Locale.ROOT) }.toSet().size }
+
+        val seenTrackIds = mutableSetOf<String>()
+        val resolved = grouped.entries.mapIndexedNotNull { idx, (key, streams) ->
+            val bestStream = streams
+                .sortedWith(
+                    compareByDescending<AudioStream> { isM4aOrMp4aStream(it) }
+                        .thenByDescending { it.effectiveBitrateKbps() }
+                )
+                .firstOrNull()
+                ?: return@mapIndexedNotNull null
+
+            val url = bestStream.content?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
+            val locale = bestStream.audioLocale
+            val rawTrackName = bestStream.audioTrackName?.trim()?.takeIf { it.isNotEmpty() }
+            val trackType = bestStream.audioTrackType
+            val langCode = locale?.language?.lowercase(Locale.ROOT).orEmpty()
+            val includeCountry = (distinctTagsByLang[langCode] ?: 0) > 1
+
+            val language = resolveReadableLanguage(
+                locale = locale,
+                rawTrackName = rawTrackName,
+                includeCountry = includeCountry,
+                fallbackIndex = idx + 1
+            )
+            val isOriginal = trackType == AudioTrackType.ORIGINAL ||
+                (trackType == null && rawTrackName?.contains("original", ignoreCase = true) == true)
+
+            val label = formatAudioTrackChipLabel(
+                language = language,
+                trackType = trackType,
+                rawTrackName = rawTrackName
+            )
+
+            val ext = bestStream.format?.suffix?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() } ?: "m4a"
+            val mime = bestStream.format?.mimeType?.takeIf { it.isNotBlank() } ?: "audio/mp4"
+            val optionId = uniqueOptionId(
+                base = bestStream.audioTrackId?.trim()?.takeIf { it.isNotEmpty() } ?: key,
+                seenIds = seenTrackIds
+            )
+
+            ResolvedAudioTrack(
+                groupKey = key,
+                option = AudioTrackOption(
+                    id = optionId,
+                    label = label,
+                    language = language,
+                    isOriginal = isOriginal,
+                    url = url,
+                    ext = ext,
+                    mimeType = mime
+                ),
+                streams = streams
+            )
+        }
+
+        val sorted = resolved.sortedWith(
+            compareByDescending<ResolvedAudioTrack> { it.option.isOriginal }
+                .thenBy { it.option.trackTypeOrder() }
+                .thenBy { it.option.label.lowercase(Locale.ROOT) }
+        )
+
+        return sorted
+    }
+
+    private fun ResolvedAudioTrack.letFirstOriginal(list: List<ResolvedAudioTrack>): ResolvedAudioTrack? =
+        list.firstOrNull { it.option.isOriginal } ?: list.firstOrNull()
+
+    private fun AudioTrackOption.trackTypeOrder(): Int = when {
+        isOriginal -> 0
+        label.contains("(dubbed)", ignoreCase = true) -> 1
+        label.contains("(secondary)", ignoreCase = true) -> 2
+        label.contains("(descriptive)", ignoreCase = true) -> 3
+        else -> 4
+    }
+
+    internal fun audioStreamGroupKey(stream: AudioStream): String {
+        val localeTag = stream.audioLocale?.toLanguageTag()
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() && !it.equals("und", ignoreCase = true) }
+        val trackName = stream.audioTrackName?.trim()?.takeIf { it.isNotEmpty() }
+        val trackId = stream.audioTrackId?.trim()?.takeIf { it.isNotEmpty() }
+        val typeName = stream.audioTrackType?.name.orEmpty()
+        return when {
+            localeTag != null -> "loc:${localeTag.lowercase(Locale.ROOT)}|$typeName"
+            trackName != null -> "name:${stripTrackTypeKeywords(trackName).lowercase(Locale.ROOT)}|$typeName"
+            trackId != null -> "id:${trackId.lowercase(Locale.ROOT)}"
+            else -> "default|$typeName"
+        }
+    }
+
+    internal fun isM4aOrMp4aStream(stream: AudioStream): Boolean {
+        val formatMatch = stream.format == MediaFormat.M4A ||
+            stream.format?.suffix.equals("m4a", ignoreCase = true)
+        val codecMatch = stream.codec?.contains("mp4a", ignoreCase = true) == true ||
+            stream.codec?.contains("aac", ignoreCase = true) == true
+        return formatMatch || codecMatch
+    }
+
+    internal fun resolveReadableLanguage(
+        locale: Locale?,
+        rawTrackName: String?,
+        includeCountry: Boolean = false,
+        fallbackIndex: Int = 1
+    ): String {
+        if (locale != null && locale.language.isNotBlank() && !locale.language.equals("und", ignoreCase = true)) {
+            val localized = if (includeCountry && locale.country.isNotBlank()) {
+                locale.getDisplayName(Locale.ENGLISH)
+            } else {
+                locale.getDisplayLanguage(Locale.ENGLISH)
+            }.trim()
+            if (localized.isNotBlank() && !localized.equals("und", ignoreCase = true)) {
+                return localized.replaceFirstChar {
+                    if (it.isLowerCase()) it.titlecase(Locale.ENGLISH) else it.toString()
+                }
+            }
+        }
+        val cleanedName = rawTrackName?.let(::stripTrackTypeKeywords)?.takeIf { it.isNotBlank() }
+        if (cleanedName != null) return cleanedName
+        return if (fallbackIndex <= 1) "Default" else "Audio $fallbackIndex"
+    }
+
+    private fun stripTrackTypeKeywords(raw: String): String =
+        raw.replace(Regex("""\(\s*(original|dubbed|descriptive|secondary|auto-dubbed)\s*\)""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\b(original|auto-dubbed|dubbed|descriptive)\b""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s{2,}"""), " ")
+            .trim()
+
+    internal fun formatAudioTrackChipLabel(
+        language: String,
+        trackType: AudioTrackType?,
+        rawTrackName: String? = null
+    ): String {
+        val suffix = when (trackType) {
+            AudioTrackType.ORIGINAL -> "original"
+            AudioTrackType.DUBBED -> "dubbed"
+            AudioTrackType.DESCRIPTIVE -> "descriptive"
+            AudioTrackType.SECONDARY -> "secondary"
+            null -> when {
+                rawTrackName?.contains("original", ignoreCase = true) == true -> "original"
+                rawTrackName?.contains("dubbed", ignoreCase = true) == true -> "dubbed"
+                rawTrackName?.contains("descriptive", ignoreCase = true) == true -> "descriptive"
+                else -> null
+            }
+        }
+        return if (suffix != null) "$language ($suffix)" else language
+    }
+
+    fun applySelectedAudioTrack(
+        option: DownloadOption,
+        selectedTrack: AudioTrackOption?
+    ): DownloadOption {
+        if (selectedTrack == null) return option
+        val updatedLabel = formatDownloadQualityLabel(option.label, selectedTrack)
+        return when {
+            option.mediaType == DownloadMediaType.AUDIO -> option.copy(
+                label = updatedLabel,
+                downloadUrl = selectedTrack.url,
+                ext = selectedTrack.ext,
+                mimeType = selectedTrack.mimeType
+            )
+            !option.audioUrl.isNullOrBlank() -> option.copy(
+                label = updatedLabel,
+                audioUrl = selectedTrack.url
+            )
+            else -> option
+        }
+    }
+
+    fun formatDownloadQualityLabel(
+        baseLabel: String,
+        selectedTrack: AudioTrackOption?
+    ): String {
+        if (selectedTrack == null || selectedTrack.isOriginal) return baseLabel
+        val lang = selectedTrack.language.trim()
+        if (lang.isEmpty()) return baseLabel
+        return if (baseLabel.contains("• $lang", ignoreCase = true)) baseLabel else "$baseLabel • $lang"
     }
 
     private fun AudioStream.effectiveBitrateKbps(): Int {
@@ -287,6 +514,40 @@ object YoutubeExtractor {
         val q = quality?.trim().orEmpty()
         if (q.isNotEmpty()) return q
         return if (height > 0) "${height}p" else "Video"
+    }
+
+    internal fun selectBestThumbnailUrl(
+        thumbnails: List<org.schabi.newpipe.extractor.Image>
+    ): String? {
+        if (thumbnails.isEmpty()) return null
+        val candidates = thumbnails.mapNotNull { img ->
+            val raw = img.url?.trim()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val normalized = when {
+                raw.startsWith("//") -> "https:$raw"
+                else -> raw
+            }
+            val isHttps = normalized.startsWith("https://", ignoreCase = true)
+            val area = img.width.coerceAtLeast(0).toLong() * img.height.coerceAtLeast(0).toLong()
+            val urlQualityRank = when {
+                normalized.contains("maxresdefault", ignoreCase = true) -> 5
+                normalized.contains("sddefault", ignoreCase = true) -> 4
+                normalized.contains("hq720", ignoreCase = true) -> 3
+                normalized.contains("hqdefault", ignoreCase = true) -> 2
+                normalized.contains("mqdefault", ignoreCase = true) -> 1
+                else -> 0
+            }
+            val levelOrdinal = img.estimatedResolutionLevel?.ordinal ?: -1
+            Triple(normalized, isHttps, Triple(area, urlQualityRank, levelOrdinal))
+        }
+        return candidates
+            .sortedWith(
+                compareByDescending<Triple<String, Boolean, Triple<Long, Int, Int>>> { it.second }
+                    .thenByDescending { it.third.first }
+                    .thenByDescending { it.third.second }
+                    .thenByDescending { it.third.third }
+            )
+            .firstOrNull()
+            ?.first
     }
 
     private fun formatDurationSeconds(seconds: Long): String? {

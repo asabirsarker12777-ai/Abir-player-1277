@@ -6,6 +6,8 @@ import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
+import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.util.LruCache
 import android.util.Size
 import androidx.core.graphics.drawable.toDrawable
@@ -16,11 +18,22 @@ import coil.fetch.FetchResult
 import coil.fetch.Fetcher
 import coil.request.Options
 import coil.size.pxOrElse
+import com.example.data.local.AbirDatabase
+import java.io.File
 
 const val ABIR_AUDIO_ART_SCHEME = "abirart"
 
 private val missingEmbeddedArtCache = object : LruCache<String, Boolean>(512) {}
 private val missingAlbumArtCache = object : LruCache<Long, Boolean>(256) {}
+
+fun clearAudioArtworkMissingCaches() {
+    synchronized(missingEmbeddedArtCache) {
+        missingEmbeddedArtCache.evictAll()
+    }
+    synchronized(missingAlbumArtCache) {
+        missingAlbumArtCache.evictAll()
+    }
+}
 
 fun buildAudioArtworkUri(
     trackUri: String,
@@ -86,7 +99,12 @@ fun loadAudioArtworkBitmap(context: Context, artUri: Uri, maxSize: Int = 512): B
         }
     }
 
-    // 2. Only fall back to album artwork when the track belongs to a real, non-generic album
+    // 2. Fallback to saved download cover artwork (filesDir/audio_art/<id>.jpg) matched by URI, path, or name
+    loadCompletedDownloadArtworkBytes(context, trackUriStr)?.let { savedBytes ->
+        decodeSampledBitmap(savedBytes, maxSize)?.let { return it }
+    }
+
+    // 3. Only fall back to album artwork when the track belongs to a real, non-generic album
     if (albumId > 0L && isDistinctAlbumName(album, folder)) {
         val knownNoAlbumArt = synchronized(missingAlbumArtCache) {
             missingAlbumArtCache.get(albumId) == true
@@ -111,6 +129,89 @@ fun loadAudioArtworkBitmap(context: Context, artUri: Uri, maxSize: Int = 512): B
         }
     }
     return null
+}
+
+private data class ResolvedTrackMetadata(
+    val filePath: String?,
+    val displayName: String?
+)
+
+private fun loadCompletedDownloadArtworkBytes(context: Context, trackUriStr: String): ByteArray? {
+    return runCatching {
+        val completedWithArt = AbirDatabase.getInstance(context)
+            .abirDao()
+            .getCompletedDownloadsSync()
+            .filter { !it.localArtworkPath.isNullOrBlank() }
+        if (completedWithArt.isEmpty()) return null
+
+        // Direct URI match first (fast path, covers Downloads player and identical MediaStore URIs)
+        val exactMatch = completedWithArt.firstOrNull { it.localUri == trackUriStr }
+        if (exactMatch != null) {
+            val file = exactMatch.localArtworkPath?.let { File(it) }
+            if (file != null && file.exists() && file.length() > 0L) {
+                return file.readBytes()
+            }
+        }
+
+        val trackMeta = resolveUriPathAndName(context, trackUriStr)
+        val trackPathNorm = trackMeta.filePath?.lowercase()
+        val trackNameNorm = trackMeta.displayName?.lowercase()
+        if (trackPathNorm == null && trackNameNorm == null) return null
+
+        val matched = completedWithArt.firstOrNull { item ->
+            val itemUri = item.localUri ?: return@firstOrNull false
+            val itemMeta = resolveUriPathAndName(context, itemUri)
+            val pathMatched = trackPathNorm != null &&
+                itemMeta.filePath != null &&
+                itemMeta.filePath.equals(trackPathNorm, ignoreCase = true)
+            val nameMatched = trackNameNorm != null &&
+                itemMeta.displayName != null &&
+                itemMeta.displayName.equals(trackNameNorm, ignoreCase = true)
+            pathMatched || nameMatched
+        } ?: return null
+
+        val artFile = matched.localArtworkPath?.let { File(it) } ?: return null
+        if (artFile.exists() && artFile.length() > 0L) artFile.readBytes() else null
+    }.getOrNull()
+}
+
+private fun resolveUriPathAndName(context: Context, uriStr: String): ResolvedTrackMetadata {
+    val parsed = runCatching { Uri.parse(uriStr) }.getOrNull()
+        ?: return ResolvedTrackMetadata(null, null)
+    if (parsed.scheme == "file") {
+        val path = parsed.path?.takeIf { it.isNotBlank() }
+        val name = path?.let { File(it).name }
+        return ResolvedTrackMetadata(path, name)
+    }
+    if (parsed.scheme != "content") {
+        return ResolvedTrackMetadata(null, null)
+    }
+    var filePath: String? = null
+    var displayName: String? = null
+    runCatching {
+        @Suppress("DEPRECATION")
+        val projection = arrayOf(
+            MediaStore.MediaColumns.DATA,
+            OpenableColumns.DISPLAY_NAME
+        )
+        context.contentResolver.query(parsed, projection, null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                @Suppress("DEPRECATION")
+                val dataCol = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
+                if (dataCol >= 0) {
+                    filePath = cursor.getString(dataCol)?.takeIf { it.isNotBlank() }
+                }
+                val nameCol = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (nameCol >= 0) {
+                    displayName = cursor.getString(nameCol)?.takeIf { it.isNotBlank() }
+                }
+            }
+        }
+    }
+    if (displayName == null && filePath != null) {
+        displayName = File(filePath!!).name
+    }
+    return ResolvedTrackMetadata(filePath, displayName)
 }
 
 internal fun isDistinctAlbumName(album: String, folder: String): Boolean {

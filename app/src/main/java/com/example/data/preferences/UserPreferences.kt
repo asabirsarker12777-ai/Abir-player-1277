@@ -56,6 +56,8 @@ data class PlayerSettings(
     val updateManifestUrl: String = AppUpdateManager.DEFAULT_UPDATE_SOURCE_URL,
     val autoCheckUpdates: Boolean = true,
     val snowfallOnRefresh: Boolean = true,
+    val liquidGlassEnabled: Boolean = true,
+    val liquidGlassIntensity: Float = 0.45f,
     val downloaderServerUrl: String = MediaDownloadManager.API_BASE_URL,
     val manageMediaPromptShown: Boolean = false
 )
@@ -97,6 +99,8 @@ class UserPreferencesRepository(private val context: Context) {
         val UPDATE_MANIFEST_URL = stringPreferencesKey("update_manifest_url")
         val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
         val SNOWFALL_ON_REFRESH = booleanPreferencesKey("snowfall_on_refresh")
+        val LIQUID_GLASS_ENABLED = booleanPreferencesKey("liquid_glass_enabled")
+        val LIQUID_GLASS_INTENSITY = floatPreferencesKey("liquid_glass_intensity")
         val DOWNLOADER_SERVER_URL = stringPreferencesKey("downloader_server_url")
         val MANAGE_MEDIA_PROMPT_SHOWN = booleanPreferencesKey("manage_media_prompt_shown")
     }
@@ -169,6 +173,8 @@ class UserPreferencesRepository(private val context: Context) {
                 ?: AppUpdateManager.DEFAULT_UPDATE_SOURCE_URL,
             autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
             snowfallOnRefresh = prefs[Keys.SNOWFALL_ON_REFRESH] ?: true,
+            liquidGlassEnabled = prefs[Keys.LIQUID_GLASS_ENABLED] ?: true,
+            liquidGlassIntensity = (prefs[Keys.LIQUID_GLASS_INTENSITY] ?: 0.45f).coerceIn(0f, 1f),
             downloaderServerUrl = prefs[Keys.DOWNLOADER_SERVER_URL]?.takeIf { it.isNotBlank() }
                 ?: MediaDownloadManager.API_BASE_URL,
             manageMediaPromptShown = prefs[Keys.MANAGE_MEDIA_PROMPT_SHOWN] ?: false
@@ -325,6 +331,14 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setSnowfallOnRefresh(enabled: Boolean) {
         context.dataStore.edit { it[Keys.SNOWFALL_ON_REFRESH] = enabled }
+    }
+
+    suspend fun setLiquidGlassEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.LIQUID_GLASS_ENABLED] = enabled }
+    }
+
+    suspend fun setLiquidGlassIntensity(intensity: Float) {
+        context.dataStore.edit { it[Keys.LIQUID_GLASS_INTENSITY] = intensity.coerceIn(0f, 1f) }
     }
 
     suspend fun setDownloaderServerUrl(url: String) {

@@ -35,6 +35,7 @@ import com.example.model.VideoItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
@@ -97,6 +98,7 @@ class MediaRepository(
         .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
     val downloads: Flow<List<DownloadItemEntity>> = dao.observeDownloads()
+    val completedAudioEvents: SharedFlow<Unit> = downloadManager.completedAudioEvents
     val settings: Flow<PlayerSettings> = prefs.settingsFlow
 
     suspend fun refreshAudioLibrary() {
@@ -657,6 +659,8 @@ class MediaRepository(
     suspend fun updateManifestUrl(url: String) = prefs.setUpdateManifestUrl(url)
     suspend fun updateAutoCheckUpdates(enabled: Boolean) = prefs.setAutoCheckUpdates(enabled)
     suspend fun updateSnowfallOnRefresh(enabled: Boolean) = prefs.setSnowfallOnRefresh(enabled)
+    suspend fun updateLiquidGlassEnabled(enabled: Boolean) = prefs.setLiquidGlassEnabled(enabled)
+    suspend fun updateLiquidGlassIntensity(intensity: Float) = prefs.setLiquidGlassIntensity(intensity)
     suspend fun updateDownloaderServerUrl(url: String) = prefs.setDownloaderServerUrl(url)
     suspend fun updateManageMediaPromptShown(shown: Boolean) = prefs.setManageMediaPromptShown(shown)
 

@@ -81,6 +81,7 @@ import com.example.ui.components.GlassMenuOption
 import com.example.ui.components.LiquidGlassActionDialog
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassSegmentedBar
+import com.example.ui.components.LocalAmbientHazeState
 import com.example.ui.components.MediaPermissionCard
 import com.example.ui.components.MultiSelectGlassBar
 import com.example.ui.components.SortSelectorBar
@@ -183,6 +184,7 @@ fun VideosScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val ambientHaze = LocalAmbientHazeState.current
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f)
@@ -191,6 +193,7 @@ fun VideosScreen(
                     FrostedCircleIconButton(
                         icon = AbirIcons.ArrowBack,
                         contentDescription = "Back",
+                        hazeState = ambientHaze,
                         onClick = {
                             exitMultiSelect()
                             selectedFolder = null
@@ -225,6 +228,7 @@ fun VideosScreen(
                         icon = if (isMultiSelectMode) AbirIcons.Close else AbirIcons.SelectAll,
                         contentDescription = if (isMultiSelectMode) "Exit Multi-Select" else "Select Multiple",
                         tint = if (isMultiSelectMode) palette.accent else palette.textPrimary,
+                        hazeState = ambientHaze,
                         onClick = {
                             if (isMultiSelectMode) exitMultiSelect() else isMultiSelectMode = true
                         },
@@ -234,6 +238,7 @@ fun VideosScreen(
                 FrostedCircleIconButton(
                     icon = AbirIcons.FolderOpen,
                     contentDescription = "Open Video File",
+                    hazeState = ambientHaze,
                     onClick = onPickSafVideo,
                     modifier = Modifier.testTag("video_pick_saf_button")
                 )
@@ -241,8 +246,8 @@ fun VideosScreen(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(if (palette.isDark) Color(0x9914141C) else Color(0xE0FFFFFF))
-                        .border(0.9.dp, if (palette.isDark) palette.glassHighlight else palette.glassBorder, CircleShape)
+                        .background(palette.glassSurfaceElevated)
+                        .border(0.9.dp, palette.glassHighlight, CircleShape)
                         .clickable {
                             performTapVibration(context, haptics)
                             if (hasVideoPermission) onRefreshVideos() else onRequestVideoPermission()

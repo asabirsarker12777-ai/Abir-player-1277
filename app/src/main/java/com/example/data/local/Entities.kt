@@ -128,6 +128,7 @@ data class DownloadItemEntity(
     val supportsResume: Boolean = false,
     val partFilePath: String = "",
     val localUri: String? = null,
+    val localArtworkPath: String? = null,
     val errorMessage: String? = null,
     val userPaused: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),

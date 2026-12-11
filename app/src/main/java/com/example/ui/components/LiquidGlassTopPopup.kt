@@ -101,29 +101,11 @@ fun LiquidGlassTopPopup(
             ) + fadeOut(tween(160)) + scaleOut(targetScale = 0.92f)
         ) {
             val state = popupState ?: return@AnimatedVisibility
+            val appHazeState = LocalAppHazeState.current
             val shape = RoundedCornerShape(50)
-            val pillBrush = if (palette.isDark) {
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xF01C1D24),
-                        Color(0xF2101116)
-                    )
-                )
-            } else {
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xFAFFFFFF),
-                        Color(0xF2EEF2F9)
-                    )
-                )
+            val blurDp = remember(palette.liquidGlassEnabled, palette.liquidGlassIntensity) {
+                hyperGlassBlurDp(palette)
             }
-            val borderBrush = Brush.verticalGradient(
-                listOf(
-                    Color.White.copy(alpha = if (palette.isDark) 0.34f else 0.98f),
-                    if (state.isError) ErrorCoral.copy(alpha = 0.55f)
-                    else palette.accent.copy(alpha = if (palette.isDark) 0.28f else 0.22f)
-                )
-            )
             val glowColor = if (state.isError) {
                 ErrorCoral.copy(alpha = 0.28f)
             } else {
@@ -144,9 +126,16 @@ fun LiquidGlassTopPopup(
                         cornerRadius = 28.dp,
                         spread = 4.dp
                     )
-                    .clip(shape)
-                    .background(pillBrush)
-                    .border(1.dp, borderBrush, shape)
+                    .liquidGlassHazeSurface(
+                        palette = palette,
+                        hazeState = appHazeState,
+                        shape = shape,
+                        blurRadius = blurDp,
+                        elevated = true,
+                        borderWidth = 1.05.dp,
+                        borderAccentColor = if (state.isError) ErrorCoral else null,
+                        noiseFactor = 0f
+                    )
                     .pointerInput(Unit) {
                         detectVerticalDragGestures { _, dragAmount ->
                             if (dragAmount < -10f && !state.isLoading) {

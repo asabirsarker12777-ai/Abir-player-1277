@@ -90,14 +90,19 @@ import com.example.ui.components.EmptyStateGlassCard
 import com.example.ui.components.FrostedCircleIconButton
 import com.example.ui.components.GlassMenuOption
 import com.example.ui.components.LiquidGlassActionDialog
+import android.os.Build
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.MainTab
 import com.example.ui.components.accentGlowHalo
+import com.example.ui.components.hyperGlassBlurDp
+import com.example.ui.components.liquidGlassHazeSurface
 import com.example.ui.components.performMenuVibration
 import com.example.ui.components.performTapVibration
 import com.example.ui.components.rememberBoundaryVibrationState
 import com.example.ui.components.springPressScale
 import com.example.ui.theme.LocalAbirPalette
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.delay
 
 private sealed interface HomeMenuTarget {
@@ -251,6 +256,9 @@ fun HomeScreen(
                 val currentSlide = heroSlides[heroIndex.coerceIn(0, heroSlides.lastIndex)]
 
                 val ambientGlowAlpha = 0.28f
+                val heroHazeState = rememberHazeState(
+                    blurEnabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && palette.liquidGlassEnabled
+                )
 
                 Box(
                     modifier = Modifier
@@ -258,72 +266,78 @@ fun HomeScreen(
                         .height(348.dp)
                         .clip(RoundedCornerShape(0.dp))
                 ) {
-                    Crossfade(
-                        targetState = currentSlide,
-                        animationSpec = tween(420, easing = FastOutSlowInEasing),
-                        label = "heroCrossfade"
-                    ) { slide ->
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    translationY = if (listState.firstVisibleItemIndex == 0) {
-                                        listState.firstVisibleItemScrollOffset * 0.42f
-                                    } else 0f
-                                }
-                        ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.ic_abir_app_logo),
-                                contentDescription = "ABIR PLAYER Hero",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            val artUri = slide.artworkUri
-                            if (!artUri.isNullOrBlank()) {
-                                val heroArtRequest = remember(artUri) {
-                                    ImageRequest.Builder(context)
-                                        .data(artUri)
-                                        .size(720, 640)
-                                        .allowRgb565(true)
-                                        .memoryCachePolicy(CachePolicy.ENABLED)
-                                        .diskCachePolicy(CachePolicy.ENABLED)
-                                        .crossfade(false)
-                                        .build()
-                                }
-                                AsyncImage(
-                                    model = heroArtRequest,
-                                    contentDescription = slide.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        }
-                    }
-
-                    // Vertical ambient fade into theme background (AMOLED dark or Porcelain white)
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colorStops = if (palette.isDark) {
-                                        arrayOf(
-                                            0.0f to Color.Black.copy(alpha = 0.30f),
-                                            0.40f to Color.Black.copy(alpha = 0.36f),
-                                            0.78f to palette.background.copy(alpha = 0.90f),
-                                            1.0f to palette.background
-                                        )
-                                    } else {
-                                        arrayOf(
-                                            0.0f to palette.background.copy(alpha = 0.36f),
-                                            0.40f to palette.background.copy(alpha = 0.48f),
-                                            0.78f to palette.background.copy(alpha = 0.94f),
-                                            1.0f to palette.background
-                                        )
+                            .hazeSource(state = heroHazeState)
+                    ) {
+                        Crossfade(
+                            targetState = currentSlide,
+                            animationSpec = tween(420, easing = FastOutSlowInEasing),
+                            label = "heroCrossfade"
+                        ) { slide ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        translationY = if (listState.firstVisibleItemIndex == 0) {
+                                            listState.firstVisibleItemScrollOffset * 0.42f
+                                        } else 0f
                                     }
+                            ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.ic_abir_app_logo),
+                                    contentDescription = "ABIR PLAYER Hero",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
                                 )
-                            )
-                    )
+                                val artUri = slide.artworkUri
+                                if (!artUri.isNullOrBlank()) {
+                                    val heroArtRequest = remember(artUri) {
+                                        ImageRequest.Builder(context)
+                                            .data(artUri)
+                                            .size(720, 640)
+                                            .allowRgb565(true)
+                                            .memoryCachePolicy(CachePolicy.ENABLED)
+                                            .diskCachePolicy(CachePolicy.ENABLED)
+                                            .crossfade(false)
+                                            .build()
+                                    }
+                                    AsyncImage(
+                                        model = heroArtRequest,
+                                        contentDescription = slide.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
+                        }
+
+                        // Vertical ambient fade into theme background (AMOLED dark or Porcelain white)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colorStops = if (palette.isDark) {
+                                            arrayOf(
+                                                0.0f to Color.Black.copy(alpha = 0.30f),
+                                                0.40f to Color.Black.copy(alpha = 0.36f),
+                                                0.78f to palette.background.copy(alpha = 0.90f),
+                                                1.0f to palette.background
+                                            )
+                                        } else {
+                                            arrayOf(
+                                                0.0f to palette.background.copy(alpha = 0.36f),
+                                                0.40f to palette.background.copy(alpha = 0.48f),
+                                                0.78f to palette.background.copy(alpha = 0.94f),
+                                                1.0f to palette.background
+                                            )
+                                        }
+                                    )
+                                )
+                        )
+                    }
 
                     // Floating Frosted Top Controls Bar (respecting status bar insets while hero bleeds full-bleed)
                     Row(
@@ -338,17 +352,14 @@ fun HomeScreen(
                         Box(
                             modifier = Modifier
                                 .size(46.dp)
-                                .clip(CircleShape)
-                                .background(if (palette.isDark) Color(0x8809090D) else Color(0xE0FFFFFF))
-                                .border(
-                                    0.95.dp,
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            Color.White.copy(alpha = if (palette.isDark) 0.36f else 0.95f),
-                                            if (palette.isDark) Color.White.copy(alpha = 0.10f) else palette.glassBorder
-                                        )
-                                    ),
-                                    CircleShape
+                                .liquidGlassHazeSurface(
+                                    palette = palette,
+                                    hazeState = heroHazeState,
+                                    shape = CircleShape,
+                                    blurRadius = hyperGlassBlurDp(palette),
+                                    elevated = true,
+                                    borderWidth = 0.95.dp,
+                                    noiseFactor = 0f
                                 )
                                 .clickable {
                                     performTapVibration(context, haptics)
@@ -366,7 +377,6 @@ fun HomeScreen(
                             )
                         }
 
-                        val heroButtonBg = if (palette.isDark) Color(0x8809090D) else Color(0xE0FFFFFF)
                         val heroButtonTint = if (palette.isDark) Color.White else palette.textPrimary
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Box {
@@ -375,7 +385,7 @@ fun HomeScreen(
                                     contentDescription = "Downloads",
                                     onClick = onOpenDownloads,
                                     tint = heroButtonTint,
-                                    containerColor = heroButtonBg,
+                                    hazeState = heroHazeState,
                                     modifier = Modifier.testTag("home_open_downloads")
                                 )
                                 if (activeDownloadCount > 0) {
@@ -410,7 +420,7 @@ fun HomeScreen(
                                 contentDescription = "Switch Theme",
                                 onClick = onToggleDarkWhite,
                                 tint = heroButtonTint,
-                                containerColor = heroButtonBg,
+                                hazeState = heroHazeState,
                                 modifier = Modifier.testTag("home_theme_toggle")
                             )
                             FrostedCircleIconButton(
@@ -418,7 +428,7 @@ fun HomeScreen(
                                 contentDescription = "Settings",
                                 onClick = onOpenSettings,
                                 tint = heroButtonTint,
-                                containerColor = heroButtonBg,
+                                hazeState = heroHazeState,
                                 modifier = Modifier.testTag("home_settings_button")
                             )
                         }
@@ -463,23 +473,8 @@ fun HomeScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             val playInteraction = remember { MutableInteractionSource() }
-                            Surface(
-                                onClick = {
-                                    performTapVibration(context, haptics)
-                                    currentSlide.action()
-                                },
-                                interactionSource = playInteraction,
-                                shape = RoundedCornerShape(16.dp),
-                                color = if (palette.isDark) Color.White.copy(alpha = 0.14f) else palette.glassSurfaceElevated,
-                                border = androidx.compose.foundation.BorderStroke(
-                                    1.dp,
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            Color.White.copy(alpha = if (palette.isDark) 0.45f else 0.95f),
-                                            palette.accent.copy(alpha = if (palette.isDark) 0.35f else 0.32f)
-                                        )
-                                    )
-                                ),
+                            val playPillShape = RoundedCornerShape(16.dp)
+                            Box(
                                 modifier = Modifier
                                     .accentGlowHalo(
                                         glowColor = palette.accentGlow,
@@ -488,6 +483,25 @@ fun HomeScreen(
                                     )
                                     .springPressScale(playInteraction, pressedScale = 0.94f)
                                     .defaultMinSize(minHeight = 44.dp)
+                                    .liquidGlassHazeSurface(
+                                        palette = palette,
+                                        hazeState = heroHazeState,
+                                        shape = playPillShape,
+                                        blurRadius = hyperGlassBlurDp(palette),
+                                        highlighted = true,
+                                        elevated = true,
+                                        borderWidth = 1.dp,
+                                        noiseFactor = 0f
+                                    )
+                                    .clickable(
+                                        interactionSource = playInteraction,
+                                        indication = androidx.compose.material3.ripple(),
+                                        onClick = {
+                                            performTapVibration(context, haptics)
+                                            currentSlide.action()
+                                        }
+                                    ),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
@@ -557,10 +571,8 @@ fun HomeScreen(
                     LiquidGlassCard(
                         cornerRadius = 24.dp,
                         highlighted = true,
-                        gradientColors = if (palette.isDark) {
-                            listOf(Color(0xBA171822), Color(0xCC09090E))
-                        } else null,
                         borderAccentColor = palette.accent.copy(alpha = 0.45f),
+                        enableLiveBlur = false,
                         onClick = onOpenVideoToAudio
                     ) {
                         Row(

@@ -69,8 +69,9 @@
 -dontwarn org.checkerframework.**
 -dontwarn com.google.errorprone.annotations.**
 
-# Models, Coil & OkHttp
+# Models, Coil, OkHttp & Haze blur
 -keep class com.example.model.** { *; }
+-keep class dev.chrisbanes.haze.** { *; }
 -keep class coil.** { *; }
 -keep class okhttp3.** { *; }
 -keep class okio.** { *; }

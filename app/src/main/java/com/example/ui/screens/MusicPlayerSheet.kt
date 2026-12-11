@@ -102,7 +102,7 @@ fun MusicPlayerSheet(
     val dragOffsetY = remember { Animatable(0f) }
     val dismissThresholdPx = with(LocalDensity.current) { 128.dp.toPx() }
     val sheetBlurDp = remember(palette.liquidGlassEnabled, palette.liquidGlassIntensity) {
-        hyperGlassBlurDp(palette, baseMinDp = 4.dp, rangeDp = 7.dp)
+        hyperGlassBlurDp(palette, baseMinDp = 14.dp, rangeDp = 16.dp)
     }
     val canLiveBlur = appHazeState != null &&
         palette.liquidGlassEnabled &&
@@ -113,13 +113,13 @@ fun MusicPlayerSheet(
     val sheetSurfaceModifier = if (canLiveBlur) {
         val resolvedState = appHazeState!!
         val t = palette.liquidGlassIntensity.coerceIn(0f, 1f)
-        val frostAlpha = if (palette.isDark) (0.03f + t * 0.04f) else (0.14f + t * 0.14f)
-        val dimAlpha = if (palette.isDark) 0.24f else 0.34f
+        val frostAlpha = if (palette.isDark) (0.045f + t * 0.065f) else (0.16f + t * 0.18f)
+        val dimAlpha = if (palette.isDark) 0.22f else 0.30f
         Modifier.hazeEffect(state = resolvedState) {
             this.blurEnabled = true
             this.blurRadius = sheetBlurDp
             this.noiseFactor = 0f
-            this.inputScale = HazeInputScale.Fixed(0.5f)
+            this.inputScale = HazeInputScale.Auto
             this.tints = listOf(
                 HazeTint(androidx.compose.ui.graphics.Color.White.copy(alpha = frostAlpha)),
                 HazeTint(palette.background.copy(alpha = dimAlpha)),

@@ -29,14 +29,18 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -104,7 +108,6 @@ import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.LiquidGlassSegmentedBar
 import com.example.ui.components.LiquidGlassToggle
-import com.example.ui.components.LocalAmbientHazeState
 import com.example.ui.components.accentGlowHalo
 import com.example.ui.components.performTapVibration
 import com.example.ui.components.rememberBoundaryVibrationState
@@ -194,38 +197,26 @@ fun SettingsScreen(
     fun matches(vararg keywords: String): Boolean =
         q.isEmpty() || keywords.any { it.lowercase().contains(q) }
 
-    Column(
+    val settingsHazeState = rememberHazeState(
+        blurEnabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && palette.liquidGlassEnabled
+    )
+    val topBarPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val bottomBarPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val headerFadeBrush = remember(palette.background) {
+        Brush.verticalGradient(
+            listOf(
+                palette.background.copy(alpha = 0.86f),
+                palette.background.copy(alpha = 0.56f),
+                Color.Transparent
+            )
+        )
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Transparent)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
-        // Header with back arrow and dynamic section title
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            FrostedCircleIconButton(
-                icon = AbirIcons.ArrowBack,
-                contentDescription = "Back",
-                onClick = handleBack,
-                hazeState = LocalAmbientHazeState.current,
-                modifier = Modifier.testTag("settings_back_button")
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Text(
-                text = currentSection.title,
-                style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.Black,
-                color = palette.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-        }
-
         AnimatedContent(
             targetState = currentSection,
             transitionSpec = {
@@ -243,7 +234,9 @@ fun SettingsScreen(
                 }
             },
             label = "settingsSectionTransition",
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .hazeSource(state = settingsHazeState)
         ) { section ->
             val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
             LazyColumn(
@@ -251,7 +244,12 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .nestedScroll(boundaryNestedScroll),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = topBarPadding + 78.dp,
+                    bottom = bottomBarPadding + 28.dp
+                ),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 when (section) {
@@ -643,6 +641,39 @@ fun SettingsScreen(
                         }
                     }
                 }
+            }
+        }
+
+        // Floating header with live-blurred circular back button (scrolling items glide & blur underneath)
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .background(headerFadeBrush)
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FrostedCircleIconButton(
+                    icon = AbirIcons.ArrowBack,
+                    contentDescription = "Back",
+                    onClick = handleBack,
+                    hazeState = settingsHazeState,
+                    modifier = Modifier.testTag("settings_back_button")
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = currentSection.title,
+                    style = MaterialTheme.typography.headlineLarge,
+                    fontWeight = FontWeight.Black,
+                    color = palette.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }

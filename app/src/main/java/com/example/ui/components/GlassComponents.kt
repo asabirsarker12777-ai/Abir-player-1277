@@ -832,15 +832,15 @@ fun GlassBottomNavBar(
         if (palette.isDark) {
             Brush.verticalGradient(
                 listOf(
-                    Color.White.copy(alpha = if (palette.liquidGlassEnabled) 0.075f else 0.12f),
-                    palette.accent.copy(alpha = if (palette.liquidGlassEnabled) 0.070f else 0.14f)
+                    Color.White.copy(alpha = if (palette.liquidGlassEnabled) 0.060f else 0.12f),
+                    palette.accent.copy(alpha = if (palette.liquidGlassEnabled) 0.045f else 0.14f)
                 )
             )
         } else {
             Brush.verticalGradient(
                 listOf(
-                    Color.White.copy(alpha = if (palette.liquidGlassEnabled) 0.42f else 0.86f),
-                    palette.accent.copy(alpha = 0.10f)
+                    Color.White.copy(alpha = if (palette.liquidGlassEnabled) 0.40f else 0.86f),
+                    palette.accent.copy(alpha = 0.09f)
                 )
             )
         }

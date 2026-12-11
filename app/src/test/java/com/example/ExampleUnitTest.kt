@@ -848,11 +848,11 @@ class ExampleUnitTest {
             liquidGlassIntensity = 0.45f
         )
 
-        assertEquals(5.15f, com.example.ui.components.hyperGlassBlurDp(defaultPalette).value, 0.01f)
+        assertEquals(19.2f, com.example.ui.components.hyperGlassBlurDp(defaultPalette).value, 0.01f)
         assertEquals(0f, com.example.ui.components.hyperGlassBlurDp(disabledPalette).value, 0.01f)
         val tints = com.example.ui.components.hyperGlassHazeTints(defaultPalette, highlighted = false, elevated = true)
         assertEquals(1, tints.size)
-        assertTrue(tints[0].color.alpha in 0.015f..0.085f)
+        assertTrue(tints[0].color.alpha in 0.03f..0.13f)
     }
 }
 

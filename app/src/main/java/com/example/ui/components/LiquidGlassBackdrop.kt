@@ -66,8 +66,8 @@ val LocalAppHazeState = staticCompositionLocalOf<HazeState?> { null }
 
 fun hyperGlassBlurDp(
     palette: AbirGlassPalette,
-    baseMinDp: Dp = 2.dp,
-    rangeDp: Dp = 7.dp
+    baseMinDp: Dp = 12.dp,
+    rangeDp: Dp = 16.dp
 ): Dp {
     if (!palette.liquidGlassEnabled) return 0.dp
     return baseMinDp + rangeDp * palette.liquidGlassIntensity.coerceIn(0f, 1f)
@@ -80,9 +80,9 @@ fun hyperGlassHazeTints(
 ): List<HazeTint> {
     val t = palette.liquidGlassIntensity.coerceIn(0f, 1f)
     return if (palette.isDark) {
-        // Ultra-clear white frost tint (alpha ~0.02..0.08) so scrolling background remains sharply visible through glass
-        val baseAlpha = (if (elevated) 0.032f else 0.020f) + t * 0.045f
-        val frostTint = HazeTint(Color.White.copy(alpha = baseAlpha.coerceIn(0.015f, 0.085f)))
+        // Balanced white frost tint so blurred colors & white text glow cleanly through without turning into grey mud
+        val baseAlpha = (if (elevated) 0.048f else 0.032f) + t * 0.068f
+        val frostTint = HazeTint(Color.White.copy(alpha = baseAlpha.coerceIn(0.03f, 0.13f)))
         if (highlighted) {
             listOf(
                 frostTint,
@@ -92,8 +92,8 @@ fun hyperGlassHazeTints(
             listOf(frostTint)
         }
     } else {
-        val baseAlpha = (if (elevated) 0.16f else 0.12f) + t * 0.18f
-        val frostTint = HazeTint(Color.White.copy(alpha = baseAlpha.coerceIn(0.12f, 0.38f)))
+        val baseAlpha = (if (elevated) 0.22f else 0.16f) + t * 0.20f
+        val frostTint = HazeTint(Color.White.copy(alpha = baseAlpha.coerceIn(0.16f, 0.44f)))
         if (highlighted) {
             listOf(
                 frostTint,
@@ -135,9 +135,9 @@ fun Modifier.liquidGlassHazeSurface(
             elevated = elevated
         )
         val fallbackColor = if (palette.isDark) {
-            Color.White.copy(alpha = 0.06f)
+            Color.White.copy(alpha = 0.08f)
         } else {
-            Color.White.copy(alpha = 0.36f)
+            Color.White.copy(alpha = 0.38f)
         }
         this
             .clip(shape)
@@ -145,7 +145,7 @@ fun Modifier.liquidGlassHazeSurface(
                 this.blurEnabled = true
                 this.blurRadius = blurRadius
                 this.noiseFactor = noiseFactor
-                this.inputScale = HazeInputScale.Fixed(0.5f)
+                this.inputScale = HazeInputScale.Auto
                 this.tints = tints
                 this.fallbackTint = HazeTint(fallbackColor)
                 this.forceInvalidateOnPreDraw = true

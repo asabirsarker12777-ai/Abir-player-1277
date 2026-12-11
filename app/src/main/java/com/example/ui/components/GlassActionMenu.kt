@@ -358,7 +358,7 @@ fun MultiSelectGlassBar(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalAbirPalette.current
-    val ambientHazeState = LocalAmbientHazeState.current
+    val appHazeState = LocalAppHazeState.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val shape = RoundedCornerShape(24.dp)
@@ -371,7 +371,7 @@ fun MultiSelectGlassBar(
             .fillMaxWidth()
             .liquidGlassHazeSurface(
                 palette = palette,
-                hazeState = ambientHazeState,
+                hazeState = appHazeState,
                 shape = shape,
                 blurRadius = blurDp,
                 highlighted = true,

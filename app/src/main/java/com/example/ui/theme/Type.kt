@@ -109,13 +109,13 @@ val AbirTypography = Typography(
         lineHeight = 18.sp
     ),
     labelMedium = TextStyle(
-        fontFamily = BodyFontFamily,
+        fontFamily = MonoFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 12.5.sp,
         lineHeight = 16.sp
     ),
     labelSmall = TextStyle(
-        fontFamily = BodyFontFamily,
+        fontFamily = MonoFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 11.5.sp,
         lineHeight = 15.sp

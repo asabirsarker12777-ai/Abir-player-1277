@@ -129,8 +129,28 @@ fun LiquidGlassActionDialog(
             contentAlignment = Alignment.Center
         ) {
             val containerShape = RoundedCornerShape(30.dp)
-            val glassGradient = hyperGlassFrostBrush(palette = palette, elevated = true)
-            val borderGradient = hyperGlassRimBorderBrush(palette = palette)
+            val glassGradient = Brush.verticalGradient(
+                colors = if (palette.isDark) {
+                    listOf(
+                        Color(0xBA16161D),
+                        Color(0xB00B0B10),
+                        Color(0xC2040407)
+                    )
+                } else {
+                    listOf(
+                        Color.White.copy(alpha = 0.88f),
+                        palette.glassSurfaceElevated.copy(alpha = 0.82f),
+                        palette.glassSurface.copy(alpha = 0.78f)
+                    )
+                }
+            )
+            val borderGradient = Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = if (palette.isDark) 0.44f else 0.90f),
+                    palette.accent.copy(alpha = 0.34f),
+                    Color.White.copy(alpha = if (palette.isDark) 0.14f else 0.45f)
+                )
+            )
 
             Column(
                 modifier = Modifier
@@ -144,7 +164,6 @@ fun LiquidGlassActionDialog(
                     }
                     .clip(containerShape)
                     .background(glassGradient)
-                    .hyperGlassTopSheen(palette)
                     .border(1.1.dp, borderGradient, containerShape)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -358,27 +377,27 @@ fun MultiSelectGlassBar(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalAbirPalette.current
-    val appHazeState = LocalAppHazeState.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val shape = RoundedCornerShape(24.dp)
-    val blurDp = remember(palette.liquidGlassEnabled, palette.liquidGlassIntensity) {
-        hyperGlassBlurDp(palette)
-    }
+    val bgBrush = Brush.horizontalGradient(
+        colors = if (palette.isDark) {
+            listOf(Color(0xE01E1E26), Color(0xE014141A))
+        } else {
+            listOf(
+                palette.accentContainer.copy(alpha = 0.42f),
+                palette.glassSurfaceElevated.copy(alpha = 0.94f),
+                palette.glassSurface.copy(alpha = 0.92f)
+            )
+        }
+    )
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .liquidGlassHazeSurface(
-                palette = palette,
-                hazeState = appHazeState,
-                shape = shape,
-                blurRadius = blurDp,
-                highlighted = true,
-                elevated = true,
-                borderWidth = 1.05.dp,
-                noiseFactor = 0f
-            )
+            .clip(shape)
+            .background(bgBrush)
+            .border(1.dp, palette.glassHighlight, shape)
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag("multi_select_bar")
     ) {
@@ -593,13 +612,19 @@ fun ConfirmDeleteGlassDialog(
                         alpha = alphaAnim.value
                     }
                     .clip(shape)
-                    .background(hyperGlassFrostBrush(palette = palette, elevated = true))
-                    .hyperGlassTopSheen(palette)
-                    .border(
-                        1.1.dp,
-                        hyperGlassRimBorderBrush(palette = palette, borderAccentColor = ErrorCoral),
-                        shape
+                    .background(
+                        Brush.verticalGradient(
+                            if (palette.isDark) {
+                                listOf(Color(0xC922222B), Color(0xBD131319))
+                            } else {
+                                listOf(
+                                    palette.glassSurfaceElevated.copy(alpha = 0.94f),
+                                    palette.glassSurface.copy(alpha = 0.90f)
+                                )
+                            }
+                        )
                     )
+                    .border(1.1.dp, ErrorCoral.copy(alpha = 0.50f), shape)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,

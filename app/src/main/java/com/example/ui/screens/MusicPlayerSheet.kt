@@ -27,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -57,7 +58,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
-import android.os.Build
 import com.example.model.AudioPlaybackState
 import com.example.model.AudioTrack
 import com.example.model.RepeatModeOption
@@ -65,15 +65,9 @@ import com.example.model.SleepTimerState
 import com.example.ui.components.AbirIcons
 import com.example.ui.components.ArtworkThumbnail
 import com.example.ui.components.LiquidGlassCard
-import com.example.ui.components.LiquidGlassDialogFrame
-import com.example.ui.components.LocalAppHazeState
-import com.example.ui.components.hyperGlassBlurDp
 import com.example.ui.theme.LocalAbirPalette
 import com.example.ui.util.formatDuration
 import com.example.ui.util.formatFileSize
-import dev.chrisbanes.haze.HazeInputScale
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
 
 @Composable
 fun MusicPlayerSheet(
@@ -95,56 +89,27 @@ fun MusicPlayerSheet(
     onReturnToVideo: () -> Unit
 ) {
     val palette = LocalAbirPalette.current
-    val appHazeState = LocalAppHazeState.current
     val track = state.currentTrack ?: return
     var showTrackInfo by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
     val dragOffsetY = remember { Animatable(0f) }
     val dismissThresholdPx = with(LocalDensity.current) { 128.dp.toPx() }
-    val sheetBlurDp = remember(palette.liquidGlassEnabled, palette.liquidGlassIntensity) {
-        hyperGlassBlurDp(palette, baseMinDp = 14.dp, rangeDp = 16.dp)
-    }
-    val canLiveBlur = appHazeState != null &&
-        palette.liquidGlassEnabled &&
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     BackHandler(onBack = onDismiss)
-
-    val sheetSurfaceModifier = if (canLiveBlur) {
-        val resolvedState = appHazeState!!
-        val t = palette.liquidGlassIntensity.coerceIn(0f, 1f)
-        val frostAlpha = if (palette.isDark) (0.045f + t * 0.065f) else (0.16f + t * 0.18f)
-        val dimAlpha = if (palette.isDark) 0.22f else 0.30f
-        Modifier.hazeEffect(state = resolvedState) {
-            this.blurEnabled = true
-            this.blurRadius = sheetBlurDp
-            this.noiseFactor = 0f
-            this.inputScale = HazeInputScale.Auto
-            this.tints = listOf(
-                HazeTint(androidx.compose.ui.graphics.Color.White.copy(alpha = frostAlpha)),
-                HazeTint(palette.background.copy(alpha = dimAlpha)),
-                HazeTint(palette.accent.copy(alpha = if (palette.isDark) 0.08f else 0.06f))
-            )
-            this.fallbackTint = HazeTint(palette.background.copy(alpha = 0.88f))
-            this.forceInvalidateOnPreDraw = true
-        }
-    } else {
-        Modifier.background(
-            Brush.verticalGradient(
-                listOf(
-                    palette.accent.copy(alpha = if (palette.isDark) 0.24f else 0.16f),
-                    palette.background.copy(alpha = if (palette.isDark) 0.88f else 0.90f),
-                    palette.background.copy(alpha = if (palette.isDark) 0.94f else 0.96f)
-                )
-            )
-        )
-    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .offset { IntOffset(0, dragOffsetY.value.roundToInt()) }
-            .then(sheetSurfaceModifier)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        palette.accent.copy(alpha = if (palette.isDark) 0.24f else 0.14f),
+                        palette.background.copy(alpha = if (palette.isDark) 0.84f else 0.88f),
+                        palette.background.copy(alpha = if (palette.isDark) 0.92f else 0.94f)
+                    )
+                )
+            )
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
                     onDragEnd = {
@@ -550,8 +515,9 @@ fun MusicPlayerSheet(
             "Size" to formatFileSize(track.sizeBytes).ifBlank { "Stream / Unknown" },
             "Folder" to track.folderName.ifBlank { "Device" }
         )
-        LiquidGlassDialogFrame(
+        AlertDialog(
             onDismissRequest = { showTrackInfo = false },
+            containerColor = palette.glassSurfaceElevated,
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(

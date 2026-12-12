@@ -659,8 +659,6 @@ class MediaRepository(
     suspend fun updateManifestUrl(url: String) = prefs.setUpdateManifestUrl(url)
     suspend fun updateAutoCheckUpdates(enabled: Boolean) = prefs.setAutoCheckUpdates(enabled)
     suspend fun updateSnowfallOnRefresh(enabled: Boolean) = prefs.setSnowfallOnRefresh(enabled)
-    suspend fun updateLiquidGlassEnabled(enabled: Boolean) = prefs.setLiquidGlassEnabled(enabled)
-    suspend fun updateLiquidGlassIntensity(intensity: Float) = prefs.setLiquidGlassIntensity(intensity)
     suspend fun updateDownloaderServerUrl(url: String) = prefs.setDownloaderServerUrl(url)
     suspend fun updateManageMediaPromptShown(shown: Boolean) = prefs.setManageMediaPromptShown(shown)
 

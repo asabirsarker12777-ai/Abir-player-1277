@@ -623,65 +623,6 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun whiteFrostedLiquidGlassPalette_scalesOpacityWithIntensityAndToggle() {
-        val subtle = buildAbirGlassPalette(
-            isDark = true,
-            accentPreset = AccentPreset.MONOCHROME_GLOW,
-            liquidGlassEnabled = true,
-            liquidGlassIntensity = 0.0f
-        )
-        val strong = buildAbirGlassPalette(
-            isDark = true,
-            accentPreset = AccentPreset.MONOCHROME_GLOW,
-            liquidGlassEnabled = true,
-            liquidGlassIntensity = 1.0f
-        )
-        val disabled = buildAbirGlassPalette(
-            isDark = true,
-            accentPreset = AccentPreset.MONOCHROME_GLOW,
-            liquidGlassEnabled = false,
-            liquidGlassIntensity = 1.0f
-        )
-
-        // Dark mode Liquid Glass uses pure translucent white frost instead of black fill
-        assertEquals(1f, subtle.glassSurface.red, 0.001f)
-        assertEquals(1f, subtle.glassSurface.green, 0.001f)
-        assertEquals(1f, subtle.glassSurface.blue, 0.001f)
-        assertEquals(1f, strong.glassSurface.red, 0.001f)
-        assertEquals(1f, strong.glassSurface.green, 0.001f)
-        assertEquals(1f, strong.glassSurface.blue, 0.001f)
-
-        assertTrue(subtle.glassSurface.alpha < strong.glassSurface.alpha)
-        assertTrue(strong.glassSurface.alpha < 0.7f)
-        assertTrue(disabled.glassSurface.alpha > 0.8f)
-        assertFalse(disabled.liquidGlassEnabled)
-
-        val lightGlass = buildAbirGlassPalette(
-            isDark = false,
-            accentPreset = AccentPreset.BLUE,
-            liquidGlassEnabled = true,
-            liquidGlassIntensity = 0.65f
-        )
-        assertTrue(lightGlass.glassSurface.alpha in 0.4f..0.95f)
-    }
-
-    @Test
-    fun miniLabelTypography_matchesToggleBarBodyFontFamily() {
-        assertEquals(
-            com.example.ui.theme.BodyFontFamily,
-            com.example.ui.theme.AbirTypography.labelMedium.fontFamily
-        )
-        assertEquals(
-            com.example.ui.theme.BodyFontFamily,
-            com.example.ui.theme.AbirTypography.labelSmall.fontFamily
-        )
-        assertEquals(
-            com.example.ui.theme.AbirTypography.bodyMedium.fontFamily,
-            com.example.ui.theme.AbirTypography.labelSmall.fontFamily
-        )
-    }
-
-    @Test
     fun youtubeThumbnailSelector_prefersHttpsAndLargestResolution() {
         val thumbs = listOf(
             org.schabi.newpipe.extractor.Image(
@@ -831,28 +772,6 @@ class ExampleUnitTest {
         } finally {
             tempFile.delete()
         }
-    }
-
-    @Test
-    fun hazeGlassConfig_computesBlurRadiusAndWhiteFrostTints() {
-        val defaultPalette = buildAbirGlassPalette(
-            isDark = true,
-            accentPreset = AccentPreset.BLUE,
-            liquidGlassEnabled = true,
-            liquidGlassIntensity = 0.45f
-        )
-        val disabledPalette = buildAbirGlassPalette(
-            isDark = true,
-            accentPreset = AccentPreset.BLUE,
-            liquidGlassEnabled = false,
-            liquidGlassIntensity = 0.45f
-        )
-
-        assertEquals(19.2f, com.example.ui.components.hyperGlassBlurDp(defaultPalette).value, 0.01f)
-        assertEquals(0f, com.example.ui.components.hyperGlassBlurDp(disabledPalette).value, 0.01f)
-        val tints = com.example.ui.components.hyperGlassHazeTints(defaultPalette, highlighted = false, elevated = true)
-        assertEquals(1, tints.size)
-        assertTrue(tints[0].color.alpha in 0.03f..0.13f)
     }
 }
 

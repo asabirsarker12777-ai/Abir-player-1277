@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -91,7 +92,6 @@ import com.example.ui.components.LiquidGlassActionDialog
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.LiquidGlassSegmentedBar
-import com.example.ui.components.LocalAmbientHazeState
 import com.example.ui.components.MultiSelectGlassBar
 import com.example.ui.components.accentGlowHalo
 import com.example.ui.components.performTapVibration
@@ -293,12 +293,10 @@ fun NetworkScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val ambientHaze = LocalAmbientHazeState.current
             if (selectedPlaylist != null) {
                 FrostedCircleIconButton(
                     icon = AbirIcons.ArrowBack,
                     contentDescription = "Back",
-                    hazeState = ambientHaze,
                     onClick = {
                         exitMultiSelect()
                         selectedPlaylistId = null
@@ -336,7 +334,6 @@ fun NetworkScreen(
                         icon = if (isMultiSelectMode) AbirIcons.Close else AbirIcons.SelectAll,
                         contentDescription = if (isMultiSelectMode) "Exit multi-select" else "Select multiple",
                         tint = if (isMultiSelectMode) palette.accent else palette.textPrimary,
-                        hazeState = ambientHaze,
                         onClick = {
                             if (isMultiSelectMode) exitMultiSelect() else isMultiSelectMode = true
                         },
@@ -347,7 +344,6 @@ fun NetworkScreen(
                     FrostedCircleIconButton(
                         icon = AbirIcons.Add,
                         contentDescription = "Add URL to Playlist",
-                        hazeState = ambientHaze,
                         onClick = { showAddToPlaylistDialog = true },
                         modifier = Modifier.testTag("playlist_add_url_button")
                     )
@@ -357,8 +353,8 @@ fun NetworkScreen(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(palette.glassSurfaceElevated)
-                            .border(0.9.dp, palette.glassHighlight, CircleShape)
+                            .background(if (palette.isDark) Color(0x9914141C) else Color(0xE0FFFFFF))
+                            .border(0.9.dp, if (palette.isDark) palette.glassHighlight else palette.glassBorder, CircleShape)
                             .clickable(enabled = !isImportingM3u) {
                                 performTapVibration(context, haptics)
                                 onRefreshStreamPlaylist(selectedPlaylist.playlist.id)
@@ -386,14 +382,12 @@ fun NetworkScreen(
                     FrostedCircleIconButton(
                         icon = AbirIcons.FolderOpen,
                         contentDescription = "Import M3U File",
-                        hazeState = ambientHaze,
                         onClick = onPickM3uFile
                     )
                 }
                 FrostedCircleIconButton(
                     icon = AbirIcons.Download,
                     contentDescription = "Downloads",
-                    hazeState = ambientHaze,
                     onClick = onOpenDownloads,
                     modifier = Modifier.testTag("network_open_downloads_button")
                 )
@@ -1580,8 +1574,11 @@ fun NetworkScreen(
     }
 
     if (showCreatePlaylistDialog) {
-        com.example.ui.components.LiquidGlassDialogFrame(
+        AlertDialog(
             onDismissRequest = { showCreatePlaylistDialog = false },
+            containerColor = palette.glassSurfaceElevated,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
             title = { Text("New Stream Playlist", fontWeight = FontWeight.Bold, color = palette.textPrimary) },
             text = {
                 OutlinedTextField(
@@ -1638,8 +1635,11 @@ fun NetworkScreen(
             focusedContainerColor = palette.glassSurface,
             unfocusedContainerColor = palette.glassSurface
         )
-        com.example.ui.components.LiquidGlassDialogFrame(
+        AlertDialog(
             onDismissRequest = { showImportM3uDialog = false },
+            containerColor = palette.glassSurfaceElevated,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
             title = { Text("Import M3U Playlist", fontWeight = FontWeight.Bold, color = palette.textPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1685,8 +1685,11 @@ fun NetworkScreen(
     }
 
     streamPendingPlaylist?.let { stream ->
-        com.example.ui.components.LiquidGlassDialogFrame(
+        AlertDialog(
             onDismissRequest = { streamPendingPlaylist = null },
+            containerColor = palette.glassSurfaceElevated,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
             title = { Text("Add to Playlist", fontWeight = FontWeight.Bold, color = palette.textPrimary) },
             text = {
                 if (streamPlaylists.isEmpty()) {
@@ -1752,8 +1755,11 @@ fun NetworkScreen(
             focusedContainerColor = palette.glassSurface,
             unfocusedContainerColor = palette.glassSurface
         )
-        com.example.ui.components.LiquidGlassDialogFrame(
+        AlertDialog(
             onDismissRequest = { showAddToPlaylistDialog = false },
+            containerColor = palette.glassSurfaceElevated,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
             title = { Text("Add Stream to Playlist", fontWeight = FontWeight.Bold, color = palette.textPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -37,6 +37,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -93,7 +94,6 @@ import com.example.ui.components.GlassMenuOption
 import com.example.ui.components.LiquidGlassActionDialog
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
-import com.example.ui.components.LocalAmbientHazeState
 import com.example.ui.components.MediaPermissionCard
 import com.example.ui.components.MultiSelectGlassBar
 import com.example.ui.components.PlaylistEditorGlassDialog
@@ -267,13 +267,11 @@ fun MusicScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val ambientHaze = LocalAmbientHazeState.current
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     if (selectedAlbum != null || selectedArtist != null) {
                         FrostedCircleIconButton(
                             icon = AbirIcons.ArrowBack,
                             contentDescription = "Back",
-                            hazeState = ambientHaze,
                             onClick = {
                                 exitMultiSelect()
                                 selectedAlbum = null
@@ -305,7 +303,6 @@ fun MusicScreen(
                             icon = AbirIcons.SelectAll,
                             contentDescription = if (isMultiSelectMode) "Exit Multi-Select" else "Select Multiple",
                             tint = if (isMultiSelectMode) palette.accent else palette.textPrimary,
-                            hazeState = ambientHaze,
                             onClick = {
                                 if (isMultiSelectMode) exitMultiSelect() else isMultiSelectMode = true
                             },
@@ -315,7 +312,6 @@ fun MusicScreen(
                     FrostedCircleIconButton(
                         icon = AbirIcons.Add,
                         contentDescription = "Create Playlist",
-                        hazeState = ambientHaze,
                         onClick = {
                             editingPlaylist = null
                             onSetDraftPlaylistCover(null)
@@ -325,7 +321,6 @@ fun MusicScreen(
                     FrostedCircleIconButton(
                         icon = AbirIcons.FolderOpen,
                         contentDescription = "Open Audio File",
-                        hazeState = ambientHaze,
                         onClick = onPickSafAudio,
                         modifier = Modifier.testTag("music_pick_saf_button")
                     )
@@ -337,8 +332,8 @@ fun MusicScreen(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(palette.glassSurfaceElevated)
-                            .border(0.9.dp, palette.glassHighlight, CircleShape)
+                            .background(if (palette.isDark) Color(0x9914141C) else Color(0xE0FFFFFF))
+                            .border(0.9.dp, if (palette.isDark) palette.glassHighlight else palette.glassBorder, CircleShape)
                             .testTag("music_rescan_button")
                     ) {
                         if (isScanning) {
@@ -579,7 +574,7 @@ fun MusicScreen(
                                             )
                                     )
 
-                                    val heroBtnBg = palette.glassSurfaceElevated
+                                    val heroBtnBg = if (palette.isDark) Color(0x8A121218) else Color(0xE0FFFFFF)
                                     val heroBtnTint = if (palette.isDark) Color.White else palette.textPrimary
                                     Row(
                                         modifier = Modifier
@@ -804,6 +799,9 @@ fun MusicScreen(
                                             }
                                             LiquidGlassCard(
                                                 cornerRadius = 24.dp,
+                                                gradientColors = if (palette.isDark) {
+                                                    listOf(Color(0xBA14151C), Color(0xCC07070A))
+                                                } else null,
                                                 onClick = {
                                                     when (statsPage) {
                                                         0 -> if (tracks.isNotEmpty()) onPlayQueue(tracks, 0)
@@ -1488,8 +1486,11 @@ fun MusicScreen(
     }
 
     if (tracksPendingPlaylist.isNotEmpty()) {
-        com.example.ui.components.LiquidGlassDialogFrame(
+        AlertDialog(
             onDismissRequest = { tracksPendingPlaylist = emptyList() },
+            containerColor = palette.glassSurfaceElevated,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
             title = {
                 Text(
                     text = if (tracksPendingPlaylist.size == 1) "Add to Playlist" else "Add ${tracksPendingPlaylist.size} Tracks",

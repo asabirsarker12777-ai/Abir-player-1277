@@ -93,7 +93,6 @@ import com.example.R
 import com.example.model.AudioPlaybackState
 import com.example.ui.theme.BodyFontFamily
 import com.example.ui.theme.LocalAbirPalette
-import dev.chrisbanes.haze.HazeState
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineStart
@@ -192,8 +191,6 @@ fun LiquidGlassCard(
     highlighted: Boolean = false,
     gradientColors: List<Color>? = null,
     borderAccentColor: Color? = null,
-    enableLiveBlur: Boolean = false,
-    hazeStateOverride: HazeState? = null,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
@@ -201,13 +198,46 @@ fun LiquidGlassCard(
     val palette = LocalAbirPalette.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
-    val resolvedHazeState = hazeStateOverride ?: if (enableLiveBlur) LocalAmbientHazeState.current else null
     val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val resolvedAccent = borderAccentColor ?: palette.accent
     val interactionSource = remember { MutableInteractionSource() }
 
-    val blurDp = remember(palette.liquidGlassEnabled, palette.liquidGlassIntensity) {
-        hyperGlassBlurDp(palette)
+    val borderBrush = remember(palette, borderAccentColor, highlighted, resolvedAccent) {
+        Brush.verticalGradient(
+            colors = when {
+                borderAccentColor != null -> listOf(
+                    resolvedAccent.copy(alpha = 0.62f),
+                    palette.glassHighlight.copy(alpha = if (palette.isDark) 0.34f else 0.85f),
+                    resolvedAccent.copy(alpha = 0.30f)
+                )
+                highlighted -> listOf(
+                    palette.accent.copy(alpha = 0.78f),
+                    palette.glassHighlight.copy(alpha = if (palette.isDark) 0.38f else 0.90f),
+                    palette.glassBorderAccent
+                )
+                else -> listOf(
+                    palette.glassHighlight,
+                    palette.glassBorder,
+                    palette.glassBorder.copy(alpha = if (palette.isDark) 0.35f else 0.65f)
+                )
+            }
+        )
+    }
+    val bgBrush = remember(palette, gradientColors, highlighted) {
+        Brush.linearGradient(
+            colors = when {
+                !gradientColors.isNullOrEmpty() -> gradientColors
+                highlighted -> listOf(
+                    palette.accentContainer.copy(alpha = (palette.accentContainer.alpha + 0.08f).coerceAtMost(0.42f)),
+                    palette.glassSurfaceElevated,
+                    palette.glassSurface
+                )
+                else -> listOf(
+                    palette.glassSurfaceElevated,
+                    palette.glassSurface
+                )
+            }
+        )
     }
 
     val glowActive = highlighted || borderAccentColor != null
@@ -218,18 +248,9 @@ fun LiquidGlassCard(
             cornerRadius = cornerRadius,
             spread = 5.dp
         )
-        .liquidGlassHazeSurface(
-            palette = palette,
-            hazeState = resolvedHazeState,
-            shape = shape,
-            blurRadius = blurDp,
-            highlighted = highlighted,
-            elevated = false,
-            gradientColors = gradientColors,
-            borderWidth = 1.0.dp,
-            borderAccentColor = borderAccentColor,
-            noiseFactor = 0f
-        )
+        .clip(shape)
+        .background(bgBrush)
+        .border(0.95.dp, borderBrush, shape)
         .let { base ->
             when {
                 onLongClick != null -> base.combinedClickable(
@@ -268,12 +289,8 @@ fun BentoGradientTile(
     val shape = remember { RoundedCornerShape(22.dp) }
     val bgBrush = remember(gradientColors) { Brush.linearGradient(gradientColors) }
     val borderBrush = remember {
-        Brush.linearGradient(
-            listOf(
-                Color.White.copy(alpha = 0.56f),
-                Color.White.copy(alpha = 0.14f),
-                Color.White.copy(alpha = 0.34f)
-            )
+        Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.06f))
         )
     }
     val sheenBrush = remember {
@@ -356,33 +373,29 @@ fun FrostedCircleIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     tint: Color? = null,
-    containerColor: Color? = null,
-    hazeState: HazeState? = null
+    containerColor: Color? = null
 ) {
     val palette = LocalAbirPalette.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
-    val blurDp = remember(palette.liquidGlassEnabled, palette.liquidGlassIntensity) {
-        hyperGlassBlurDp(palette)
-    }
-    val gradientOverride = remember(containerColor) {
-        if (containerColor != null) listOf(containerColor, containerColor) else null
-    }
+    val resolvedBg = containerColor ?: if (palette.isDark) Color(0x8809090D) else Color(0xE0FFFFFF)
 
     Box(
         modifier = modifier
             .size(48.dp)
             .springPressScale(interactionSource, pressedScale = 0.88f)
-            .liquidGlassHazeSurface(
-                palette = palette,
-                hazeState = hazeState,
-                shape = CircleShape,
-                blurRadius = blurDp,
-                elevated = true,
-                gradientColors = gradientOverride,
-                borderWidth = 1.0.dp,
-                noiseFactor = 0f
+            .clip(CircleShape)
+            .background(resolvedBg)
+            .border(
+                width = 0.95.dp,
+                brush = Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (palette.isDark) 0.36f else 0.95f),
+                        if (palette.isDark) Color.White.copy(alpha = 0.10f) else palette.glassBorder
+                    )
+                ),
+                shape = CircleShape
             )
             .clickable(
                 interactionSource = interactionSource,
@@ -454,21 +467,33 @@ fun LiquidGlassToggle(
                     if (checked) {
                         Brush.horizontalGradient(
                             listOf(
-                                resolvedAccent.copy(alpha = if (palette.isDark) 0.38f else 0.26f),
-                                resolvedAccent.copy(alpha = if (palette.isDark) 0.24f else 0.16f)
+                                resolvedAccent.copy(alpha = if (palette.isDark) 0.36f else 0.24f),
+                                resolvedAccent.copy(alpha = if (palette.isDark) 0.22f else 0.14f)
                             )
                         )
                     } else {
-                        hyperGlassFrostBrush(palette, elevated = false)
+                        Brush.verticalGradient(
+                            listOf(
+                                palette.glassSurfaceElevated,
+                                palette.glassSurface
+                            )
+                        )
                     }
                 )
-                .hyperGlassTopSheen(palette)
                 .border(
                     width = 1.dp,
-                    brush = hyperGlassRimBorderBrush(
-                        palette = palette,
-                        highlighted = checked,
-                        borderAccentColor = if (checked) resolvedAccent else null
+                    brush = Brush.verticalGradient(
+                        if (checked) {
+                            listOf(
+                                Color.White.copy(alpha = if (palette.isDark) 0.56f else 0.90f),
+                                resolvedAccent.copy(alpha = if (palette.isDark) 0.68f else 0.55f)
+                            )
+                        } else {
+                            listOf(
+                                palette.glassHighlight.copy(alpha = if (palette.isDark) 0.6f else 0.95f),
+                                palette.glassBorder
+                            )
+                        }
                     ),
                     shape = trackShape
                 )
@@ -548,19 +573,27 @@ fun <T> LiquidGlassSegmentedBar(
     val motionDelta = abs(selectedIndex - animatedIndex).coerceIn(0f, 1f)
     val barShape = RoundedCornerShape(22.dp)
     val pillShape = RoundedCornerShape(17.dp)
-    val barBgBrush = remember(palette) { hyperGlassFrostBrush(palette, elevated = false) }
-    val barBorderBrush = remember(palette) { hyperGlassRimBorderBrush(palette) }
-    val pillBorderBrush = remember(palette) { hyperGlassRimBorderBrush(palette, highlighted = true) }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .clip(barShape)
-            .background(barBgBrush)
-            .hyperGlassTopSheen(palette)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        palette.glassSurface,
+                        palette.glassSurfaceElevated.copy(alpha = 0.78f)
+                    )
+                )
+            )
             .border(
-                width = 1.0.dp,
-                brush = barBorderBrush,
+                width = 0.95.dp,
+                brush = Brush.verticalGradient(
+                    listOf(
+                        palette.glassHighlight.copy(alpha = if (palette.isDark) 0.65f else 0.95f),
+                        palette.glassBorder
+                    )
+                ),
                 shape = barShape
             )
             .padding(4.dp)
@@ -599,12 +632,21 @@ fun <T> LiquidGlassSegmentedBar(
                 }
                 .clip(pillShape)
                 .background(
-                    hyperGlassFrostBrush(palette, highlighted = true, elevated = true)
+                    Brush.verticalGradient(
+                        listOf(
+                            palette.accentContainer.copy(alpha = (palette.accentContainer.alpha + 0.10f).coerceAtMost(0.34f)),
+                            palette.glassSurfaceElevated
+                        )
+                    )
                 )
-                .hyperGlassTopSheen(palette)
                 .border(
-                    width = 1.0.dp,
-                    brush = pillBorderBrush,
+                    width = 0.95.dp,
+                    brush = Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (palette.isDark) 0.56f else 0.95f),
+                            palette.accent.copy(alpha = if (palette.isDark) 0.52f else 0.36f)
+                        )
+                    ),
                     shape = pillShape
                 )
         )
@@ -666,10 +708,36 @@ fun LiquidGlassChip(
     val interactionSource = remember { MutableInteractionSource() }
     val shape = remember { RoundedCornerShape(18.dp) }
     val borderBrush = remember(palette, selected) {
-        hyperGlassRimBorderBrush(palette = palette, highlighted = selected)
+        Brush.verticalGradient(
+            colors = if (selected) {
+                listOf(
+                    Color.White.copy(alpha = if (palette.isDark) 0.56f else 0.95f),
+                    palette.accent.copy(alpha = if (palette.isDark) 0.65f else 0.45f)
+                )
+            } else {
+                listOf(
+                    palette.glassHighlight.copy(alpha = if (palette.isDark) 0.65f else 0.95f),
+                    palette.glassBorder
+                )
+            }
+        )
     }
     val bgBrush = remember(palette, selected) {
-        hyperGlassFrostBrush(palette = palette, highlighted = selected, elevated = !selected)
+        if (selected) {
+            Brush.verticalGradient(
+                listOf(
+                    palette.accentContainer.copy(alpha = (palette.accentContainer.alpha + 0.08f).coerceAtMost(0.34f)),
+                    palette.glassSurfaceElevated
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                listOf(
+                    palette.glassSurfaceElevated,
+                    palette.glassSurface
+                )
+            )
+        }
     }
     Box(
         modifier = modifier
@@ -682,8 +750,7 @@ fun LiquidGlassChip(
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .clip(shape)
             .background(bgBrush)
-            .hyperGlassTopSheen(palette)
-            .border(1.0.dp, borderBrush, shape)
+            .border(0.95.dp, borderBrush, shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(),
@@ -814,45 +881,56 @@ fun GlassBottomNavBar(
         }
     }
 
-    val appHazeState = LocalAppHazeState.current
     val outerScrimBrush = remember(palette.isDark) {
         Brush.verticalGradient(
             listOf(
                 Color.Transparent,
-                Color.Black.copy(alpha = if (palette.isDark) 0.14f else 0.05f)
+                Color.Black.copy(alpha = if (palette.isDark) 0.26f else 0.08f)
             )
         )
     }
-    val barShape = remember { RoundedCornerShape(36.dp) }
-    val blurDp = remember(palette.liquidGlassEnabled, palette.liquidGlassIntensity) {
-        hyperGlassBlurDp(palette)
+    val barShape = remember { RoundedCornerShape(34.dp) }
+    val capsuleBg = remember(palette.isDark) {
+        if (palette.isDark) {
+            Brush.verticalGradient(listOf(Color(0xA8111116), Color(0xBD060609)))
+        } else {
+            Brush.verticalGradient(listOf(Color(0xE0FFFFFF), Color(0xD4EDF1F8)))
+        }
     }
-    val pillShape = remember { RoundedCornerShape(30.dp) }
+    val capsuleBorderBrush = remember(palette.isDark) {
+        Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = if (palette.isDark) 0.36f else 0.96f),
+                if (palette.isDark) Color.White.copy(alpha = 0.10f) else Color(0x280B1024),
+                if (palette.isDark) Color.White.copy(alpha = 0.20f) else Color(0x160B1024)
+            )
+        )
+    }
+    val pillShape = remember { RoundedCornerShape(28.dp) }
     val pillBgBrush = remember(palette) {
         if (palette.isDark) {
             Brush.verticalGradient(
-                listOf(
-                    Color.White.copy(alpha = if (palette.liquidGlassEnabled) 0.060f else 0.12f),
-                    palette.accent.copy(alpha = if (palette.liquidGlassEnabled) 0.045f else 0.14f)
-                )
+                listOf(palette.accent.copy(alpha = 0.21f), palette.accent.copy(alpha = 0.08f))
             )
         } else {
             Brush.verticalGradient(
-                listOf(
-                    Color.White.copy(alpha = if (palette.liquidGlassEnabled) 0.40f else 0.86f),
-                    palette.accent.copy(alpha = 0.09f)
-                )
+                listOf(palette.accent.copy(alpha = 0.15f), palette.accent.copy(alpha = 0.07f))
             )
         }
     }
     val pillBorderBrush = remember(palette) {
-        hyperGlassRimBorderBrush(palette = palette, highlighted = true)
+        Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = if (palette.isDark) 0.44f else 0.90f),
+                palette.accent.copy(alpha = if (palette.isDark) 0.24f else 0.28f)
+            )
+        )
     }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (!palette.liquidGlassEnabled) Modifier.background(outerScrimBrush) else Modifier)
+            .background(outerScrimBrush)
             .windowInsetsPadding(WindowInsets.navigationBars)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
@@ -860,14 +938,12 @@ fun GlassBottomNavBar(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .liquidGlassHazeSurface(
-                    palette = palette,
-                    hazeState = appHazeState,
-                    shape = barShape,
-                    blurRadius = blurDp,
-                    elevated = true,
-                    borderWidth = 1.05.dp,
-                    noiseFactor = 0f
+                .clip(barShape)
+                .background(capsuleBg)
+                .border(
+                    width = 1.dp,
+                    brush = capsuleBorderBrush,
+                    shape = barShape
                 )
                 .padding(horizontal = 6.dp, vertical = 6.dp)
         ) {
@@ -964,7 +1040,7 @@ fun GlassBottomNavBar(
                         IntOffset((displayIndex * pillWidth.toPx()).roundToInt(), 0)
                     }
                     .width(pillWidth)
-                    .height(60.dp)
+                    .height(54.dp)
                     .graphicsLayer {
                         scaleX = pillScaleX
                         scaleY = pillScaleY
@@ -972,7 +1048,7 @@ fun GlassBottomNavBar(
                     .clip(pillShape)
                     .background(pillBgBrush)
                     .border(
-                        width = 1.0.dp,
+                        width = 0.95.dp,
                         brush = pillBorderBrush,
                         shape = pillShape
                     )
@@ -1002,7 +1078,7 @@ fun GlassBottomNavBar(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(60.dp)
+                            .height(54.dp)
                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                             .clip(pillShape)
                             .combinedClickable(
@@ -1027,7 +1103,7 @@ fun GlassBottomNavBar(
                                 imageVector = tab.icon,
                                 contentDescription = tab.label,
                                 tint = contentTint,
-                                modifier = Modifier.size(26.dp)
+                                modifier = Modifier.size(21.dp)
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
@@ -1056,22 +1132,21 @@ fun AudioMiniPlayerBar(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalAbirPalette.current
-    val appHazeState = LocalAppHazeState.current
     val track = playbackState.currentTrack ?: return
     val progress = remember(playbackState.positionMs, playbackState.durationMs) {
         if (playbackState.durationMs > 0L) {
             (playbackState.positionMs.toFloat() / playbackState.durationMs.toFloat()).coerceIn(0f, 1f)
         } else 0f
     }
+    val darkGradient = remember { listOf(Color(0xB8111218), Color(0xCC060609)) }
 
     LiquidGlassCard(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp)
             .testTag("audio_mini_player"),
-        cornerRadius = 26.dp,
-        enableLiveBlur = true,
-        hazeStateOverride = appHazeState,
+        cornerRadius = 24.dp,
+        gradientColors = if (palette.isDark) darkGradient else null,
         onClick = onExpand
     ) {
         Column {
@@ -1263,7 +1338,7 @@ fun EmptyStateGlassCard(
                 modifier = Modifier
                     .size(56.dp)
                     .clip(CircleShape)
-                    .background(palette.glassSurfaceElevated),
+                    .background(if (palette.isDark) Color(0xFF1F1F26) else palette.accentContainer),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(

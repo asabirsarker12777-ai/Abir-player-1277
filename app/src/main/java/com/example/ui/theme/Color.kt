@@ -42,17 +42,15 @@ data class AbirGlassPalette(
     val textPrimary: Color,
     val textSecondary: Color,
     val textMuted: Color,
-    val navBarBottomTint: Color,
-    val liquidGlassEnabled: Boolean = true,
-    val liquidGlassIntensity: Float = 0.45f
+    val navBarBottomTint: Color
 ) {
     fun optionTint(primary: Color, secondary: Color): OptionGradientTint {
         return if (isDark) {
             OptionGradientTint(
                 accent = primary,
                 gradientColors = listOf(
-                    primary.copy(alpha = 0.24f),
-                    secondary.copy(alpha = 0.14f),
+                    primary.copy(alpha = 0.28f),
+                    secondary.copy(alpha = 0.16f),
                     glassSurface
                 )
             )
@@ -103,9 +101,7 @@ fun buildAbirGlassPalette(
     accentPreset: AccentPreset,
     customAccentHex: Long? = null,
     hasCustomBackground: Boolean = false,
-    backgroundPreset: BackgroundPreset = BackgroundPreset.OBSIDIAN_BLACK,
-    liquidGlassEnabled: Boolean = true,
-    liquidGlassIntensity: Float = 0.45f
+    backgroundPreset: BackgroundPreset = BackgroundPreset.OBSIDIAN_BLACK
 ): AbirGlassPalette {
     val isAdaptiveGlow = customAccentHex == null && accentPreset == AccentPreset.MONOCHROME_GLOW
     val accent = when {
@@ -125,35 +121,21 @@ fun buildAbirGlassPalette(
     }
     val luminance = 0.299f * accent.red + 0.587f * accent.green + 0.114f * accent.blue
     val onAccent = if (luminance > 0.62f) Color.Black else Color.White
-    val t = if (liquidGlassEnabled) liquidGlassIntensity.coerceIn(0f, 1f) else 0f
 
     return if (isDark) {
         val bgStart = Color(backgroundPreset.darkStartHex)
         val bgMid = Color(backgroundPreset.darkMidHex)
         val bgEnd = Color(backgroundPreset.darkEndHex)
         val isObsidian = backgroundPreset == BackgroundPreset.OBSIDIAN_BLACK
-
-        val whiteGlassSurface = if (liquidGlassEnabled) {
-            val baseAlpha = if (hasCustomBackground) 0.06f else 0.045f
-            Color.White.copy(alpha = (baseAlpha + t * 0.165f).coerceIn(0.045f, 0.25f))
+        val tintedGlass = if (isObsidian) {
+            Color(if (hasCustomBackground) 0x7A09090D else 0xA60B0B0F)
         } else {
-            Color(if (isObsidian) 0xE614151B else 0xE6101B38)
+            Color(if (hasCustomBackground) 0x8A0D1838 else 0xBD0D183B)
         }
-        val whiteGlassElevated = if (liquidGlassEnabled) {
-            val baseAlpha = if (hasCustomBackground) 0.105f else 0.085f
-            Color.White.copy(alpha = (baseAlpha + t * 0.205f).coerceIn(0.08f, 0.32f))
+        val tintedGlassElevated = if (isObsidian) {
+            Color(if (hasCustomBackground) 0x99121218 else 0xC413141A)
         } else {
-            Color(if (isObsidian) 0xF01C1E26 else 0xF016254C)
-        }
-        val glassHighlightColor = if (liquidGlassEnabled) {
-            Color.White.copy(alpha = (0.44f + t * 0.38f).coerceIn(0.42f, 0.84f))
-        } else {
-            Color.White.copy(alpha = 0.14f)
-        }
-        val glassBorderColor = if (liquidGlassEnabled) {
-            Color.White.copy(alpha = (0.16f + t * 0.22f).coerceIn(0.14f, 0.40f))
-        } else {
-            Color.White.copy(alpha = 0.10f)
+            Color(if (hasCustomBackground) 0xAC152554 else 0xD9152557)
         }
 
         AbirGlassPalette(
@@ -165,49 +147,20 @@ fun buildAbirGlassPalette(
             onAccent = onAccent,
             accentGlow = accent.copy(alpha = if (isAdaptiveGlow) 0.28f else 0.26f),
             accentContainer = accent.copy(alpha = if (isAdaptiveGlow) 0.18f else 0.22f),
-            glassSurface = whiteGlassSurface,
-            glassSurfaceElevated = whiteGlassElevated,
-            glassHighlight = glassHighlightColor,
-            glassBorder = glassBorderColor,
+            glassSurface = tintedGlass,
+            glassSurfaceElevated = tintedGlassElevated,
+            glassHighlight = Color(if (isObsidian) 0x38FFFFFF else if (hasCustomBackground) 0x4DFFFFFF else 0x3DFFFFFF),
+            glassBorder = Color(if (isObsidian) 0x1EFFFFFF else if (hasCustomBackground) 0x3BFFFFFF else 0x2EFFFFFF),
             glassBorderAccent = accent.copy(alpha = if (isAdaptiveGlow) 0.62f else 0.68f),
             textPrimary = Color(0xFFFFFFFF),
-            textSecondary = Color(if (isObsidian) 0xFFD0D4E0 else if (hasCustomBackground) 0xFFE8EEF9 else 0xFFD4DCEE),
-            textMuted = Color(if (isObsidian) 0xFF969CAF else if (hasCustomBackground) 0xFFBCC6E0 else 0xFFA0ACC8),
-            navBarBottomTint = bgStart.copy(alpha = if (hasCustomBackground) 0.42f else 0.50f),
-            liquidGlassEnabled = liquidGlassEnabled,
-            liquidGlassIntensity = t
+            textSecondary = Color(if (isObsidian) 0xFFA4A4B0 else if (hasCustomBackground) 0xFFD9DFEF else 0xFFB8C2DC),
+            textMuted = Color(if (isObsidian) 0xFF6E6E78 else if (hasCustomBackground) 0xFFAAB4CE else 0xFF8390B2),
+            navBarBottomTint = bgStart.copy(alpha = if (hasCustomBackground) 0.65f else 0.72f)
         )
     } else {
         val bgStart = Color(backgroundPreset.lightStartHex)
         val bgMid = Color(backgroundPreset.lightMidHex)
         val bgEnd = Color(backgroundPreset.lightEndHex)
-
-        val lightGlassSurface = if (liquidGlassEnabled) {
-            val baseAlpha = if (hasCustomBackground) 0.34f else 0.42f
-            Color.White.copy(alpha = (baseAlpha + t * 0.44f).coerceIn(0.34f, 0.88f))
-        } else {
-            Color(0xFFF3F6FC)
-        }
-        val lightGlassElevated = if (liquidGlassEnabled) {
-            val baseAlpha = if (hasCustomBackground) 0.52f else 0.60f
-            Color.White.copy(alpha = (baseAlpha + t * 0.34f).coerceIn(0.50f, 0.95f))
-        } else {
-            Color.White
-        }
-        val lightHighlight = if (liquidGlassEnabled) {
-            Color.White.copy(alpha = (0.82f + t * 0.18f).coerceIn(0.80f, 1.0f))
-        } else {
-            Color.White
-        }
-        val lightBorder = if (liquidGlassEnabled) {
-            if (hasCustomBackground) {
-                Color.White.copy(alpha = (0.50f + t * 0.38f).coerceIn(0.48f, 0.92f))
-            } else {
-                Color(0xFF0B1024).copy(alpha = 0.11f + t * 0.10f)
-            }
-        } else {
-            Color(0x200B1024)
-        }
 
         AbirGlassPalette(
             isDark = false,
@@ -218,17 +171,15 @@ fun buildAbirGlassPalette(
             onAccent = onAccent,
             accentGlow = accent.copy(alpha = if (isAdaptiveGlow) 0.20f else 0.19f),
             accentContainer = accent.copy(alpha = if (isAdaptiveGlow) 0.12f else 0.15f),
-            glassSurface = lightGlassSurface,
-            glassSurfaceElevated = lightGlassElevated,
-            glassHighlight = lightHighlight,
-            glassBorder = lightBorder,
+            glassSurface = Color(if (hasCustomBackground) 0xB8FFFFFF else 0xD6FFFFFF),
+            glassSurfaceElevated = Color(if (hasCustomBackground) 0xDEFFFFFF else 0xF2FFFFFF),
+            glassHighlight = Color(0xFFFFFFFF),
+            glassBorder = Color(if (hasCustomBackground) 0x66FFFFFF else 0x240B1024),
             glassBorderAccent = accent.copy(alpha = if (isAdaptiveGlow) 0.44f else 0.62f),
             textPrimary = Color(0xFF0A0C14),
             textSecondary = Color(if (hasCustomBackground) 0xFF212840 else 0xFF475068),
             textMuted = Color(if (hasCustomBackground) 0xFF4B5570 else 0xFF747D94),
-            navBarBottomTint = bgMid.copy(alpha = if (hasCustomBackground) 0.72f else 0.84f),
-            liquidGlassEnabled = liquidGlassEnabled,
-            liquidGlassIntensity = t
+            navBarBottomTint = bgMid.copy(alpha = if (hasCustomBackground) 0.80f else 0.90f)
         )
     }
 }

@@ -118,11 +118,26 @@ private fun GlassEditorDialogShell(
                         alpha = alphaAnim.value
                     }
                     .clip(shape)
-                    .background(hyperGlassFrostBrush(palette = palette, elevated = true))
-                    .hyperGlassTopSheen(palette)
+                    .background(
+                        Brush.verticalGradient(
+                            if (palette.isDark) {
+                                listOf(Color(0xD9202029), Color(0xD4121218))
+                            } else {
+                                listOf(
+                                    palette.glassSurfaceElevated.copy(alpha = 0.94f),
+                                    palette.glassSurface.copy(alpha = 0.90f)
+                                )
+                            }
+                        )
+                    )
                     .border(
                         1.1.dp,
-                        hyperGlassRimBorderBrush(palette = palette),
+                        Brush.linearGradient(
+                            listOf(
+                                Color.White.copy(alpha = if (palette.isDark) 0.34f else 0.85f),
+                                palette.glassBorder
+                            )
+                        ),
                         shape
                     )
                     .clickable(

@@ -1722,14 +1722,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repository.updateSnowfallOnRefresh(enabled) }
     }
 
-    fun setLiquidGlassEnabled(enabled: Boolean) {
-        viewModelScope.launch { repository.updateLiquidGlassEnabled(enabled) }
-    }
-
-    fun setLiquidGlassIntensity(intensity: Float) {
-        viewModelScope.launch { repository.updateLiquidGlassIntensity(intensity) }
-    }
-
     fun showMessage(msg: String) {
         _uiMessage.value = msg
     }

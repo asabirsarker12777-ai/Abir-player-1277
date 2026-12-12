@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -41,7 +42,6 @@ import com.example.model.ActiveVideoRequest
 import com.example.model.MediaTrackOption
 import com.example.model.VideoTechnicalInfo
 import com.example.ui.components.AbirIcons
-import com.example.ui.components.LiquidGlassDialogFrame
 import com.example.ui.theme.LocalAbirPalette
 import com.example.ui.util.formatDuration
 import com.example.ui.util.formatResolutionBadge
@@ -278,8 +278,9 @@ fun AudioTrackSelectorDialog(
     onDismiss: () -> Unit
 ) {
     val palette = LocalAbirPalette.current
-    LiquidGlassDialogFrame(
+    AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = palette.glassSurfaceElevated,
         title = { Text("Audio Track", fontWeight = FontWeight.ExtraBold) },
         text = {
             Column(
@@ -409,8 +410,9 @@ fun SubtitleSelectorDialog(
     onDismiss: () -> Unit
 ) {
     val palette = LocalAbirPalette.current
-    LiquidGlassDialogFrame(
+    AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = palette.glassSurfaceElevated,
         title = { Text("Subtitles", fontWeight = FontWeight.ExtraBold) },
         text = {
             Column(
@@ -537,8 +539,9 @@ fun StreamQualityDialog(
     onDismiss: () -> Unit
 ) {
     val palette = LocalAbirPalette.current
-    LiquidGlassDialogFrame(
+    AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = palette.glassSurfaceElevated,
         title = { Text("Stream Quality", fontWeight = FontWeight.ExtraBold) },
         text = {
             Column(
@@ -636,8 +639,9 @@ fun VideoInfoDialog(
         "Format" to info.containerMime
     )
 
-    LiquidGlassDialogFrame(
+    AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = palette.glassSurfaceElevated,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(AbirIcons.Info, contentDescription = null, tint = palette.accent, modifier = Modifier.size(22.dp))

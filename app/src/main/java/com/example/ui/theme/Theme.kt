@@ -36,8 +36,6 @@ fun AbirPlayerTheme(
     backgroundPreset: BackgroundPreset = BackgroundPreset.OBSIDIAN_BLACK,
     customAccentHex: Long? = null,
     hasCustomBackground: Boolean = false,
-    liquidGlassEnabled: Boolean = true,
-    liquidGlassIntensity: Float = 0.45f,
     content: @Composable () -> Unit
 ) {
     val isDark = when (themeMode) {
@@ -51,9 +49,7 @@ fun AbirPlayerTheme(
         accentPreset = accentPreset,
         customAccentHex = customAccentHex,
         hasCustomBackground = hasCustomBackground,
-        backgroundPreset = backgroundPreset,
-        liquidGlassEnabled = liquidGlassEnabled,
-        liquidGlassIntensity = liquidGlassIntensity
+        backgroundPreset = backgroundPreset
     )
 
     val colorScheme = if (isDark) {

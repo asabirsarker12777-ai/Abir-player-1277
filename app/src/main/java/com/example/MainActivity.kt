@@ -24,7 +24,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -37,7 +36,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -64,6 +62,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -83,10 +82,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -123,9 +120,7 @@ import com.example.ui.components.AudioMiniPlayerBar
 import com.example.ui.components.AudioOutputDialog
 import com.example.ui.components.GlassBottomNavBar
 import com.example.ui.components.GlassOverlayTracker
-import com.example.ui.components.LiquidGlassDialogFrame
 import com.example.ui.components.LiquidGlassTopPopup
-import com.example.ui.components.LocalAppHazeState
 import com.example.ui.components.LocalGlassOverlayTracker
 import com.example.ui.components.MainTab
 import com.example.ui.components.SleepTimerDialog
@@ -145,8 +140,6 @@ import com.example.ui.screens.VideosScreen
 import com.example.ui.theme.AbirPlayerTheme
 import com.example.ui.theme.LocalAbirPalette
 import com.example.ui.util.ShareUtils
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -170,10 +163,6 @@ class MainActivity : FragmentActivity() {
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
         )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            window.decorView.isForceDarkAllowed = false
-        }
-        requestMaxDisplayRefreshRate()
         val viewModel = ViewModelProvider(this)[MainViewModel::class.java]
         if (savedInstanceState == null &&
             (intent?.flags?.and(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) ?: 0) == 0
@@ -209,42 +198,9 @@ class MainActivity : FragmentActivity() {
                 accentPreset = settings.accentPreset,
                 customAccentHex = settings.customAccentHex,
                 hasCustomBackground = hasCustomBg,
-                backgroundPreset = settings.backgroundPreset,
-                liquidGlassEnabled = settings.liquidGlassEnabled,
-                liquidGlassIntensity = settings.liquidGlassIntensity
+                backgroundPreset = settings.backgroundPreset
             ) {
                 AbirPlayerRoot(viewModel = viewModel)
-            }
-        }
-    }
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) {
-            requestMaxDisplayRefreshRate()
-        }
-    }
-
-    private fun requestMaxDisplayRefreshRate() {
-        runCatching {
-            val activeDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                display
-            } else {
-                @Suppress("DEPRECATION")
-                windowManager.defaultDisplay
-            } ?: return
-            val currentMode = activeDisplay.mode ?: return
-            val bestMode = activeDisplay.supportedModes
-                .filter {
-                    it.physicalWidth == currentMode.physicalWidth &&
-                        it.physicalHeight == currentMode.physicalHeight
-                }
-                .maxByOrNull { it.refreshRate }
-                ?: return
-            if (window.attributes.preferredDisplayModeId != bestMode.modeId) {
-                window.attributes = window.attributes.apply {
-                    preferredDisplayModeId = bestMode.modeId
-                }
             }
         }
     }
@@ -681,119 +637,45 @@ private fun AbirPlayerRoot(
         Brush.linearGradient(palette.backgroundGradient)
     }
 
-    val backdropBlurRadius by animateDpAsState(
-        targetValue = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            settings.liquidGlassEnabled &&
-            overlayTracker.activeOverlayCount > 0
-        ) {
-            (4f + settings.liquidGlassIntensity * 16f).dp
-        } else 0.dp,
-        animationSpec = tween(220),
-        label = "glassBackdropBlur"
-    )
-
-    val hazeBlurActive = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && settings.liquidGlassEnabled
-    val appHazeState = rememberHazeState(blurEnabled = hazeBlurActive)
-
-    CompositionLocalProvider(
-        LocalGlassOverlayTracker provides overlayTracker,
-        LocalAppHazeState provides appHazeState
-    ) {
+    CompositionLocalProvider(LocalGlassOverlayTracker provides overlayTracker) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(rootBgBrush)
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(if (backdropBlurRadius > 0.dp) Modifier.blur(backdropBlurRadius) else Modifier)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .hazeSource(state = appHazeState)
-                ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                if (customBgFile != null) {
+                    val customBgRequest = remember(customBgFile) {
+                        ImageRequest.Builder(context)
+                            .data(customBgFile)
+                            .size(1080, 1920)
+                            .memoryCachePolicy(CachePolicy.ENABLED)
+                            .diskCachePolicy(CachePolicy.ENABLED)
+                            .crossfade(false)
+                            .build()
+                    }
+                    AsyncImage(
+                        model = customBgRequest,
+                        contentDescription = "Custom Player Background",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(rootBgBrush)
-                    ) {
-                        if (customBgFile != null) {
-                            val customBgRequest = remember(customBgFile) {
-                                ImageRequest.Builder(context)
-                                    .data(customBgFile)
-                                    .size(1080, 1920)
-                                    .memoryCachePolicy(CachePolicy.ENABLED)
-                                    .diskCachePolicy(CachePolicy.ENABLED)
-                                    .crossfade(false)
-                                    .build()
-                            }
-                            AsyncImage(
-                                model = customBgRequest,
-                                contentDescription = "Custom Player Background",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(palette.background.copy(alpha = if (palette.isDark) 0.44f else 0.36f))
-                            )
-                        } else if (settings.liquidGlassEnabled) {
-                            val bloomStrength = (0.35f + settings.liquidGlassIntensity * 0.65f)
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                val w = size.width
-                                val h = size.height
-                                drawCircle(
-                                    brush = Brush.radialGradient(
-                                        colors = listOf(
-                                            palette.accent.copy(alpha = (if (palette.isDark) 0.24f else 0.20f) * bloomStrength),
-                                            Color.Transparent
-                                        ),
-                                        center = Offset(w * 0.18f, h * 0.14f),
-                                        radius = w * 0.72f
-                                    ),
-                                    radius = w * 0.72f,
-                                    center = Offset(w * 0.18f, h * 0.14f)
-                                )
-                                drawCircle(
-                                    brush = Brush.radialGradient(
-                                        colors = listOf(
-                                            Color(0xFF38BDF8).copy(alpha = (if (palette.isDark) 0.16f else 0.15f) * bloomStrength),
-                                            Color.Transparent
-                                        ),
-                                        center = Offset(w * 0.85f, h * 0.42f),
-                                        radius = w * 0.68f
-                                    ),
-                                    radius = w * 0.68f,
-                                    center = Offset(w * 0.85f, h * 0.42f)
-                                )
-                                drawCircle(
-                                    brush = Brush.radialGradient(
-                                        colors = listOf(
-                                            Color(0xFFE879F9).copy(alpha = (if (palette.isDark) 0.14f else 0.13f) * bloomStrength),
-                                            Color.Transparent
-                                        ),
-                                        center = Offset(w * 0.28f, h * 0.82f),
-                                        radius = w * 0.64f
-                                    ),
-                                    radius = w * 0.64f,
-                                    center = Offset(w * 0.28f, h * 0.82f)
-                                )
-                            }
-                        }
-                    }
+                            .background(palette.background.copy(alpha = if (palette.isDark) 0.56f else 0.50f))
+                    )
+                }
 
-                    Scaffold(
-                        containerColor = Color.Transparent,
-                        contentWindowInsets = WindowInsets(0, 0, 0, 0)
-                    ) { innerPadding ->
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(innerPadding)
-                        ) {
+                Scaffold(
+                    containerColor = Color.Transparent,
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0)
+                ) { innerPadding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                    ) {
                         val navSlideSpec = remember {
                             spring<IntOffset>(
                                 dampingRatio = 0.88f,
@@ -1169,49 +1051,45 @@ private fun AbirPlayerRoot(
                                     onSaveUpdateUrl = { viewModel.setUpdateManifestUrl(it) },
                                     onToggleAutoCheckUpdates = { viewModel.setAutoCheckUpdates(it) },
                                     onToggleSnowfallOnRefresh = { viewModel.setSnowfallOnRefresh(it) },
-                                    onToggleLiquidGlass = { viewModel.setLiquidGlassEnabled(it) },
-                                    onChangeLiquidGlassIntensity = { viewModel.setLiquidGlassIntensity(it) },
                                     onCheckForUpdates = { url -> viewModel.checkForUpdates(manual = true, overrideUrl = url) },
                                     onCopiedUpdateTemplate = { viewModel.showMessage("Copied version.json template") }
                                 )
                             }
                         }
-                    }
-                }
-                }
 
-                // Floating Liquid Glass Mini-Player + Bottom Nav sitting ABOVE screenBackdrop
-                // so scrolling content blurs live underneath both bars.
-                if (!isSubScreen && activeVideoRequest == null) {
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                    ) {
-                        AnimatedVisibility(
-                            visible = showMiniPlayer,
-                            enter = slideInVertically { it } + fadeIn(),
-                            exit = slideOutVertically { it } + fadeOut()
-                        ) {
-                            val audioState by viewModel.audioPlaybackState.collectAsStateWithLifecycle()
-                            Column {
-                                AudioMiniPlayerBar(
-                                    playbackState = audioState,
-                                    onExpand = { showFullAudioSheet = true },
-                                    onTogglePlayPause = { viewModel.audioController.togglePlayPause() },
-                                    onNext = { viewModel.audioController.next() },
-                                    onReturnToVideo = { viewModel.returnBackgroundVideoToPlayer() }
+                        // Floating Liquid Glass Mini-Player + Bottom Nav with real-time gliding indicator pill
+                        if (!isSubScreen && activeVideoRequest == null) {
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                            ) {
+                                AnimatedVisibility(
+                                    visible = showMiniPlayer,
+                                    enter = slideInVertically { it } + fadeIn(),
+                                    exit = slideOutVertically { it } + fadeOut()
+                                ) {
+                                    val audioState by viewModel.audioPlaybackState.collectAsStateWithLifecycle()
+                                    Column {
+                                        AudioMiniPlayerBar(
+                                            playbackState = audioState,
+                                            onExpand = { showFullAudioSheet = true },
+                                            onTogglePlayPause = { viewModel.audioController.togglePlayPause() },
+                                            onNext = { viewModel.audioController.next() },
+                                            onReturnToVideo = { viewModel.returnBackgroundVideoToPlayer() }
+                                        )
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                    }
+                                }
+
+                                GlassBottomNavBar(
+                                    selectedTab = selectedTab,
+                                    onSelectTab = ::navigateToTab,
+                                    onLongPressHome = { navController.navigate(PrivateFolderRoute) },
+                                    pageOffsetFloat = pageOffsetFloat
                                 )
-                                Spacer(modifier = Modifier.height(6.dp))
                             }
                         }
-
-                        GlassBottomNavBar(
-                            selectedTab = selectedTab,
-                            onSelectTab = ::navigateToTab,
-                            onLongPressHome = { navController.navigate(PrivateFolderRoute) },
-                            pageOffsetFloat = pageOffsetFloat
-                        )
                     }
                 }
             }
@@ -1398,8 +1276,11 @@ private fun AbirPlayerRoot(
             }
 
             if (!pendingManageMediaUris.isNullOrEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                LiquidGlassDialogFrame(
+                AlertDialog(
                     onDismissRequest = { viewModel.dismissManageMediaPrompt(proceedWithDelete = false) },
+                    containerColor = palette.glassSurfaceElevated,
+                    titleContentColor = palette.textPrimary,
+                    textContentColor = palette.textSecondary,
                     title = {
                         Text(
                             text = "Faster File Deletion",

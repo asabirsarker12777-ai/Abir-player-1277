@@ -111,6 +111,7 @@ import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.example.data.update.AppUpdateManager
 import com.example.data.update.AppUpdateUiState
+import com.example.data.update.UpdateNotificationHelper
 import com.example.model.AppThemeMode
 import com.example.model.PlaybackEngine
 import com.example.player.VideoPlayerScreen
@@ -214,6 +215,13 @@ class MainActivity : FragmentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?, viewModel: MainViewModel) {
         if (intent == null) return
+        if (intent.getBooleanExtra(UpdateNotificationHelper.EXTRA_OPEN_APP_UPDATE, false)) {
+            val autoDownload = intent.getBooleanExtra(UpdateNotificationHelper.EXTRA_START_UPDATE_DOWNLOAD, false)
+            intent.removeExtra(UpdateNotificationHelper.EXTRA_OPEN_APP_UPDATE)
+            intent.removeExtra(UpdateNotificationHelper.EXTRA_START_UPDATE_DOWNLOAD)
+            viewModel.handleNotificationUpdateLaunch(autoDownload = autoDownload)
+            return
+        }
         if (intent.getBooleanExtra(EXTRA_SHARED_INTENT_CONSUMED, false)) return
         when (intent.action) {
             Intent.ACTION_SEND -> {
@@ -264,6 +272,7 @@ private fun AbirPlayerRoot(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val activeTrackUri by viewModel.activeTrackUri.collectAsStateWithLifecycle()
     val hasMiniPlayerTrack by viewModel.hasMiniPlayerTrack.collectAsStateWithLifecycle()
+    val recentAudioInfo by viewModel.recentAudioInfo.collectAsStateWithLifecycle()
     val activeVideoRequest by viewModel.activeVideoRequest.collectAsStateWithLifecycle()
     val isScanningAudio by viewModel.isScanningAudio.collectAsStateWithLifecycle()
     val isScanningVideos by viewModel.isScanningVideos.collectAsStateWithLifecycle()
@@ -554,6 +563,13 @@ private fun AbirPlayerRoot(
         }
     }
 
+    LaunchedEffect(settings.autoCheckUpdates, settings.updateNotificationPrompted) {
+        if (settings.autoCheckUpdates && !settings.updateNotificationPrompted) {
+            viewModel.markUpdateNotificationPrompted()
+            requestNotificationPermissionIfNeeded()
+        }
+    }
+
     fun triggerPrivateBiometricUnlock() {
         val activity = context as? FragmentActivity
         if (activity == null) {
@@ -626,7 +642,7 @@ private fun AbirPlayerRoot(
 
     val showMiniPlayer = hasMiniPlayerTrack && !isSubScreen && activeVideoRequest == null
     val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bottomPaddingForLists = navBarInset + (if (showMiniPlayer) 174.dp else 96.dp)
+    val bottomPaddingForLists = navBarInset + (if (showMiniPlayer) 178.dp else 100.dp)
 
     val customBgFile = remember(settings.customBackgroundPath) {
         settings.customBackgroundPath
@@ -708,6 +724,8 @@ private fun AbirPlayerRoot(
                                             videoCount = videos.size,
                                             streamCount = savedStreams.size,
                                             activeDownloadCount = activeDownloadCount,
+                                            recentAudioArtworkUri = recentAudioInfo.first,
+                                            recentAudioTitle = recentAudioInfo.second,
                                             isTabVisible = selectedTab == MainTab.HOME && !isSubScreen && activeVideoRequest == null,
                                             isRefreshing = isRefreshingHome,
                                             recentVideos = recentVideoProgress,
@@ -1049,9 +1067,17 @@ private fun AbirPlayerRoot(
                                     },
                                     appUpdateState = appUpdateState,
                                     onSaveUpdateUrl = { viewModel.setUpdateManifestUrl(it) },
-                                    onToggleAutoCheckUpdates = { viewModel.setAutoCheckUpdates(it) },
+                                    onToggleAutoCheckUpdates = { enabled ->
+                                        if (enabled) {
+                                            requestNotificationPermissionIfNeeded()
+                                        }
+                                        viewModel.setAutoCheckUpdates(enabled)
+                                    },
                                     onToggleSnowfallOnRefresh = { viewModel.setSnowfallOnRefresh(it) },
-                                    onCheckForUpdates = { url -> viewModel.checkForUpdates(manual = true, overrideUrl = url) },
+                                    onCheckForUpdates = { url ->
+                                        requestNotificationPermissionIfNeeded()
+                                        viewModel.checkForUpdates(manual = true, overrideUrl = url)
+                                    },
                                     onCopiedUpdateTemplate = { viewModel.showMessage("Copied version.json template") }
                                 )
                             }

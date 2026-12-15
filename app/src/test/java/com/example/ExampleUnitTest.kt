@@ -383,6 +383,16 @@ class ExampleUnitTest {
         )
         assertTrue(candidates.contains("https://asabirsarker12777-ai.github.io/Abir-player-1277/version.json"))
         assertTrue(candidates.contains("https://raw.githubusercontent.com/asabirsarker12777-ai/Abir-player-1277/main/docs/version.json"))
+        assertEquals(
+            "12:1.7.3",
+            com.example.data.update.UpdateNotificationHelper.buildVersionKey(
+                com.example.data.update.AppUpdateInfo(
+                    versionCode = 12,
+                    versionName = " 1.7.3 ",
+                    apkUrl = "https://example.com/app.apk"
+                )
+            )
+        )
     }
 
     @Test

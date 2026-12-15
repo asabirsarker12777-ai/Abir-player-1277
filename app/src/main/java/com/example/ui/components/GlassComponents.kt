@@ -600,7 +600,7 @@ fun <T> LiquidGlassSegmentedBar(
     ) {
         val slotWidth = maxWidth / options.size
 
-        // Soft glowing halo behind active pill
+        // Soft white glowing halo behind active pill
         Box(
             modifier = Modifier
                 .offset { IntOffset((animatedIndex * slotWidth.toPx()).roundToInt(), 0) }
@@ -613,14 +613,14 @@ fun <T> LiquidGlassSegmentedBar(
                 .background(
                     Brush.radialGradient(
                         listOf(
-                            palette.accentGlow,
+                            Color.White.copy(alpha = if (palette.isDark) 0.24f else 0.35f),
                             Color.Transparent
                         )
                     )
                 )
         )
 
-        // Morphing frosted glass pill
+        // Morphing frosted white-glow pill
         Box(
             modifier = Modifier
                 .offset { IntOffset((animatedIndex * slotWidth.toPx()).roundToInt(), 0) }
@@ -633,18 +633,25 @@ fun <T> LiquidGlassSegmentedBar(
                 .clip(pillShape)
                 .background(
                     Brush.verticalGradient(
-                        listOf(
-                            palette.accentContainer.copy(alpha = (palette.accentContainer.alpha + 0.10f).coerceAtMost(0.34f)),
-                            palette.glassSurfaceElevated
-                        )
+                        if (palette.isDark) {
+                            listOf(
+                                Color.White.copy(alpha = 0.22f),
+                                Color.White.copy(alpha = 0.11f)
+                            )
+                        } else {
+                            listOf(
+                                Color.White.copy(alpha = 0.96f),
+                                Color.White.copy(alpha = 0.82f)
+                            )
+                        }
                     )
                 )
                 .border(
                     width = 0.95.dp,
                     brush = Brush.verticalGradient(
                         listOf(
-                            Color.White.copy(alpha = if (palette.isDark) 0.56f else 0.95f),
-                            palette.accent.copy(alpha = if (palette.isDark) 0.52f else 0.36f)
+                            Color.White.copy(alpha = if (palette.isDark) 0.65f else 1f),
+                            Color.White.copy(alpha = if (palette.isDark) 0.28f else 0.72f)
                         )
                     ),
                     shape = pillShape
@@ -658,6 +665,7 @@ fun <T> LiquidGlassSegmentedBar(
             options.forEach { option ->
                 val isSelected = option == selectedOption
                 val interaction = remember { MutableInteractionSource() }
+                val labelTint = if (palette.isDark) Color.White else palette.textPrimary
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -683,7 +691,7 @@ fun <T> LiquidGlassSegmentedBar(
                         text = labelFor(option),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                        color = if (isSelected) palette.accent else palette.textSecondary,
+                        color = labelTint,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 6.dp)
@@ -907,22 +915,22 @@ fun GlassBottomNavBar(
         )
     }
     val pillShape = remember { RoundedCornerShape(28.dp) }
-    val pillBgBrush = remember(palette) {
+    val pillBgBrush = remember(palette.isDark) {
         if (palette.isDark) {
             Brush.verticalGradient(
-                listOf(palette.accent.copy(alpha = 0.21f), palette.accent.copy(alpha = 0.08f))
+                listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.10f))
             )
         } else {
             Brush.verticalGradient(
-                listOf(palette.accent.copy(alpha = 0.15f), palette.accent.copy(alpha = 0.07f))
+                listOf(Color.White.copy(alpha = 0.96f), Color.White.copy(alpha = 0.78f))
             )
         }
     }
-    val pillBorderBrush = remember(palette) {
+    val pillBorderBrush = remember(palette.isDark) {
         Brush.verticalGradient(
             listOf(
-                Color.White.copy(alpha = if (palette.isDark) 0.44f else 0.90f),
-                palette.accent.copy(alpha = if (palette.isDark) 0.24f else 0.28f)
+                Color.White.copy(alpha = if (palette.isDark) 0.62f else 1f),
+                Color.White.copy(alpha = if (palette.isDark) 0.26f else 0.68f)
             )
         )
     }
@@ -1033,14 +1041,36 @@ fun GlassBottomNavBar(
                 )
             }
 
-            // Frosted Liquid Glass indicator pill
+            // Soft white radial glow behind selected pill
             Box(
                 modifier = Modifier
                     .offset {
                         IntOffset((displayIndex * pillWidth.toPx()).roundToInt(), 0)
                     }
                     .width(pillWidth)
-                    .height(54.dp)
+                    .height(58.dp)
+                    .graphicsLayer {
+                        scaleX = pillScaleX * 1.12f
+                        scaleY = pillScaleY * 1.12f
+                    }
+                    .background(
+                        Brush.radialGradient(
+                            listOf(
+                                Color.White.copy(alpha = if (palette.isDark) 0.24f else 0.42f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
+
+            // Frosted White-Glow Liquid Glass indicator pill
+            Box(
+                modifier = Modifier
+                    .offset {
+                        IntOffset((displayIndex * pillWidth.toPx()).roundToInt(), 0)
+                    }
+                    .width(pillWidth)
+                    .height(58.dp)
                     .graphicsLayer {
                         scaleX = pillScaleX
                         scaleY = pillScaleY
@@ -1067,10 +1097,9 @@ fun GlassBottomNavBar(
                     } else {
                         tab == selectedTab
                     }
-                    val activeTint = palette.accent
-                    val inactiveTint = palette.textSecondary
+                    val unifiedTint = if (palette.isDark) Color.White else palette.textPrimary
                     val contentTint by animateColorAsState(
-                        targetValue = if (highlighted) activeTint else inactiveTint,
+                        targetValue = unifiedTint,
                         animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
                         label = "navTabTint"
                     )
@@ -1078,7 +1107,7 @@ fun GlassBottomNavBar(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(54.dp)
+                            .height(58.dp)
                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                             .clip(pillShape)
                             .combinedClickable(
@@ -1103,14 +1132,14 @@ fun GlassBottomNavBar(
                                 imageVector = tab.icon,
                                 contentDescription = tab.label,
                                 tint = contentTint,
-                                modifier = Modifier.size(21.dp)
+                                modifier = Modifier.size(26.dp)
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = tab.label,
                                 fontFamily = BodyFontFamily,
                                 fontSize = 11.sp,
-                                fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
+                                fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Medium,
                                 color = contentTint,
                                 maxLines = 1
                             )

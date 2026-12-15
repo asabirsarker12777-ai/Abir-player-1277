@@ -2,12 +2,17 @@ package com.example.ui.screens
 
 import android.graphics.Color as AndroidColor
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandVertically
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -21,6 +26,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,6 +35,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -42,16 +49,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -63,12 +69,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -77,7 +83,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -92,23 +101,29 @@ import com.example.model.AppThemeMode
 import com.example.model.BackgroundPreset
 import com.example.model.PlaybackEngine
 import com.example.ui.components.AbirIcons
-import com.example.ui.components.FrostedCircleIconButton
-import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.LiquidGlassSegmentedBar
-import com.example.ui.components.LiquidGlassToggle
 import com.example.ui.components.accentGlowHalo
 import com.example.ui.components.performTapVibration
 import com.example.ui.components.rememberBoundaryVibrationState
 import com.example.ui.components.springPressScale
-import com.example.ui.theme.AbirOptionColors
 import com.example.ui.theme.LocalAbirPalette
 import java.io.File
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.math.sin
+
+private enum class SettingsPage(val title: String) {
+    ROOT("Settings"),
+    APPEARANCE("Appearance"),
+    MOTION("Blur & motion"),
+    CUSTOMIZATION("Customization"),
+    PERFORMANCE("Performance"),
+    ABOUT("About ABIR PLAYER")
+}
 
 @Composable
 fun SettingsScreen(
@@ -142,836 +157,1095 @@ fun SettingsScreen(
     val palette = LocalAbirPalette.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
-    var searchQuery by remember { mutableStateOf("") }
+    var currentPage by remember { mutableStateOf(SettingsPage.ROOT) }
+    var aboutOverflowExpanded by remember { mutableStateOf(false) }
+    val isAboutPage = currentPage == SettingsPage.ABOUT
+    val screenBg by animateColorAsState(
+        targetValue = if (isAboutPage) Color(0xFF000000) else Color.Transparent,
+        animationSpec = tween(220),
+        label = "settingsScreenBg"
+    )
+    val headerTint = if (isAboutPage) Color.White else palette.textPrimary
 
-    var expandThemeSection by remember { mutableStateOf(true) }
-    var expandColorWheel by remember { mutableStateOf(true) }
+    val handleBack: () -> Unit = {
+        aboutOverflowExpanded = false
+        if (currentPage != SettingsPage.ROOT) {
+            currentPage = SettingsPage.ROOT
+        } else {
+            onBack()
+        }
+    }
 
-    BackHandler(onBack = onBack)
-
-    val q = searchQuery.trim().lowercase()
-    fun matches(vararg keywords: String): Boolean =
-        q.isEmpty() || keywords.any { it.lowercase().contains(q) }
+    BackHandler(onBack = handleBack)
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Transparent)
+            .background(screenBg)
             .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
-        // Lyrically Header
+        // Minimal Reference Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            FrostedCircleIconButton(
-                icon = AbirIcons.ArrowBack,
-                contentDescription = "Back",
-                onClick = onBack,
-                modifier = Modifier.testTag("settings_back_button")
-            )
-            Spacer(modifier = Modifier.width(12.dp))
+            IconButton(
+                onClick = {
+                    performTapVibration(context, haptics)
+                    handleBack()
+                },
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("settings_back_button")
+            ) {
+                Icon(
+                    imageVector = AbirIcons.ArrowBack,
+                    contentDescription = "Back",
+                    tint = headerTint,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = "Settings",
-                style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.Black,
-                color = palette.textPrimary,
+                text = currentPage.title,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = headerTint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
+            if (isAboutPage) {
+                Box {
+                    IconButton(
+                        onClick = {
+                            performTapVibration(context, haptics)
+                            aboutOverflowExpanded = true
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("about_overflow_button")
+                    ) {
+                        Icon(
+                            imageVector = AbirIcons.MoreVert,
+                            contentDescription = "More options",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = aboutOverflowExpanded,
+                        onDismissRequest = { aboutOverflowExpanded = false },
+                        containerColor = Color(0xFF141418)
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Check for updates", color = Color.White) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = AbirIcons.SystemUpdate,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            onClick = {
+                                aboutOverflowExpanded = false
+                                onCheckForUpdates(settings.updateManifestUrl)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Developer Profile", color = Color.White) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = AbirIcons.Facebook,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            onClick = {
+                                aboutOverflowExpanded = false
+                                openCreatorFacebookProfile(context)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Contact Developer", color = Color.White) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = AbirIcons.Gmail,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            onClick = {
+                                aboutOverflowExpanded = false
+                                openCreatorEmailCompose(context)
+                            }
+                        )
+                    }
+                }
+            }
         }
 
-        // Lyrically Pill Search Bar
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            placeholder = {
-                Text(
-                    "Search settings",
-                    fontWeight = FontWeight.SemiBold,
-                    color = palette.textSecondary
+        AnimatedContent(
+            targetState = currentPage,
+            transitionSpec = {
+                val forward = targetState != SettingsPage.ROOT
+                if (forward) {
+                    (slideInHorizontally(tween(240)) { it / 3 } + fadeIn(tween(200)))
+                        .togetherWith(slideOutHorizontally(tween(220)) { -it / 4 } + fadeOut(tween(160)))
+                } else {
+                    (slideInHorizontally(tween(240)) { -it / 3 } + fadeIn(tween(200)))
+                        .togetherWith(slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(160)))
+                }
+            },
+            label = "settingsPageTransition",
+            modifier = Modifier.fillMaxSize()
+        ) { page ->
+            when (page) {
+                SettingsPage.ROOT -> SettingsRootContent(
+                    settings = settings,
+                    appUpdateState = appUpdateState,
+                    onOpenPage = { currentPage = it },
+                    onOpenAudioOutput = onOpenAudioOutput,
+                    onOpenSleepTimer = onOpenSleepTimer,
+                    onRescanLibraries = onRescanLibraries,
+                    onOpenPrivateFolder = onOpenPrivateFolder,
+                    onCheckForUpdates = { onCheckForUpdates(settings.updateManifestUrl) },
+                    onToggleAutoCheckUpdates = onToggleAutoCheckUpdates
                 )
-            },
-            leadingIcon = { Icon(AbirIcons.Search, contentDescription = null, tint = palette.textSecondary) },
-            trailingIcon = {
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(48.dp)) {
-                        Icon(AbirIcons.Close, contentDescription = "Clear search", tint = palette.textSecondary)
-                    }
-                }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(26.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = palette.textPrimary,
-                unfocusedTextColor = palette.textPrimary,
-                cursorColor = palette.accent,
-                focusedBorderColor = palette.accent,
-                unfocusedBorderColor = palette.glassBorder,
-                focusedContainerColor = palette.glassSurface,
-                unfocusedContainerColor = palette.glassSurface
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .testTag("settings_search_input")
-        )
 
-        Spacer(modifier = Modifier.height(6.dp))
+                SettingsPage.APPEARANCE -> SettingsAppearancePage(
+                    settings = settings,
+                    onChangeThemeMode = onChangeThemeMode,
+                    onChangeBackgroundPreset = onChangeBackgroundPreset,
+                    onChangeAccentPreset = onChangeAccentPreset,
+                    onChangeCustomAccentHex = onChangeCustomAccentHex,
+                    onPickBackgroundPhoto = onPickBackgroundPhoto,
+                    onClearBackgroundPhoto = onClearBackgroundPhoto
+                )
 
-        val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
+                SettingsPage.MOTION -> SettingsMotionPage(
+                    settings = settings,
+                    onToggleSnowfallOnRefresh = onToggleSnowfallOnRefresh
+                )
 
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .nestedScroll(boundaryNestedScroll),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            // Studio Identity Card
-            if (q.isEmpty()) {
-                item {
-                    LiquidGlassCard(
-                        cornerRadius = 24.dp,
-                        highlighted = true
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.ic_abir_app_logo),
-                                contentDescription = "ABIR PLAYER",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .accentGlowHalo(palette.accentGlow, cornerRadius = 18.dp, spread = 4.dp)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .border(1.dp, palette.glassHighlight, RoundedCornerShape(18.dp))
-                            )
-                            Spacer(modifier = Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Hello, ABIR PLAYER",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = palette.textPrimary
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "${settings.themeMode.label} • ${settings.backgroundPreset.label} • v${BuildConfig.VERSION_NAME}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = palette.textSecondary
-                                )
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = palette.accentContainer
-                            ) {
-                                Text(
-                                    text = "STUDIO",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = palette.accent,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+                SettingsPage.CUSTOMIZATION -> SettingsCustomizationPage(
+                    settings = settings,
+                    onToggleResumeVideo = onToggleResumeVideo,
+                    onToggleResumeAudio = onToggleResumeAudio,
+                    onToggleAutoPlayNext = onToggleAutoPlayNext,
+                    onToggleVideoBackgroundPlay = onToggleVideoBackgroundPlay,
+                    onToggleGestureControls = onToggleGestureControls
+                )
 
-            // Grouped Appearance Card (Theme + Background Colors + Custom Wallpaper + Accent Wheel)
-            val showAppearance = matches("theme", "dark", "white", "light", "system", "mode") ||
-                matches("background", "gradient", "obsidian", "blue", "color", "wallpaper") ||
-                matches("accent", "color", "wheel", "palette", "tint") ||
-                matches("player background", "photo", "image")
+                SettingsPage.PERFORMANCE -> SettingsPerformancePage(
+                    settings = settings,
+                    onChangeNetworkEngine = onChangeNetworkEngine,
+                    onChangeDefaultSpeed = onChangeDefaultSpeed,
+                    onToggleVlcHwAccel = onToggleVlcHwAccel
+                )
 
-            if (showAppearance) {
-                item {
-                    if (q.isEmpty()) {
-                        Text(
-                            text = "APPEARANCE",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.textSecondary,
-                            modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
-                        )
-                    }
-                    LiquidGlassCard(cornerRadius = 22.dp) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            if (matches("theme", "dark", "white", "light", "system", "mode")) {
-                                val rot by animateFloatAsState(
-                                    targetValue = if (expandThemeSection || q.isNotEmpty()) 180f else 0f,
-                                    label = "themeChevron"
-                                )
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .defaultMinSize(minHeight = 48.dp)
-                                        .clickable {
-                                            performTapVibration(context, haptics)
-                                            expandThemeSection = !expandThemeSection
-                                        },
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    SettingsBadgeIcon(
-                                        icon = AbirIcons.Wallpaper,
-                                        gradient = listOf(Color(0xFF4F46E5), Color(0xFF06B6D4))
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Theme & Backgrounds",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = palette.textPrimary
-                                        )
-                                        Text(
-                                            text = "${settings.themeMode.label} • ${settings.backgroundPreset.label}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = palette.textSecondary
-                                        )
-                                    }
-                                    Icon(
-                                        imageVector = AbirIcons.KeyboardArrowDown,
-                                        contentDescription = "Toggle theme options",
-                                        tint = palette.textSecondary,
-                                        modifier = Modifier.rotate(rot)
-                                    )
-                                }
-
-                                AnimatedVisibility(
-                                    visible = expandThemeSection || q.isNotEmpty(),
-                                    enter = expandVertically() + fadeIn(),
-                                    exit = shrinkVertically() + fadeOut()
-                                ) {
-                                    Column {
-                                        Spacer(modifier = Modifier.height(10.dp))
-                                        LiquidGlassSegmentedBar(
-                                            options = AppThemeMode.entries,
-                                            selectedOption = settings.themeMode,
-                                            labelFor = { it.label },
-                                            onSelectOption = onChangeThemeMode,
-                                            testTagFor = { "settings_theme_${it.name.lowercase()}" }
-                                        )
-
-                                        if (matches("background", "gradient", "obsidian", "blue", "color", "wallpaper")) {
-                                            Spacer(modifier = Modifier.height(14.dp))
-                                            Text(
-                                                text = "Background Colors",
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.Bold,
-                                                color = palette.textSecondary
-                                            )
-                                            Spacer(modifier = Modifier.height(10.dp))
-                                            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                                items(BackgroundPreset.entries) { preset ->
-                                                    val selected = preset == settings.backgroundPreset
-                                                    val previewColors = if (palette.isDark) {
-                                                        listOf(
-                                                            Color(preset.darkStartHex),
-                                                            Color(preset.darkMidHex),
-                                                            Color(preset.darkEndHex)
-                                                        )
-                                                    } else {
-                                                        listOf(
-                                                            Color(preset.lightStartHex),
-                                                            Color(preset.lightMidHex),
-                                                            Color(preset.lightEndHex)
-                                                        )
-                                                    }
-                                                    Column(
-                                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                                        modifier = Modifier
-                                                            .defaultMinSize(minWidth = 68.dp, minHeight = 48.dp)
-                                                            .clickable {
-                                                                performTapVibration(context, haptics)
-                                                                onChangeBackgroundPreset(preset)
-                                                            }
-                                                            .testTag("settings_bg_preset_${preset.name.lowercase()}")
-                                                    ) {
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .width(74.dp)
-                                                                .height(52.dp)
-                                                                .accentGlowHalo(
-                                                                    glowColor = palette.accentGlow,
-                                                                    enabled = selected,
-                                                                    cornerRadius = 16.dp,
-                                                                    spread = 4.dp
-                                                                )
-                                                                .clip(RoundedCornerShape(16.dp))
-                                                                .background(Brush.linearGradient(previewColors))
-                                                                .border(
-                                                                    BorderStroke(
-                                                                        if (selected) 2.2.dp else 1.dp,
-                                                                        if (selected) palette.accent else palette.glassBorder
-                                                                    ),
-                                                                    RoundedCornerShape(16.dp)
-                                                                ),
-                                                            contentAlignment = Alignment.Center
-                                                        ) {
-                                                            if (selected) {
-                                                                Box(
-                                                                    modifier = Modifier
-                                                                        .size(24.dp)
-                                                                        .clip(CircleShape)
-                                                                        .background(palette.accent),
-                                                                    contentAlignment = Alignment.Center
-                                                                ) {
-                                                                    Icon(
-                                                                        imageVector = AbirIcons.Check,
-                                                                        contentDescription = preset.label,
-                                                                        tint = palette.onAccent,
-                                                                        modifier = Modifier.size(15.dp)
-                                                                    )
-                                                                }
-                                                            }
-                                                        }
-                                                        Spacer(modifier = Modifier.height(6.dp))
-                                                        Text(
-                                                            text = preset.label,
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = if (selected) palette.accent else palette.textPrimary
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (matches("accent", "color", "wheel", "palette", "tint")) {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(vertical = 12.dp),
-                                    color = palette.glassBorder
-                                )
-                                val wheelRot by animateFloatAsState(
-                                    targetValue = if (expandColorWheel || q.isNotEmpty()) 180f else 0f,
-                                    label = "accentChevron"
-                                )
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .defaultMinSize(minHeight = 48.dp)
-                                        .clickable {
-                                            performTapVibration(context, haptics)
-                                            expandColorWheel = !expandColorWheel
-                                        },
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    SettingsBadgeIcon(
-                                        icon = AbirIcons.Palette,
-                                        gradient = listOf(Color(0xFFD91E41), Color(0xFF9333EA))
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Accent Color",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = palette.textPrimary
-                                        )
-                                        Text(
-                                            text = settings.accentPreset.label,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = palette.textSecondary
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(22.dp)
-                                            .accentGlowHalo(palette.accentGlow, cornerRadius = 11.dp, spread = 3.dp)
-                                            .clip(CircleShape)
-                                            .background(palette.accent)
-                                            .border(1.5.dp, palette.glassBorderAccent, CircleShape)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Icon(
-                                        imageVector = AbirIcons.KeyboardArrowDown,
-                                        contentDescription = "Toggle accent color wheel",
-                                        tint = palette.textSecondary,
-                                        modifier = Modifier.rotate(wheelRot)
-                                    )
-                                }
-
-                                AnimatedVisibility(
-                                    visible = expandColorWheel || q.isNotEmpty(),
-                                    enter = expandVertically() + fadeIn(),
-                                    exit = shrinkVertically() + fadeOut()
-                                ) {
-                                    Column {
-                                        Spacer(modifier = Modifier.height(12.dp))
-                                        LazyRow(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                        ) {
-                                            items(AccentPreset.entries) { preset ->
-                                                val selected = settings.customAccentHex == null && preset == settings.accentPreset
-                                                val swatchBrush = if (preset == AccentPreset.MONOCHROME_GLOW) {
-                                                    Brush.linearGradient(
-                                                        listOf(Color(0xFFFFFFFF), Color(0xFF0A0B10))
-                                                    )
-                                                } else {
-                                                    val c = Color(preset.colorHex)
-                                                    Brush.linearGradient(listOf(c, c))
-                                                }
-                                                val checkTint = when (preset) {
-                                                    AccentPreset.MONOCHROME_GLOW -> if (palette.isDark) Color.Black else Color.White
-                                                    AccentPreset.EMERALD, AccentPreset.AMBER -> Color.Black
-                                                    else -> Color.White
-                                                }
-                                                Column(
-                                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                                    modifier = Modifier
-                                                        .width(56.dp)
-                                                        .defaultMinSize(minHeight = 48.dp)
-                                                        .clickable {
-                                                            performTapVibration(context, haptics)
-                                                            onChangeAccentPreset(preset)
-                                                        }
-                                                        .testTag("settings_accent_${preset.name.lowercase()}")
-                                                ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(42.dp)
-                                                            .accentGlowHalo(
-                                                                glowColor = palette.accentGlow,
-                                                                enabled = selected,
-                                                                cornerRadius = 21.dp,
-                                                                spread = 4.dp
-                                                            )
-                                                            .clip(CircleShape)
-                                                            .background(swatchBrush)
-                                                            .border(
-                                                                BorderStroke(
-                                                                    if (selected) 2.5.dp else 1.dp,
-                                                                    if (selected) palette.accent else palette.glassBorder
-                                                                ),
-                                                                CircleShape
-                                                            ),
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        if (selected) {
-                                                            Icon(
-                                                                imageVector = AbirIcons.Check,
-                                                                contentDescription = preset.label,
-                                                                tint = checkTint,
-                                                                modifier = Modifier.size(18.dp)
-                                                            )
-                                                        }
-                                                    }
-                                                    Spacer(modifier = Modifier.height(4.dp))
-                                                    Text(
-                                                        text = preset.label,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = if (selected) palette.accent else palette.textSecondary,
-                                                        maxLines = 1
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        Spacer(modifier = Modifier.height(16.dp))
-                                        CircularAccentColorWheel(
-                                            currentColor = palette.accent,
-                                            onSelectColorHex = { hex -> onChangeCustomAccentHex(hex) }
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (matches("player background", "photo", "image", "wallpaper")) {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(vertical = 12.dp),
-                                    color = palette.glassBorder
-                                )
-                                val bgFile = settings.customBackgroundPath?.let { File(it) }?.takeIf { it.exists() }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "Custom Wallpaper Photo",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = palette.textPrimary
-                                    )
-                                    if (bgFile != null) {
-                                        val previewDensity = LocalDensity.current
-                                        val previewPx = remember(previewDensity) {
-                                            with(previewDensity) { 36.dp.roundToPx() }.coerceIn(48, 192)
-                                        }
-                                        val previewReq = remember(bgFile, previewPx) {
-                                            ImageRequest.Builder(context)
-                                                .data(bgFile)
-                                                .size(previewPx, previewPx)
-                                                .memoryCachePolicy(CachePolicy.ENABLED)
-                                                .diskCachePolicy(CachePolicy.ENABLED)
-                                                .build()
-                                        }
-                                        AsyncImage(
-                                            model = previewReq,
-                                            contentDescription = "Background Preview",
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .size(36.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .border(1.dp, palette.accent, RoundedCornerShape(10.dp))
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Button(
-                                        onClick = onPickBackgroundPhoto,
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = palette.accent,
-                                            contentColor = palette.onAccent
-                                        ),
-                                        shape = RoundedCornerShape(22.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .accentGlowHalo(palette.accentGlow, cornerRadius = 22.dp, spread = 4.dp)
-                                            .defaultMinSize(minHeight = 48.dp)
-                                            .testTag("settings_pick_background_button")
-                                    ) {
-                                        Icon(AbirIcons.Wallpaper, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Choose Photo", fontWeight = FontWeight.ExtraBold)
-                                    }
-                                    if (bgFile != null) {
-                                        OutlinedButton(
-                                            onClick = onClearBackgroundPhoto,
-                                            border = BorderStroke(1.dp, palette.glassBorder),
-                                            shape = RoundedCornerShape(22.dp),
-                                            modifier = Modifier
-                                                .defaultMinSize(minHeight = 48.dp)
-                                                .testTag("settings_clear_background_button")
-                                        ) {
-                                            Text("Reset", fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Playback Engine + Speed + Toggles Card
-            val showPlayback = matches("network", "engine", "vlc", "exo", "auto") ||
-                matches("speed", "playback", "rate") ||
-                matches("resume", "background", "auto-play", "gesture", "hardware", "snowfall", "refresh")
-
-            if (showPlayback) {
-                item {
-                    if (q.isEmpty()) {
-                        Text(
-                            text = "PLAYBACK & CONTROLS",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.textSecondary,
-                            modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
-                        )
-                    }
-                    LiquidGlassCard(cornerRadius = 22.dp) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            if (matches("network", "engine", "vlc", "exo", "auto")) {
-                                Text(
-                                    text = "Network Engine",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = palette.textPrimary
-                                )
-                                LiquidGlassSegmentedBar(
-                                    options = PlaybackEngine.entries,
-                                    selectedOption = settings.defaultNetworkEngine,
-                                    labelFor = { it.label },
-                                    onSelectOption = onChangeNetworkEngine
-                                )
-                            }
-
-                            if (matches("speed", "playback", "rate")) {
-                                Text(
-                                    text = "Playback Speed",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = palette.textPrimary
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(22.dp))
-                                        .background(palette.glassSurface)
-                                        .border(0.95.dp, palette.glassBorder, RoundedCornerShape(22.dp))
-                                        .padding(4.dp)
-                                ) {
-                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        items(listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)) { speed ->
-                                            LiquidGlassChip(
-                                                label = "${speed}x",
-                                                selected = speed == settings.defaultVideoSpeed,
-                                                onClick = { onChangeDefaultSpeed(speed) }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (matches("resume", "background", "auto-play", "gesture", "hardware", "snowfall", "refresh")) {
-                                SettingsSwitchRow(
-                                    title = "Resume Video",
-                                    checked = settings.resumeVideoPlayback,
-                                    onCheckedChange = onToggleResumeVideo
-                                )
-                                SettingsSwitchRow(
-                                    title = "Resume Music",
-                                    checked = settings.resumeAudioPlayback,
-                                    onCheckedChange = onToggleResumeAudio
-                                )
-                                SettingsSwitchRow(
-                                    title = "Video Background Play",
-                                    checked = settings.videoBackgroundPlay,
-                                    onCheckedChange = onToggleVideoBackgroundPlay
-                                )
-                                SettingsSwitchRow(
-                                    title = "Auto-Play Next",
-                                    checked = settings.autoPlayNextAudio,
-                                    onCheckedChange = onToggleAutoPlayNext
-                                )
-                                SettingsSwitchRow(
-                                    title = "Swipe Gestures",
-                                    checked = settings.gestureControlsEnabled,
-                                    onCheckedChange = onToggleGestureControls
-                                )
-                                SettingsSwitchRow(
-                                    title = "Hardware Decoding",
-                                    checked = settings.vlcHardwareAcceleration,
-                                    onCheckedChange = onToggleVlcHwAccel
-                                )
-                                SettingsSwitchRow(
-                                    title = "Snowfall on Refresh",
-                                    checked = settings.snowfallOnRefresh,
-                                    onCheckedChange = onToggleSnowfallOnRefresh
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (matches("private", "folder", "vault", "audio", "output", "sleep", "timer")) {
-                item {
-                    if (q.isEmpty()) {
-                        Text(
-                            text = "UTILITIES & PRIVACY",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.textSecondary,
-                            modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
-                        )
-                    }
-                    LiquidGlassCard(cornerRadius = 22.dp) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            SettingsActionRow(
-                                icon = AbirIcons.Lock,
-                                title = "Private Folder",
-                                badgeGradient = listOf(AbirOptionColors.VaultTeal, AbirOptionColors.VaultBlue),
-                                onClick = onOpenPrivateFolder
-                            )
-                            SettingsActionRow(
-                                icon = AbirIcons.Headphones,
-                                title = "Audio Output",
-                                badgeGradient = listOf(AbirOptionColors.OutputMagenta, AbirOptionColors.OutputViolet),
-                                onClick = onOpenAudioOutput
-                            )
-                            SettingsActionRow(
-                                icon = AbirIcons.Timer,
-                                title = "Sleep Timer",
-                                badgeGradient = listOf(AbirOptionColors.TimerGold, AbirOptionColors.TimerOrange),
-                                onClick = onOpenSleepTimer
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (matches("update", "version", "apk", "release")) {
-                item {
-                    if (q.isEmpty()) {
-                        Text(
-                            text = "ABOUT & UPDATES",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.textSecondary,
-                            modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
-                        )
-                    }
-                    LiquidGlassCard(cornerRadius = 22.dp) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            // Clean Check for updates row matching reference video
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    SettingsBadgeIcon(
-                                        icon = AbirIcons.Download,
-                                        gradient = listOf(AbirOptionColors.DownloadCyan, AbirOptionColors.DownloadIndigo)
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Column {
-                                        Text(
-                                            text = "Check for updates",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = palette.textPrimary
-                                        )
-                                        Text(
-                                            text = "Get the latest version • v${BuildConfig.VERSION_NAME}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = palette.textSecondary
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                val checkInteraction = remember { MutableInteractionSource() }
-                                val isChecking = appUpdateState is AppUpdateUiState.Checking
-                                val isDownloading = appUpdateState is AppUpdateUiState.Downloading
-                                Box(
-                                    modifier = Modifier
-                                        .defaultMinSize(minWidth = 78.dp, minHeight = 40.dp)
-                                        .accentGlowHalo(
-                                            glowColor = palette.accentGlow.copy(alpha = palette.accentGlow.alpha * 0.7f),
-                                            enabled = !isChecking && !isDownloading,
-                                            cornerRadius = 20.dp,
-                                            spread = 3.dp
-                                        )
-                                        .springPressScale(checkInteraction, pressedScale = 0.94f)
-                                        .clip(RoundedCornerShape(20.dp))
-                                        .background(
-                                            Brush.verticalGradient(
-                                                listOf(palette.glassSurfaceElevated, palette.glassSurface)
-                                            )
-                                        )
-                                        .border(
-                                            1.dp,
-                                            Brush.verticalGradient(
-                                                listOf(
-                                                    Color.White.copy(alpha = if (palette.isDark) 0.38f else 0.96f),
-                                                    palette.glassBorder
-                                                )
-                                            ),
-                                            RoundedCornerShape(20.dp)
-                                        )
-                                        .clickable(
-                                            interactionSource = checkInteraction,
-                                            indication = androidx.compose.material3.ripple(),
-                                            enabled = !isChecking && !isDownloading
-                                        ) {
-                                            performTapVibration(context, haptics)
-                                            onCheckForUpdates(settings.updateManifestUrl)
-                                        }
-                                        .padding(horizontal = 16.dp, vertical = 9.dp)
-                                        .testTag("settings_check_updates_button"),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (isChecking) {
-                                        CircularProgressIndicator(
-                                            color = palette.accent,
-                                            strokeWidth = 2.dp,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    } else {
-                                        Text(
-                                            text = "Check",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = palette.textPrimary
-                                        )
-                                    }
-                                }
-                            }
-
-                            HorizontalDivider(color = palette.glassBorder)
-
-                            SettingsSwitchRow(
-                                title = "Auto-Check on Launch",
-                                checked = settings.autoCheckUpdates,
-                                onCheckedChange = onToggleAutoCheckUpdates
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (matches("rescan", "media", "library", "scan")) {
-                item {
-                    Button(
-                        onClick = onRescanLibraries,
-                        shape = RoundedCornerShape(24.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = palette.accent,
-                            contentColor = palette.onAccent
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .accentGlowHalo(palette.accentGlow, cornerRadius = 24.dp, spread = 5.dp)
-                            .defaultMinSize(minHeight = 50.dp)
-                    ) {
-                        Icon(AbirIcons.Refresh, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Rescan Media Libraries", fontWeight = FontWeight.ExtraBold)
-                    }
-                }
+                SettingsPage.ABOUT -> AboutScreenContent(settings = settings)
             }
         }
     }
 }
 
 @Composable
-private fun SettingsBadgeIcon(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    gradient: List<Color>
+private fun SettingsRootContent(
+    settings: PlayerSettings,
+    appUpdateState: AppUpdateUiState,
+    onOpenPage: (SettingsPage) -> Unit,
+    onOpenAudioOutput: () -> Unit,
+    onOpenSleepTimer: () -> Unit,
+    onRescanLibraries: () -> Unit,
+    onOpenPrivateFolder: () -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onToggleAutoCheckUpdates: (Boolean) -> Unit
 ) {
-    Box(
+    val palette = LocalAbirPalette.current
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
+
+    LazyColumn(
+        state = listState,
         modifier = Modifier
-            .size(34.dp)
-            .clip(CircleShape)
-            .background(Brush.linearGradient(gradient)),
-        contentAlignment = Alignment.Center
+            .fillMaxSize()
+            .nestedScroll(boundaryNestedScroll),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Primary Settings Categories Group
+        item {
+            SettingsGroupCard {
+                SettingsMenuRow(
+                    icon = AbirIcons.Contrast,
+                    title = "Appearance",
+                    onClick = { onOpenPage(SettingsPage.APPEARANCE) }
+                )
+                SettingsRowDivider()
+                SettingsMenuRow(
+                    icon = AbirIcons.Sparkles,
+                    title = "Blur & motion",
+                    onClick = { onOpenPage(SettingsPage.MOTION) }
+                )
+                SettingsRowDivider()
+                SettingsMenuRow(
+                    icon = AbirIcons.GridView,
+                    title = "Customization",
+                    onClick = { onOpenPage(SettingsPage.CUSTOMIZATION) }
+                )
+                SettingsRowDivider()
+                SettingsMenuRow(
+                    icon = AbirIcons.Speed,
+                    title = "Performance",
+                    onClick = { onOpenPage(SettingsPage.PERFORMANCE) }
+                )
+                SettingsRowDivider()
+                SettingsMenuRow(
+                    icon = AbirIcons.Headphones,
+                    title = "Audio output",
+                    onClick = onOpenAudioOutput
+                )
+                SettingsRowDivider()
+                SettingsMenuRow(
+                    icon = AbirIcons.Timer,
+                    title = "Sleep timer",
+                    onClick = onOpenSleepTimer
+                )
+                SettingsRowDivider()
+                SettingsMenuRow(
+                    icon = AbirIcons.Folder,
+                    title = "Local music & videos",
+                    subtitle = "Rescan device media libraries",
+                    onClick = onRescanLibraries
+                )
+                SettingsRowDivider()
+                SettingsMenuRow(
+                    icon = AbirIcons.Lock,
+                    title = "Private folder",
+                    onClick = onOpenPrivateFolder
+                )
+            }
+        }
+
+        // About Group
+        item {
+            SettingsGroupCard {
+                SettingsMenuRow(
+                    icon = AbirIcons.InfoOutline,
+                    title = "About",
+                    subtitle = "Version ${BuildConfig.VERSION_NAME}",
+                    onClick = { onOpenPage(SettingsPage.ABOUT) }
+                )
+            }
+        }
+
+        // Check for Updates Group
+        item {
+            SettingsGroupCard {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 60.dp)
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = AbirIcons.SystemUpdate,
+                            contentDescription = null,
+                            tint = palette.textPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Check for updates",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Get the latest version",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+
+                    val checkInteraction = remember { MutableInteractionSource() }
+                    val isChecking = appUpdateState is AppUpdateUiState.Checking
+                    val isDownloading = appUpdateState is AppUpdateUiState.Downloading
+                    Box(
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 74.dp, minHeight = 36.dp)
+                            .springPressScale(checkInteraction, pressedScale = 0.94f)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(
+                                if (palette.isDark) Color(0xFF232328) else palette.glassSurfaceElevated
+                            )
+                            .border(
+                                width = 0.9.dp,
+                                color = if (palette.isDark) Color.White.copy(alpha = 0.14f) else palette.glassBorder,
+                                shape = RoundedCornerShape(18.dp)
+                            )
+                            .clickable(
+                                interactionSource = checkInteraction,
+                                indication = androidx.compose.material3.ripple(),
+                                enabled = !isChecking && !isDownloading
+                            ) {
+                                performTapVibration(context, haptics)
+                                onCheckForUpdates()
+                            }
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .testTag("settings_check_updates_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isChecking) {
+                            CircularProgressIndicator(
+                                color = palette.textPrimary,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        } else {
+                            Text(
+                                text = "Check",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.textPrimary
+                            )
+                        }
+                    }
+                }
+                SettingsRowDivider()
+                SettingsVideoSwitchRow(
+                    icon = AbirIcons.Refresh,
+                    title = "Auto-check updates",
+                    subtitle = "Check periodically & notify on updates",
+                    checked = settings.autoCheckUpdates,
+                    onCheckedChange = onToggleAutoCheckUpdates
+                )
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(18.dp)) }
+    }
+}
+
+@Composable
+private fun SettingsAppearancePage(
+    settings: PlayerSettings,
+    onChangeThemeMode: (AppThemeMode) -> Unit,
+    onChangeBackgroundPreset: (BackgroundPreset) -> Unit,
+    onChangeAccentPreset: (AccentPreset) -> Unit,
+    onChangeCustomAccentHex: (Long?) -> Unit,
+    onPickBackgroundPhoto: () -> Unit,
+    onClearBackgroundPhoto: () -> Unit
+) {
+    val palette = LocalAbirPalette.current
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(boundaryNestedScroll),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            LiquidGlassSegmentedBar(
+                options = AppThemeMode.entries,
+                selectedOption = settings.themeMode,
+                labelFor = { it.label },
+                onSelectOption = onChangeThemeMode,
+                testTagFor = { "settings_theme_${it.name.lowercase()}" }
+            )
+        }
+
+        item {
+            SettingsGroupCard {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = AbirIcons.Wallpaper,
+                            contentDescription = null,
+                            tint = palette.textPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = "Background Colors",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.textPrimary
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(BackgroundPreset.entries) { preset ->
+                            val selected = preset == settings.backgroundPreset
+                            val previewColors = if (palette.isDark) {
+                                listOf(
+                                    Color(preset.darkStartHex),
+                                    Color(preset.darkMidHex),
+                                    Color(preset.darkEndHex)
+                                )
+                            } else {
+                                listOf(
+                                    Color(preset.lightStartHex),
+                                    Color(preset.lightMidHex),
+                                    Color(preset.lightEndHex)
+                                )
+                            }
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = 68.dp, minHeight = 48.dp)
+                                    .clickable {
+                                        performTapVibration(context, haptics)
+                                        onChangeBackgroundPreset(preset)
+                                    }
+                                    .testTag("settings_bg_preset_${preset.name.lowercase()}")
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(74.dp)
+                                        .height(52.dp)
+                                        .accentGlowHalo(
+                                            glowColor = palette.accentGlow,
+                                            enabled = selected,
+                                            cornerRadius = 16.dp,
+                                            spread = 4.dp
+                                        )
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(Brush.linearGradient(previewColors))
+                                        .border(
+                                            BorderStroke(
+                                                if (selected) 2.dp else 1.dp,
+                                                if (selected) palette.accent else palette.glassBorder
+                                            ),
+                                            RoundedCornerShape(16.dp)
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (selected) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .clip(CircleShape)
+                                                .background(palette.accent),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = AbirIcons.Check,
+                                                contentDescription = preset.label,
+                                                tint = palette.onAccent,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = preset.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (selected) palette.accent else palette.textSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+
+                SettingsRowDivider()
+
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = AbirIcons.Palette,
+                            contentDescription = null,
+                            tint = palette.textPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Accent Color",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.textPrimary
+                            )
+                            Text(
+                                text = settings.accentPreset.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.textSecondary
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(palette.accent)
+                                .border(1.5.dp, palette.glassBorderAccent, CircleShape)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(AccentPreset.entries) { preset ->
+                            val selected = settings.customAccentHex == null && preset == settings.accentPreset
+                            val swatchBrush = if (preset == AccentPreset.MONOCHROME_GLOW) {
+                                Brush.linearGradient(listOf(Color(0xFFFFFFFF), Color(0xFF0A0B10)))
+                            } else {
+                                val c = Color(preset.colorHex)
+                                Brush.linearGradient(listOf(c, c))
+                            }
+                            val checkTint = when (preset) {
+                                AccentPreset.MONOCHROME_GLOW -> if (palette.isDark) Color.Black else Color.White
+                                AccentPreset.EMERALD, AccentPreset.AMBER -> Color.Black
+                                else -> Color.White
+                            }
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .width(56.dp)
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .clickable {
+                                        performTapVibration(context, haptics)
+                                        onChangeAccentPreset(preset)
+                                    }
+                                    .testTag("settings_accent_${preset.name.lowercase()}")
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(CircleShape)
+                                        .background(swatchBrush)
+                                        .border(
+                                            BorderStroke(
+                                                if (selected) 2.2.dp else 1.dp,
+                                                if (selected) palette.accent else palette.glassBorder
+                                            ),
+                                            CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = AbirIcons.Check,
+                                            contentDescription = preset.label,
+                                            tint = checkTint,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = preset.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (selected) palette.accent else palette.textSecondary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                    CircularAccentColorWheel(
+                        currentColor = palette.accent,
+                        onSelectColorHex = onChangeCustomAccentHex
+                    )
+                }
+
+                SettingsRowDivider()
+
+                Column(modifier = Modifier.padding(16.dp)) {
+                    val bgFile = settings.customBackgroundPath?.let { File(it) }?.takeIf { it.exists() }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Custom Wallpaper Photo",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.textPrimary
+                        )
+                        if (bgFile != null) {
+                            val previewDensity = LocalDensity.current
+                            val previewPx = remember(previewDensity) {
+                                with(previewDensity) { 36.dp.roundToPx() }.coerceIn(48, 192)
+                            }
+                            val previewReq = remember(bgFile, previewPx) {
+                                ImageRequest.Builder(context)
+                                    .data(bgFile)
+                                    .size(previewPx, previewPx)
+                                    .memoryCachePolicy(CachePolicy.ENABLED)
+                                    .diskCachePolicy(CachePolicy.ENABLED)
+                                    .build()
+                            }
+                            AsyncImage(
+                                model = previewReq,
+                                contentDescription = "Background Preview",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .border(1.dp, palette.accent, RoundedCornerShape(10.dp))
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = onPickBackgroundPhoto,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.accent,
+                                contentColor = palette.onAccent
+                            ),
+                            shape = RoundedCornerShape(22.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("settings_pick_background_button")
+                        ) {
+                            Icon(AbirIcons.Wallpaper, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Choose Photo", fontWeight = FontWeight.Bold)
+                        }
+                        if (bgFile != null) {
+                            OutlinedButton(
+                                onClick = onClearBackgroundPhoto,
+                                border = BorderStroke(1.dp, palette.glassBorder),
+                                shape = RoundedCornerShape(22.dp),
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("settings_clear_background_button")
+                            ) {
+                                Text("Reset", fontWeight = FontWeight.SemiBold, color = palette.textPrimary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(18.dp)) }
+    }
+}
+
+@Composable
+private fun SettingsMotionPage(
+    settings: PlayerSettings,
+    onToggleSnowfallOnRefresh: (Boolean) -> Unit
+) {
+    val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
+    LazyColumn(
+        state = listState,
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(boundaryNestedScroll),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            SettingsGroupCard {
+                SettingsVideoSwitchRow(
+                    icon = AbirIcons.Sparkles,
+                    title = "Snowfall on refresh",
+                    subtitle = "Play falling snow animation when pulling to refresh libraries",
+                    checked = settings.snowfallOnRefresh,
+                    onCheckedChange = onToggleSnowfallOnRefresh
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsCustomizationPage(
+    settings: PlayerSettings,
+    onToggleResumeVideo: (Boolean) -> Unit,
+    onToggleResumeAudio: (Boolean) -> Unit,
+    onToggleAutoPlayNext: (Boolean) -> Unit,
+    onToggleVideoBackgroundPlay: (Boolean) -> Unit,
+    onToggleGestureControls: (Boolean) -> Unit
+) {
+    val palette = LocalAbirPalette.current
+    val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(boundaryNestedScroll),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Text(
+                text = "PLAYBACK",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.textSecondary,
+                modifier = Modifier.padding(start = 6.dp, bottom = 6.dp)
+            )
+            SettingsGroupCard {
+                SettingsVideoSwitchRow(
+                    icon = AbirIcons.VideoFile,
+                    title = "Resume video",
+                    subtitle = "Continue videos from your last watched position",
+                    checked = settings.resumeVideoPlayback,
+                    onCheckedChange = onToggleResumeVideo
+                )
+                SettingsRowDivider()
+                SettingsVideoSwitchRow(
+                    icon = AbirIcons.MusicNote,
+                    title = "Resume music",
+                    subtitle = "Remember playback timestamp on audio tracks",
+                    checked = settings.resumeAudioPlayback,
+                    onCheckedChange = onToggleResumeAudio
+                )
+                SettingsRowDivider()
+                SettingsVideoSwitchRow(
+                    icon = AbirIcons.SkipNext,
+                    title = "Auto-play next",
+                    subtitle = "Advance automatically to the next track in queue",
+                    checked = settings.autoPlayNextAudio,
+                    onCheckedChange = onToggleAutoPlayNext
+                )
+                SettingsRowDivider()
+                SettingsVideoSwitchRow(
+                    icon = AbirIcons.Headphones,
+                    title = "Video background play",
+                    subtitle = "Keep playing video audio when leaving the player",
+                    checked = settings.videoBackgroundPlay,
+                    onCheckedChange = onToggleVideoBackgroundPlay
+                )
+                SettingsRowDivider()
+                SettingsVideoSwitchRow(
+                    icon = AbirIcons.Swipe,
+                    title = "Swipe gestures",
+                    subtitle = "Swipe vertically inside video player for brightness & volume",
+                    checked = settings.gestureControlsEnabled,
+                    onCheckedChange = onToggleGestureControls
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsPerformancePage(
+    settings: PlayerSettings,
+    onChangeNetworkEngine: (PlaybackEngine) -> Unit,
+    onChangeDefaultSpeed: (Float) -> Unit,
+    onToggleVlcHwAccel: (Boolean) -> Unit
+) {
+    val palette = LocalAbirPalette.current
+    val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(boundaryNestedScroll),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            SettingsGroupCard {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Network engine",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textPrimary
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    LiquidGlassSegmentedBar(
+                        options = PlaybackEngine.entries,
+                        selectedOption = settings.defaultNetworkEngine,
+                        labelFor = { it.label },
+                        onSelectOption = onChangeNetworkEngine
+                    )
+                }
+
+                SettingsRowDivider()
+
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Default playback speed",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textPrimary
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)) { speed ->
+                            LiquidGlassChip(
+                                label = "${speed}x",
+                                selected = speed == settings.defaultVideoSpeed,
+                                onClick = { onChangeDefaultSpeed(speed) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            SettingsGroupCard {
+                SettingsVideoSwitchRow(
+                    icon = AbirIcons.Speed,
+                    title = "Hardware decoding",
+                    subtitle = "Use device MediaCodec hardware acceleration for streams",
+                    checked = settings.vlcHardwareAcceleration,
+                    onCheckedChange = onToggleVlcHwAccel
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsGroupCard(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val palette = LocalAbirPalette.current
+    val shape = RoundedCornerShape(20.dp)
+    val bgColor = if (palette.isDark) Color(0xFF141418) else palette.glassSurfaceElevated
+    val borderColor = if (palette.isDark) Color.White.copy(alpha = 0.08f) else palette.glassBorder
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(bgColor)
+            .border(0.75.dp, borderColor, shape),
+        content = content
+    )
+}
+
+@Composable
+private fun SettingsRowDivider() {
+    val palette = LocalAbirPalette.current
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        thickness = 0.6.dp,
+        color = if (palette.isDark) Color.White.copy(alpha = 0.07f) else palette.glassBorder.copy(alpha = 0.7f)
+    )
+}
+
+@Composable
+private fun SettingsMenuRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String? = null,
+    onClick: () -> Unit
+) {
+    val palette = LocalAbirPalette.current
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 56.dp)
+            .clickable(
+                interactionSource = interaction,
+                indication = androidx.compose.material3.ripple()
+            ) {
+                performTapVibration(context, haptics)
+                onClick()
+            }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = Color.White,
+            tint = palette.textPrimary,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+                color = palette.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Icon(
+            imageVector = AbirIcons.ChevronRight,
+            contentDescription = null,
+            tint = palette.textSecondary.copy(alpha = 0.72f),
             modifier = Modifier.size(18.dp)
         )
+    }
+}
+
+@Composable
+private fun SettingsVideoSwitchRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String? = null,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val palette = LocalAbirPalette.current
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 58.dp)
+            .clickable(
+                interactionSource = interaction,
+                indication = androidx.compose.material3.ripple(),
+                role = Role.Switch
+            ) {
+                performTapVibration(context, haptics)
+                onCheckedChange(!checked)
+            }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = palette.textPrimary,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+                color = palette.textPrimary
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        SettingsPillSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange
+        )
+    }
+}
+
+@Composable
+private fun SettingsPillSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val palette = LocalAbirPalette.current
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val progress by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.72f,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "settingsPillSwitch"
+    )
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) {
+            Color(0xFF22C55E)
+        } else if (palette.isDark) {
+            Color(0xFF34343B)
+        } else {
+            Color(0xFFD0D5E0)
+        },
+        animationSpec = tween(180),
+        label = "settingsPillTrack"
+    )
+
+    Box(
+        modifier = Modifier
+            .defaultMinSize(minWidth = 50.dp, minHeight = 48.dp)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Switch
+            ) {
+                performTapVibration(context, haptics)
+                onCheckedChange(!checked)
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .width(50.dp)
+                .height(28.dp)
+                .clip(CircleShape)
+                .background(trackColor)
+                .padding(horizontal = 3.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset((progress * 22.dp.toPx()).roundToInt(), 0) }
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(Color.White)
+            )
+        }
     }
 }
 
@@ -1107,158 +1381,6 @@ private fun CircularAccentColorWheel(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("settings_color_brightness_slider")
-        )
-    }
-}
-
-@Composable
-private fun SettingsSwitchRow(
-    title: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    val palette = LocalAbirPalette.current
-    val context = LocalContext.current
-    val haptics = LocalHapticFeedback.current
-    val interaction = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(18.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .accentGlowHalo(
-                glowColor = palette.accentGlow.copy(alpha = palette.accentGlow.alpha * 0.65f),
-                enabled = checked,
-                cornerRadius = 18.dp,
-                spread = 3.dp
-            )
-            .springPressScale(interaction, pressedScale = 0.98f)
-            .clip(shape)
-            .background(
-                if (checked) {
-                    Brush.horizontalGradient(
-                        listOf(
-                            palette.accentContainer.copy(alpha = (palette.accentContainer.alpha + 0.04f).coerceAtMost(0.28f)),
-                            palette.glassSurface
-                        )
-                    )
-                } else {
-                    Brush.verticalGradient(
-                        listOf(
-                            palette.glassSurfaceElevated.copy(alpha = 0.72f),
-                            palette.glassSurface.copy(alpha = 0.68f)
-                        )
-                    )
-                }
-            )
-            .border(
-                width = 0.95.dp,
-                brush = Brush.verticalGradient(
-                    if (checked) {
-                        listOf(
-                            Color.White.copy(alpha = if (palette.isDark) 0.44f else 0.95f),
-                            palette.accent.copy(alpha = 0.42f)
-                        )
-                    } else {
-                        listOf(
-                            palette.glassHighlight.copy(alpha = if (palette.isDark) 0.45f else 0.9f),
-                            palette.glassBorder
-                        )
-                    }
-                ),
-                shape = shape
-            )
-            .clickable(
-                interactionSource = interaction,
-                indication = androidx.compose.material3.ripple()
-            ) {
-                performTapVibration(context, haptics)
-                onCheckedChange(!checked)
-            }
-            .padding(horizontal = 14.dp, vertical = 6.dp)
-            .defaultMinSize(minHeight = 48.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = palette.textPrimary,
-            modifier = Modifier.weight(1f)
-        )
-        Spacer(modifier = Modifier.width(10.dp))
-        LiquidGlassToggle(
-            checked = checked,
-            onCheckedChange = onCheckedChange
-        )
-    }
-}
-
-@Composable
-private fun SettingsActionRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    title: String,
-    badgeGradient: List<Color>,
-    onClick: () -> Unit
-) {
-    val palette = LocalAbirPalette.current
-    val context = LocalContext.current
-    val haptics = LocalHapticFeedback.current
-    val interaction = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(18.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .accentGlowHalo(
-                glowColor = palette.accentGlow.copy(alpha = palette.accentGlow.alpha * 0.45f),
-                cornerRadius = 18.dp,
-                spread = 3.dp
-            )
-            .springPressScale(interaction, pressedScale = 0.975f)
-            .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        palette.glassSurfaceElevated.copy(alpha = 0.78f),
-                        palette.glassSurface.copy(alpha = 0.72f)
-                    )
-                )
-            )
-            .border(
-                width = 0.95.dp,
-                brush = Brush.verticalGradient(
-                    listOf(
-                        palette.glassHighlight.copy(alpha = if (palette.isDark) 0.48f else 0.95f),
-                        palette.glassBorder
-                    )
-                ),
-                shape = shape
-            )
-            .clickable(
-                interactionSource = interaction,
-                indication = androidx.compose.material3.ripple()
-            ) {
-                performTapVibration(context, haptics)
-                onClick()
-            }
-            .padding(horizontal = 14.dp, vertical = 10.dp)
-            .defaultMinSize(minHeight = 48.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        SettingsBadgeIcon(icon = icon, gradient = badgeGradient)
-        Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = palette.textPrimary,
-            modifier = Modifier.weight(1f)
-        )
-        Icon(
-            imageVector = AbirIcons.ChevronRight,
-            contentDescription = null,
-            tint = palette.accent,
-            modifier = Modifier.size(20.dp)
         )
     }
 }

@@ -30,6 +30,8 @@ import com.example.data.update.AppUpdateInfo
 import com.example.data.update.AppUpdateManager
 import com.example.data.update.AppUpdateUiState
 import com.example.data.update.UpdateCheckOutcome
+import com.example.data.update.UpdateCheckScheduler
+import com.example.data.update.UpdateNotificationHelper
 import com.example.BuildConfig
 import com.example.model.ActiveVideoRequest
 import com.example.model.AlbumSummary
@@ -209,6 +211,65 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val downloads: StateFlow<List<DownloadItemEntity>> = repository.downloads
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val recentAudioInfo: StateFlow<Pair<String?, String?>> = combine(
+        audioPlaybackState.map { st -> if (st.isBackgroundVideo) null else st.currentTrack }.distinctUntilChanged(),
+        settings.map { it.lastAudioUri to it.lastAudioArtworkUri }.distinctUntilChanged(),
+        audioTracks,
+        favoriteTracks,
+        downloads,
+        repository.recentAudioProgress
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val activeTrack = values[0] as AudioTrack?
+        @Suppress("UNCHECKED_CAST")
+        val lastPrefs = values[1] as Pair<String?, String?>
+        @Suppress("UNCHECKED_CAST")
+        val tracks = values[2] as List<AudioTrack>
+        @Suppress("UNCHECKED_CAST")
+        val favs = values[3] as List<AudioTrack>
+        @Suppress("UNCHECKED_CAST")
+        val dlItems = values[4] as List<DownloadItemEntity>
+        @Suppress("UNCHECKED_CAST")
+        val recentProgress = values[5] as List<PlaybackProgressEntity>
+
+        fun resolveArtForUri(uri: String?): Pair<String?, String?>? {
+            if (uri.isNullOrBlank()) return null
+            tracks.firstOrNull { it.uri == uri }?.let { return it.artworkUri to it.title }
+            favs.firstOrNull { it.uri == uri }?.let { return it.artworkUri to it.title }
+            dlItems.firstOrNull { it.localUri == uri }?.let { item ->
+                val art = item.localArtworkPath
+                    ?.takeIf { File(it).exists() }
+                    ?.let { Uri.fromFile(File(it)).toString() }
+                    ?: item.thumbnailUrl
+                return art to item.title
+            }
+            return null
+        }
+
+        val fallbackArtPair = resolveArtForUri(lastPrefs.first)?.takeIf { !it.first.isNullOrBlank() }
+            ?: lastPrefs.second?.takeIf { it.isNotBlank() }?.let { it to "Recently Played" }
+            ?: recentProgress.firstNotNullOfOrNull { entry ->
+                resolveArtForUri(entry.mediaUri)?.takeIf { !it.first.isNullOrBlank() }
+            }
+
+        if (activeTrack != null) {
+            val resolved = activeTrack.artworkUri?.takeIf { it.isNotBlank() }
+                ?: resolveArtForUri(activeTrack.uri)?.first?.takeIf { it.isNotBlank() }
+                ?: fallbackArtPair?.first
+            resolved to activeTrack.title
+        } else {
+            val fromPrefs = resolveArtForUri(lastPrefs.first)
+            if (fromPrefs != null && !fromPrefs.first.isNullOrBlank()) {
+                fromPrefs
+            } else if (!lastPrefs.second.isNullOrBlank()) {
+                lastPrefs.second to (fromPrefs?.second ?: "Recently Played")
+            } else {
+                fallbackArtPair ?: (fromPrefs ?: (null to null))
+            }
+        }
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null to null)
+
     val activeDownloadCount: StateFlow<Int> = repository.downloads
         .map { list ->
             list.count {
@@ -321,6 +382,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }
+        }
+
+        // Persist the most recently played music track & artwork across restarts
+        viewModelScope.launch {
+            audioPlaybackState
+                .map { st -> if (st.isBackgroundVideo) null else st.currentTrack }
+                .distinctUntilChanged { a, b -> a?.uri == b?.uri && a?.artworkUri == b?.artworkUri }
+                .collect { track ->
+                    if (track != null) {
+                        val pos = audioPlaybackState.value.positionMs
+                        repository.saveLastAudioPlayback(track.uri, pos, track.artworkUri)
+                    }
+                }
         }
 
         // Periodically persist per-track audio position (never auto-opens on app launch)
@@ -1715,7 +1789,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setAutoCheckUpdates(enabled: Boolean) {
-        viewModelScope.launch { repository.updateAutoCheckUpdates(enabled) }
+        viewModelScope.launch {
+            repository.updateAutoCheckUpdates(enabled)
+            UpdateCheckScheduler.syncSchedule(app, enabled)
+            if (enabled && _appUpdateState.value is AppUpdateUiState.Idle) {
+                checkForUpdates(manual = false)
+            }
+        }
+    }
+
+    fun markUpdateNotificationPrompted() {
+        viewModelScope.launch { repository.updateNotificationPrompted(true) }
+    }
+
+    fun handleNotificationUpdateLaunch(autoDownload: Boolean) {
+        UpdateNotificationHelper.cancelUpdateNotification(app)
+        val current = _appUpdateState.value
+        if (current is AppUpdateUiState.UpdateAvailable && autoDownload) {
+            downloadAndInstallUpdate()
+        } else {
+            checkForUpdates(manual = true, autoDownloadOnFound = autoDownload)
+        }
     }
 
     fun setSnowfallOnRefresh(enabled: Boolean) {
@@ -1726,7 +1820,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiMessage.value = msg
     }
 
-    fun checkForUpdates(manual: Boolean = true, overrideUrl: String? = null) {
+    fun checkForUpdates(
+        manual: Boolean = true,
+        overrideUrl: String? = null,
+        autoDownloadOnFound: Boolean = false
+    ) {
         val rawUrl = (overrideUrl ?: settings.value.updateManifestUrl).trim()
         if (rawUrl.isEmpty()) {
             if (manual) {
@@ -1749,13 +1847,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             ).onSuccess { outcome ->
                 when (outcome) {
                     is UpdateCheckOutcome.UpdateFound -> {
+                        UpdateNotificationHelper.cancelUpdateNotification(app)
+                        repository.updateLastNotifiedUpdateKey(
+                            UpdateNotificationHelper.buildVersionKey(outcome.info)
+                        )
                         _appUpdateState.value = AppUpdateUiState.UpdateAvailable(
                             info = outcome.info,
                             currentVersionName = BuildConfig.VERSION_NAME,
                             currentVersionCode = BuildConfig.VERSION_CODE
                         )
+                        if (autoDownloadOnFound) {
+                            downloadAndInstallUpdate()
+                        }
                     }
                     is UpdateCheckOutcome.AlreadyLatest -> {
+                        UpdateNotificationHelper.cancelUpdateNotification(app)
+                        repository.updateLastNotifiedUpdateKey(null)
                         if (manual) {
                             _appUpdateState.value = AppUpdateUiState.UpToDate(
                                 outcome.currentVersionName,

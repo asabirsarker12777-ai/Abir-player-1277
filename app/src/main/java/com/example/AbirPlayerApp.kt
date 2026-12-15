@@ -16,11 +16,14 @@ import com.example.data.mediastore.MediaStoreScanner
 import com.example.data.mediastore.VideoThumbnailFetcher
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.MediaRepository
+import com.example.data.update.UpdateCheckScheduler
+import com.example.data.update.UpdateNotificationHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class AbirPlayerApp : Application(), ImageLoaderFactory {
@@ -42,6 +45,11 @@ class AbirPlayerApp : Application(), ImageLoaderFactory {
             prefs = prefs,
             downloadManager = downloadManager
         )
+        UpdateNotificationHelper.createNotificationChannel(this)
+        appScope.launch {
+            val initialSettings = prefs.settingsFlow.first()
+            UpdateCheckScheduler.syncSchedule(this@AbirPlayerApp, initialSettings.autoCheckUpdates)
+        }
         appScope.launch {
             repository.completedAudioEvents.collectLatest {
                 val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

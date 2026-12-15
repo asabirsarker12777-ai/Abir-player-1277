@@ -121,6 +121,8 @@ fun HomeScreen(
     videoCount: Int,
     streamCount: Int,
     activeDownloadCount: Int = 0,
+    recentAudioArtworkUri: String? = null,
+    recentAudioTitle: String? = null,
     isTabVisible: Boolean = true,
     isRefreshing: Boolean,
     recentVideos: List<PlaybackProgressEntity>,
@@ -272,14 +274,42 @@ fun HomeScreen(
                                     } else 0f
                                 }
                         ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.ic_abir_app_logo),
-                                contentDescription = "ABIR PLAYER Hero",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
+                            val fallbackPainter = painterResource(id = R.drawable.ic_abir_app_logo)
+                            val baseArtUri = recentAudioArtworkUri?.takeIf { it.isNotBlank() }
+                            if (baseArtUri != null) {
+                                val baseArtRequest = remember(baseArtUri) {
+                                    ImageRequest.Builder(context)
+                                        .data(baseArtUri)
+                                        .size(720, 640)
+                                        .allowRgb565(true)
+                                        .memoryCachePolicy(CachePolicy.ENABLED)
+                                        .diskCachePolicy(CachePolicy.ENABLED)
+                                        .crossfade(false)
+                                        .build()
+                                }
+                                AsyncImage(
+                                    model = baseArtRequest,
+                                    contentDescription = recentAudioTitle ?: "Recently Played",
+                                    placeholder = fallbackPainter,
+                                    error = fallbackPainter,
+                                    fallback = fallbackPainter,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .testTag("home_hero_background_art")
+                                )
+                            } else {
+                                Image(
+                                    painter = fallbackPainter,
+                                    contentDescription = "ABIR PLAYER Hero",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .testTag("home_hero_background_art")
+                                )
+                            }
                             val artUri = slide.artworkUri
-                            if (!artUri.isNullOrBlank()) {
+                            if (!artUri.isNullOrBlank() && artUri != baseArtUri) {
                                 val heroArtRequest = remember(artUri) {
                                     ImageRequest.Builder(context)
                                         .data(artUri)
@@ -353,7 +383,8 @@ fun HomeScreen(
                                 .clickable {
                                     performTapVibration(context, haptics)
                                     onNavigateTab(MainTab.MUSIC)
-                                },
+                                }
+                                .testTag("home_app_logo"),
                             contentAlignment = Alignment.Center
                         ) {
                             Image(
@@ -361,7 +392,7 @@ fun HomeScreen(
                                 contentDescription = "ABIR PLAYER",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .fillMaxSize()
                                     .clip(CircleShape)
                             )
                         }

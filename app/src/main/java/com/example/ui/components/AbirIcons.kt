@@ -1301,4 +1301,122 @@ object AbirIcons {
             lineTo(10.7f, 6.7f); curveTo(10.32f, 6.32f, 9.68f, 6.32f, 9.29f, 6.71f); close()
         }
     }
+
+    val Contrast by lazy {
+        vec("Contrast") {
+            moveTo(12f, 2f)
+            curveTo(6.48f, 2f, 2f, 6.48f, 2f, 12f)
+            curveTo(2f, 17.52f, 6.48f, 22f, 12f, 22f)
+            curveTo(17.52f, 22f, 22f, 17.52f, 22f, 12f)
+            curveTo(22f, 6.48f, 17.52f, 2f, 12f, 2f); close()
+            moveTo(12f, 20f)
+            lineTo(12f, 4f)
+            curveTo(16.41f, 4f, 20f, 7.59f, 20f, 12f)
+            curveTo(20f, 16.41f, 16.41f, 20f, 12f, 20f); close()
+        }
+    }
+
+    val Sparkles by lazy {
+        vec("Sparkles") {
+            moveTo(19f, 9f); lineTo(20.25f, 6.25f); lineTo(23f, 5f); lineTo(20.25f, 3.75f)
+            lineTo(19f, 1f); lineTo(17.75f, 3.75f); lineTo(15f, 5f); lineTo(17.75f, 6.25f); close()
+            moveTo(11.5f, 9.5f); lineTo(9f, 4f); lineTo(6.5f, 9.5f); lineTo(1f, 12f)
+            lineTo(6.5f, 14.5f); lineTo(9f, 20f); lineTo(11.5f, 14.5f); lineTo(17f, 12f); close()
+            moveTo(19f, 15f); lineTo(17.75f, 17.75f); lineTo(15f, 19f); lineTo(17.75f, 20.25f)
+            lineTo(19f, 23f); lineTo(20.25f, 20.25f); lineTo(23f, 19f); lineTo(20.25f, 17.75f); close()
+        }
+    }
+
+    val GridView by lazy {
+        vec("GridView") {
+            moveTo(4f, 4f); lineTo(10.5f, 4f); lineTo(10.5f, 10.5f); lineTo(4f, 10.5f); close()
+            moveTo(13.5f, 4f); lineTo(20f, 4f); lineTo(20f, 10.5f); lineTo(13.5f, 10.5f); close()
+            moveTo(4f, 13.5f); lineTo(10.5f, 13.5f); lineTo(10.5f, 20f); lineTo(4f, 20f); close()
+            moveTo(13.5f, 13.5f); lineTo(20f, 13.5f); lineTo(20f, 20f); lineTo(13.5f, 20f); close()
+        }
+    }
+
+    val InfoOutline by lazy {
+        vec("InfoOutline") {
+            moveTo(11f, 7f); lineTo(13f, 7f); lineTo(13f, 9f); lineTo(11f, 9f); close()
+            moveTo(11f, 11f); lineTo(13f, 11f); lineTo(13f, 17f); lineTo(11f, 17f); close()
+            moveTo(12f, 2f); curveTo(6.48f, 2f, 2f, 6.48f, 2f, 12f)
+            curveTo(2f, 17.52f, 6.48f, 22f, 12f, 22f)
+            curveTo(17.52f, 22f, 22f, 17.52f, 22f, 12f)
+            curveTo(22f, 6.48f, 17.52f, 2f, 12f, 2f); close()
+            moveTo(12f, 20f); curveTo(7.59f, 20f, 4f, 16.41f, 4f, 12f)
+            curveTo(4f, 7.59f, 7.59f, 4f, 12f, 4f)
+            curveTo(16.41f, 4f, 20f, 7.59f, 20f, 12f)
+            curveTo(20f, 16.41f, 16.41f, 20f, 12f, 20f); close()
+        }
+    }
+
+    val SystemUpdate by lazy {
+        vec("SystemUpdate") {
+            moveTo(12f, 2f); curveTo(6.48f, 2f, 2f, 6.48f, 2f, 12f)
+            curveTo(2f, 17.52f, 6.48f, 22f, 12f, 22f)
+            curveTo(17.52f, 22f, 22f, 17.52f, 22f, 12f)
+            curveTo(22f, 6.48f, 17.52f, 2f, 12f, 2f); close()
+            moveTo(12f, 20f); curveTo(7.59f, 20f, 4f, 16.41f, 4f, 12f)
+            curveTo(4f, 7.59f, 7.59f, 4f, 12f, 4f)
+            curveTo(16.41f, 4f, 20f, 7.59f, 20f, 12f)
+            curveTo(20f, 16.41f, 16.41f, 20f, 12f, 20f); close()
+            moveTo(13f, 12f); lineTo(16f, 12f); lineTo(12f, 8f); lineTo(8f, 12f)
+            lineTo(11f, 12f); lineTo(11f, 16f); lineTo(13f, 16f); close()
+        }
+    }
+
+    val Swipe by lazy {
+        vec("Swipe") {
+            moveTo(7f, 15f); lineTo(2.5f, 10.5f); lineTo(7f, 6f); lineTo(8.41f, 7.41f)
+            lineTo(6.33f, 9.5f); lineTo(17.67f, 9.5f); lineTo(15.59f, 7.41f); lineTo(17f, 6f)
+            lineTo(21.5f, 10.5f); lineTo(17f, 15f); lineTo(15.59f, 13.59f)
+            lineTo(17.67f, 11.5f); lineTo(6.33f, 11.5f); lineTo(8.41f, 13.59f); close()
+            moveTo(6f, 17f); lineTo(18f, 17f); lineTo(18f, 19f); lineTo(6f, 19f); close()
+        }
+    }
+
+    val Facebook by lazy {
+        vec("Facebook") {
+            moveTo(22f, 12f)
+            curveTo(22f, 6.48f, 17.52f, 2f, 12f, 2f)
+            curveTo(6.48f, 2f, 2f, 6.48f, 2f, 12f)
+            curveTo(2f, 16.84f, 5.44f, 20.87f, 10f, 21.8f)
+            lineTo(10f, 15f)
+            lineTo(8f, 15f)
+            lineTo(8f, 12f)
+            lineTo(10f, 12f)
+            lineTo(10f, 9.5f)
+            curveTo(10f, 7.57f, 11.57f, 6f, 13.5f, 6f)
+            lineTo(16f, 6f)
+            lineTo(16f, 9f)
+            lineTo(14f, 9f)
+            curveTo(13.45f, 9f, 13f, 9.45f, 13f, 10f)
+            lineTo(13f, 12f)
+            lineTo(16f, 12f)
+            lineTo(15.5f, 15f)
+            lineTo(13f, 15f)
+            lineTo(13f, 21.95f)
+            curveTo(18.05f, 21.45f, 22f, 17.19f, 22f, 12f)
+            close()
+        }
+    }
+
+    val Gmail by lazy {
+        vec("Gmail") {
+            moveTo(20f, 4f); lineTo(4f, 4f)
+            curveTo(2.9f, 4f, 2f, 4.9f, 2f, 6f)
+            lineTo(2f, 18f)
+            curveTo(2f, 19.1f, 2.9f, 20f, 4f, 20f)
+            lineTo(20f, 20f)
+            curveTo(21.1f, 20f, 22f, 19.1f, 22f, 18f)
+            lineTo(22f, 6f)
+            curveTo(22f, 4.9f, 21.1f, 4f, 20f, 4f); close()
+            moveTo(20f, 18f); lineTo(18f, 18f); lineTo(18f, 9.2f)
+            lineTo(12f, 13.5f); lineTo(6f, 9.2f); lineTo(6f, 18f)
+            lineTo(4f, 18f); lineTo(4f, 6f); lineTo(5.2f, 6f)
+            lineTo(12f, 11.25f); lineTo(18.8f, 6f); lineTo(20f, 6f)
+            lineTo(20f, 18f); close()
+        }
+    }
 }

@@ -93,6 +93,7 @@ class MediaRepository(
     val streamPlaylists: Flow<List<StreamPlaylistWithItems>> = dao.observeStreamPlaylists()
     val xtreamServers: Flow<List<XtreamServerEntity>> = dao.observeXtreamServers()
     val recentVideoProgress: Flow<List<PlaybackProgressEntity>> = dao.observeRecentVideos()
+    val recentAudioProgress: Flow<List<PlaybackProgressEntity>> = dao.observeAudioProgress()
     val audioProgressMap: Flow<Map<String, Long>> = dao.observeAudioProgress()
         .map { list -> list.associate { it.mediaUri to it.positionMs } }
         .distinctUntilChanged()
@@ -653,7 +654,8 @@ class MediaRepository(
         prefs.setPrivateSecurityRecovery(question, answerHash)
     suspend fun updateMusicSort(field: SortField, ascending: Boolean) = prefs.setMusicSort(field, ascending)
     suspend fun updateVideoSort(field: SortField, ascending: Boolean) = prefs.setVideoSort(field, ascending)
-    suspend fun saveLastAudioPlayback(uri: String, positionMs: Long) = prefs.saveLastAudioPlayback(uri, positionMs)
+    suspend fun saveLastAudioPlayback(uri: String, positionMs: Long, artworkUri: String? = null) =
+        prefs.saveLastAudioPlayback(uri, positionMs, artworkUri)
     suspend fun saveLastVideoPlayback(uri: String, title: String, positionMs: Long, isStream: Boolean) =
         prefs.saveLastVideoPlayback(uri, title, positionMs, isStream)
     suspend fun updateManifestUrl(url: String) = prefs.setUpdateManifestUrl(url)
@@ -661,6 +663,8 @@ class MediaRepository(
     suspend fun updateSnowfallOnRefresh(enabled: Boolean) = prefs.setSnowfallOnRefresh(enabled)
     suspend fun updateDownloaderServerUrl(url: String) = prefs.setDownloaderServerUrl(url)
     suspend fun updateManageMediaPromptShown(shown: Boolean) = prefs.setManageMediaPromptShown(shown)
+    suspend fun updateLastNotifiedUpdateKey(key: String?) = prefs.setLastNotifiedUpdateKey(key)
+    suspend fun updateNotificationPrompted(prompted: Boolean) = prefs.setUpdateNotificationPrompted(prompted)
 
     companion object {
         private val ATTR_LOGO_REGEX = Regex("""tvg-logo\s*=\s*"([^"]*)"""", RegexOption.IGNORE_CASE)

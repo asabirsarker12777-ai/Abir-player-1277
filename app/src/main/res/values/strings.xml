@@ -8,4 +8,6 @@
     <string name="playback_channel_description">Controls and status for active audio playback</string>
     <string name="downloads_channel_name">Downloads</string>
     <string name="downloads_channel_description">Progress and controls for background media downloads</string>
+    <string name="updates_channel_name">App Updates</string>
+    <string name="updates_channel_description">Notifications when a new version of ABIR PLAYER is available</string>
 </resources>

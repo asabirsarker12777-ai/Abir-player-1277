@@ -48,6 +48,7 @@ data class PlayerSettings(
     val videoSortAscending: Boolean = false,
     val lastMediaType: String? = null, // AUDIO or VIDEO
     val lastAudioUri: String? = null,
+    val lastAudioArtworkUri: String? = null,
     val lastAudioPositionMs: Long = 0L,
     val lastVideoUri: String? = null,
     val lastVideoTitle: String? = null,
@@ -55,6 +56,8 @@ data class PlayerSettings(
     val lastVideoIsStream: Boolean = false,
     val updateManifestUrl: String = AppUpdateManager.DEFAULT_UPDATE_SOURCE_URL,
     val autoCheckUpdates: Boolean = true,
+    val lastNotifiedUpdateKey: String? = null,
+    val updateNotificationPrompted: Boolean = false,
     val snowfallOnRefresh: Boolean = true,
     val downloaderServerUrl: String = MediaDownloadManager.API_BASE_URL,
     val manageMediaPromptShown: Boolean = false
@@ -89,6 +92,7 @@ class UserPreferencesRepository(private val context: Context) {
         val VIDEO_SORT_ASC = booleanPreferencesKey("video_sort_asc")
         val LAST_MEDIA_TYPE = stringPreferencesKey("last_media_type")
         val LAST_AUDIO_URI = stringPreferencesKey("last_audio_uri")
+        val LAST_AUDIO_ARTWORK_URI = stringPreferencesKey("last_audio_artwork_uri")
         val LAST_AUDIO_POSITION = longPreferencesKey("last_audio_position")
         val LAST_VIDEO_URI = stringPreferencesKey("last_video_uri")
         val LAST_VIDEO_TITLE = stringPreferencesKey("last_video_title")
@@ -96,6 +100,8 @@ class UserPreferencesRepository(private val context: Context) {
         val LAST_VIDEO_IS_STREAM = booleanPreferencesKey("last_video_is_stream")
         val UPDATE_MANIFEST_URL = stringPreferencesKey("update_manifest_url")
         val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+        val LAST_NOTIFIED_UPDATE_KEY = stringPreferencesKey("last_notified_update_key")
+        val UPDATE_NOTIFICATION_PROMPTED = booleanPreferencesKey("update_notification_prompted")
         val SNOWFALL_ON_REFRESH = booleanPreferencesKey("snowfall_on_refresh")
         val DOWNLOADER_SERVER_URL = stringPreferencesKey("downloader_server_url")
         val MANAGE_MEDIA_PROMPT_SHOWN = booleanPreferencesKey("manage_media_prompt_shown")
@@ -152,6 +158,7 @@ class UserPreferencesRepository(private val context: Context) {
             videoSortAscending = prefs[Keys.VIDEO_SORT_ASC] ?: false,
             lastMediaType = prefs[Keys.LAST_MEDIA_TYPE],
             lastAudioUri = prefs[Keys.LAST_AUDIO_URI],
+            lastAudioArtworkUri = prefs[Keys.LAST_AUDIO_ARTWORK_URI],
             lastAudioPositionMs = prefs[Keys.LAST_AUDIO_POSITION] ?: 0L,
             lastVideoUri = prefs[Keys.LAST_VIDEO_URI],
             lastVideoTitle = prefs[Keys.LAST_VIDEO_TITLE],
@@ -168,6 +175,8 @@ class UserPreferencesRepository(private val context: Context) {
                 }
                 ?: AppUpdateManager.DEFAULT_UPDATE_SOURCE_URL,
             autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
+            lastNotifiedUpdateKey = prefs[Keys.LAST_NOTIFIED_UPDATE_KEY],
+            updateNotificationPrompted = prefs[Keys.UPDATE_NOTIFICATION_PROMPTED] ?: false,
             snowfallOnRefresh = prefs[Keys.SNOWFALL_ON_REFRESH] ?: true,
             downloaderServerUrl = prefs[Keys.DOWNLOADER_SERVER_URL]?.takeIf { it.isNotBlank() }
                 ?: MediaDownloadManager.API_BASE_URL,
@@ -290,10 +299,13 @@ class UserPreferencesRepository(private val context: Context) {
         }
     }
 
-    suspend fun saveLastAudioPlayback(uri: String, positionMs: Long) {
+    suspend fun saveLastAudioPlayback(uri: String, positionMs: Long, artworkUri: String? = null) {
         context.dataStore.edit {
             it[Keys.LAST_MEDIA_TYPE] = "AUDIO"
             it[Keys.LAST_AUDIO_URI] = uri
+            if (!artworkUri.isNullOrBlank()) {
+                it[Keys.LAST_AUDIO_ARTWORK_URI] = artworkUri
+            }
             it[Keys.LAST_AUDIO_POSITION] = positionMs
         }
     }
@@ -340,5 +352,20 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setManageMediaPromptShown(shown: Boolean) {
         context.dataStore.edit { it[Keys.MANAGE_MEDIA_PROMPT_SHOWN] = shown }
+    }
+
+    suspend fun setLastNotifiedUpdateKey(key: String?) {
+        context.dataStore.edit {
+            val clean = key?.trim().orEmpty()
+            if (clean.isEmpty()) {
+                it.remove(Keys.LAST_NOTIFIED_UPDATE_KEY)
+            } else {
+                it[Keys.LAST_NOTIFIED_UPDATE_KEY] = clean
+            }
+        }
+    }
+
+    suspend fun setUpdateNotificationPrompted(prompted: Boolean) {
+        context.dataStore.edit { it[Keys.UPDATE_NOTIFICATION_PROMPTED] = prompted }
     }
 }

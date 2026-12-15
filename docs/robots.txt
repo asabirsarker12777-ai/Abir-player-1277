@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://asabirsarker12777-ai.github.io/Abir-player-1277/sitemap.xml

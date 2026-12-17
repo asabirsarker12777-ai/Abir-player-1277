@@ -65,6 +65,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -172,6 +173,23 @@ fun Modifier.springPressScale(
     }
 }
 
+fun Modifier.tvFocusOutline(
+    cornerRadius: Dp = 18.dp,
+    borderWidth: Dp = 2.dp
+): Modifier = composed {
+    val palette = LocalAbirPalette.current
+    var focused by remember { mutableStateOf(false) }
+    this
+        .onFocusChanged { focused = it.isFocused }
+        .then(
+            if (focused) {
+                Modifier.border(borderWidth, palette.secondaryAccent, RoundedCornerShape(cornerRadius))
+            } else {
+                Modifier
+            }
+        )
+}
+
 enum class MainTab(
     val label: String,
     val icon: ImageVector,
@@ -206,19 +224,18 @@ fun LiquidGlassCard(
         Brush.verticalGradient(
             colors = when {
                 borderAccentColor != null -> listOf(
-                    resolvedAccent.copy(alpha = 0.62f),
-                    palette.glassHighlight.copy(alpha = if (palette.isDark) 0.34f else 0.85f),
-                    resolvedAccent.copy(alpha = 0.30f)
+                    resolvedAccent.copy(alpha = 0.56f),
+                    palette.divider,
+                    resolvedAccent.copy(alpha = 0.24f)
                 )
                 highlighted -> listOf(
-                    palette.accent.copy(alpha = 0.78f),
-                    palette.glassHighlight.copy(alpha = if (palette.isDark) 0.38f else 0.90f),
+                    palette.accent.copy(alpha = 0.68f),
+                    palette.divider,
                     palette.glassBorderAccent
                 )
                 else -> listOf(
                     palette.glassHighlight,
-                    palette.glassBorder,
-                    palette.glassBorder.copy(alpha = if (palette.isDark) 0.35f else 0.65f)
+                    palette.divider
                 )
             }
         )
@@ -228,7 +245,7 @@ fun LiquidGlassCard(
             colors = when {
                 !gradientColors.isNullOrEmpty() -> gradientColors
                 highlighted -> listOf(
-                    palette.accentContainer.copy(alpha = (palette.accentContainer.alpha + 0.08f).coerceAtMost(0.42f)),
+                    palette.accentContainer.copy(alpha = (palette.accentContainer.alpha + 0.06f).coerceAtMost(0.36f)),
                     palette.glassSurfaceElevated,
                     palette.glassSurface
                 )
@@ -243,14 +260,15 @@ fun LiquidGlassCard(
     val glowActive = highlighted || borderAccentColor != null
     val cardModifier = modifier
         .accentGlowHalo(
-            glowColor = resolvedAccent.copy(alpha = if (palette.isDark) 0.20f else 0.12f),
+            glowColor = resolvedAccent.copy(alpha = if (palette.isDark) 0.14f else 0.09f),
             enabled = glowActive,
             cornerRadius = cornerRadius,
-            spread = 5.dp
+            spread = 4.dp
         )
+        .tvFocusOutline(cornerRadius = cornerRadius)
         .clip(shape)
         .background(bgBrush)
-        .border(0.95.dp, borderBrush, shape)
+        .border(1.dp, borderBrush, shape)
         .let { base ->
             when {
                 onLongClick != null -> base.combinedClickable(
@@ -889,48 +907,58 @@ fun GlassBottomNavBar(
         }
     }
 
-    val outerScrimBrush = remember(palette.isDark) {
+    val outerScrimBrush = remember(palette.isDark, palette.background) {
         Brush.verticalGradient(
             listOf(
                 Color.Transparent,
-                Color.Black.copy(alpha = if (palette.isDark) 0.26f else 0.08f)
+                palette.background.copy(alpha = if (palette.isDark) 0.72f else 0.28f)
             )
         )
     }
-    val barShape = remember { RoundedCornerShape(34.dp) }
-    val capsuleBg = remember(palette.isDark) {
+    val barShape = remember { RoundedCornerShape(30.dp) }
+    val capsuleBg = remember(palette.isDark, palette.secondaryBackground, palette.glassSurfaceElevated) {
         if (palette.isDark) {
-            Brush.verticalGradient(listOf(Color(0xA8111116), Color(0xBD060609)))
+            Brush.verticalGradient(
+                listOf(
+                    palette.glassSurfaceElevated.copy(alpha = 0.94f),
+                    palette.secondaryBackground.copy(alpha = 0.97f)
+                )
+            )
         } else {
-            Brush.verticalGradient(listOf(Color(0xE0FFFFFF), Color(0xD4EDF1F8)))
+            Brush.verticalGradient(listOf(Color(0xEBFFFFFF), Color(0xE0EDF1F8)))
         }
     }
-    val capsuleBorderBrush = remember(palette.isDark) {
+    val capsuleBorderBrush = remember(palette.isDark, palette.divider, palette.glassHighlight) {
         Brush.verticalGradient(
             listOf(
-                Color.White.copy(alpha = if (palette.isDark) 0.36f else 0.96f),
-                if (palette.isDark) Color.White.copy(alpha = 0.10f) else Color(0x280B1024),
-                if (palette.isDark) Color.White.copy(alpha = 0.20f) else Color(0x160B1024)
+                palette.glassHighlight,
+                palette.divider
             )
         )
     }
-    val pillShape = remember { RoundedCornerShape(28.dp) }
-    val pillBgBrush = remember(palette.isDark) {
+    val pillShape = remember { RoundedCornerShape(24.dp) }
+    val pillBgBrush = remember(palette.isDark, palette.accent) {
         if (palette.isDark) {
             Brush.verticalGradient(
-                listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.10f))
+                listOf(
+                    palette.accent.copy(alpha = 0.28f),
+                    palette.accent.copy(alpha = 0.14f)
+                )
             )
         } else {
             Brush.verticalGradient(
-                listOf(Color.White.copy(alpha = 0.96f), Color.White.copy(alpha = 0.78f))
+                listOf(
+                    palette.accent.copy(alpha = 0.18f),
+                    palette.accent.copy(alpha = 0.09f)
+                )
             )
         }
     }
-    val pillBorderBrush = remember(palette.isDark) {
+    val pillBorderBrush = remember(palette.isDark, palette.accent) {
         Brush.verticalGradient(
             listOf(
-                Color.White.copy(alpha = if (palette.isDark) 0.62f else 1f),
-                Color.White.copy(alpha = if (palette.isDark) 0.26f else 0.68f)
+                palette.accent.copy(alpha = if (palette.isDark) 0.58f else 0.45f),
+                palette.accent.copy(alpha = if (palette.isDark) 0.20f else 0.18f)
             )
         )
     }
@@ -1097,9 +1125,13 @@ fun GlassBottomNavBar(
                     } else {
                         tab == selectedTab
                     }
-                    val unifiedTint = if (palette.isDark) Color.White else palette.textPrimary
+                    val targetTint = if (highlighted) {
+                        if (palette.isDark) Color.White else palette.accent
+                    } else {
+                        palette.textSecondary
+                    }
                     val contentTint by animateColorAsState(
-                        targetValue = unifiedTint,
+                        targetValue = targetTint,
                         animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
                         label = "navTabTint"
                     )
@@ -1109,6 +1141,7 @@ fun GlassBottomNavBar(
                             .weight(1f)
                             .height(58.dp)
                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .tvFocusOutline(cornerRadius = 24.dp)
                             .clip(pillShape)
                             .combinedClickable(
                                 onClick = {
@@ -1132,7 +1165,7 @@ fun GlassBottomNavBar(
                                 imageVector = tab.icon,
                                 contentDescription = tab.label,
                                 tint = contentTint,
-                                modifier = Modifier.size(26.dp)
+                                modifier = Modifier.size(23.dp)
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
@@ -1167,14 +1200,19 @@ fun AudioMiniPlayerBar(
             (playbackState.positionMs.toFloat() / playbackState.durationMs.toFloat()).coerceIn(0f, 1f)
         } else 0f
     }
-    val darkGradient = remember { listOf(Color(0xB8111218), Color(0xCC060609)) }
+    val darkGradient = remember(palette.glassSurfaceElevated, palette.secondaryBackground) {
+        listOf(
+            palette.glassSurfaceElevated.copy(alpha = 0.96f),
+            palette.secondaryBackground.copy(alpha = 0.98f)
+        )
+    }
 
     LiquidGlassCard(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp)
             .testTag("audio_mini_player"),
-        cornerRadius = 24.dp,
+        cornerRadius = 20.dp,
         gradientColors = if (palette.isDark) darkGradient else null,
         onClick = onExpand
     ) {
@@ -1182,7 +1220,7 @@ fun AudioMiniPlayerBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ArtworkThumbnail(
@@ -1217,30 +1255,31 @@ fun AudioMiniPlayerBar(
                         Icon(
                             imageVector = AbirIcons.VideoLibrary,
                             contentDescription = "Return to Video",
-                            tint = palette.accent
+                            tint = palette.secondaryAccent
                         )
                     }
                 }
                 IconButton(
                     onClick = onTogglePlayPause,
                     modifier = Modifier
-                        .size(44.dp)
-                        .accentGlowHalo(
-                            glowColor = palette.accentGlow,
-                            cornerRadius = 22.dp,
-                            spread = 4.dp
-                        )
-                        .clip(CircleShape)
-                        .background(palette.accent)
+                        .size(48.dp)
                         .testTag("mini_player_play_pause")
                 ) {
-                    Icon(
-                        imageVector = if (playbackState.isPlaying) AbirIcons.Pause else AbirIcons.PlayArrow,
-                        contentDescription = if (playbackState.isPlaying) "Pause" else "Play",
-                        tint = palette.onAccent
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(palette.accent),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (playbackState.isPlaying) AbirIcons.Pause else AbirIcons.PlayArrow,
+                            contentDescription = if (playbackState.isPlaying) "Pause" else "Play",
+                            tint = palette.onAccent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
-                Spacer(modifier = Modifier.width(2.dp))
                 IconButton(
                     onClick = onNext,
                     modifier = Modifier.testTag("mini_player_next")
@@ -1256,9 +1295,9 @@ fun AudioMiniPlayerBar(
                 progress = { progress },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.dp),
+                    .height(2.5.dp),
                 color = palette.accent,
-                trackColor = palette.textSecondary.copy(alpha = 0.16f)
+                trackColor = palette.divider
             )
         }
     }

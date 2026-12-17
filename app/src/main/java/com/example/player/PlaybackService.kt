@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.media.AudioManager
+import android.media.audiofx.Equalizer
 import android.net.Uri
 import android.os.Bundle
 import androidx.annotation.OptIn
@@ -28,15 +29,25 @@ import com.example.R
 import com.example.data.mediastore.ABIR_AUDIO_ART_SCHEME
 import com.example.data.mediastore.loadAudioArtworkBitmap
 import com.example.data.network.NetworkHttpClient
+import com.example.model.EqualizerBandUi
+import com.example.model.EqualizerUiState
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import java.util.concurrent.Executors
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
     private var exoPlayer: ExoPlayer? = null
+    private var equalizer: Equalizer? = null
+    private var attachedAudioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
+    private var eqEnabledPref: Boolean = false
+    private var eqPendingBandLevels: MutableMap<Int, Short> = mutableMapOf()
+    private var eqPendingPreset: Int? = null
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -57,6 +68,15 @@ class PlaybackService : MediaSessionService() {
             .build()
         exoPlayer = player
 
+        player.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                initEqualizerForSession(audioSessionId)
+            }
+        })
+        if (player.audioSessionId != C.AUDIO_SESSION_ID_UNSET && player.audioSessionId != 0) {
+            initEqualizerForSession(player.audioSessionId)
+        }
+
         val sessionIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -74,6 +94,9 @@ class PlaybackService : MediaSessionService() {
             ): MediaSession.ConnectionResult {
                 val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
                     .add(SessionCommand(ACTION_SET_AUDIO_DEVICE, Bundle.EMPTY))
+                    .add(SessionCommand(ACTION_SET_EQ_ENABLED, Bundle.EMPTY))
+                    .add(SessionCommand(ACTION_SET_EQ_BAND, Bundle.EMPTY))
+                    .add(SessionCommand(ACTION_SET_EQ_PRESET, Bundle.EMPTY))
                     .build()
                 return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                     .setAvailableSessionCommands(sessionCommands)
@@ -86,14 +109,54 @@ class PlaybackService : MediaSessionService() {
                 customCommand: SessionCommand,
                 args: Bundle
             ): ListenableFuture<SessionResult> {
-                if (customCommand.customAction == ACTION_SET_AUDIO_DEVICE) {
-                    val deviceId = args.getInt(EXTRA_DEVICE_ID, -1)
-                    val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                    val targetInfo = if (deviceId > 0) {
-                        audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.id == deviceId }
-                    } else null
-                    exoPlayer?.setPreferredAudioDevice(targetInfo)
-                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                when (customCommand.customAction) {
+                    ACTION_SET_AUDIO_DEVICE -> {
+                        val deviceId = args.getInt(EXTRA_DEVICE_ID, -1)
+                        val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                        val targetInfo = if (deviceId > 0) {
+                            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.id == deviceId }
+                        } else null
+                        exoPlayer?.setPreferredAudioDevice(targetInfo)
+                        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                    }
+                    ACTION_SET_EQ_ENABLED -> {
+                        eqEnabledPref = args.getBoolean(EXTRA_EQ_ENABLED, false)
+                        runCatching { equalizer?.enabled = eqEnabledPref }
+                        publishEqualizerState()
+                        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                    }
+                    ACTION_SET_EQ_BAND -> {
+                        val bandIndex = args.getInt(EXTRA_EQ_BAND_INDEX, -1)
+                        val levelMb = args.getInt(EXTRA_EQ_BAND_LEVEL, 0).toShort()
+                        if (bandIndex >= 0) {
+                            eqPendingPreset = null
+                            eqPendingBandLevels[bandIndex] = levelMb
+                            runCatching {
+                                equalizer?.let { eq ->
+                                    val clamped = levelMb.coerceIn(eq.bandLevelRange[0], eq.bandLevelRange[1])
+                                    eq.setBandLevel(bandIndex.toShort(), clamped)
+                                }
+                            }
+                            publishEqualizerState()
+                        }
+                        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                    }
+                    ACTION_SET_EQ_PRESET -> {
+                        val presetIdx = args.getInt(EXTRA_EQ_PRESET_INDEX, -1)
+                        if (presetIdx >= 0) {
+                            eqPendingPreset = presetIdx
+                            eqPendingBandLevels.clear()
+                            runCatching {
+                                equalizer?.let { eq ->
+                                    eq.usePreset(presetIdx.toShort())
+                                    eq.enabled = true
+                                    eqEnabledPref = true
+                                }
+                            }
+                            publishEqualizerState()
+                        }
+                        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                    }
                 }
                 return super.onCustomCommand(session, controller, customCommand, args)
             }
@@ -112,6 +175,76 @@ class PlaybackService : MediaSessionService() {
         setMediaNotificationProvider(notificationProvider)
     }
 
+    private fun initEqualizerForSession(audioSessionId: Int) {
+        if (audioSessionId == C.AUDIO_SESSION_ID_UNSET || audioSessionId == 0) return
+        if (audioSessionId == attachedAudioSessionId && equalizer != null) {
+            publishEqualizerState()
+            return
+        }
+        runCatching { equalizer?.release() }
+        equalizer = null
+        attachedAudioSessionId = audioSessionId
+
+        val created = runCatching {
+            Equalizer(0, audioSessionId).apply {
+                val preset = eqPendingPreset
+                if (preset != null && preset in 0 until numberOfPresets.toInt()) {
+                    usePreset(preset.toShort())
+                }
+                val range = bandLevelRange
+                eqPendingBandLevels.forEach { (idx, lvl) ->
+                    if (idx in 0 until numberOfBands.toInt()) {
+                        setBandLevel(idx.toShort(), lvl.coerceIn(range[0], range[1]))
+                    }
+                }
+                enabled = eqEnabledPref
+            }
+        }.getOrNull()
+
+        equalizer = created
+        publishEqualizerState()
+    }
+
+    private fun publishEqualizerState() {
+        val eq = equalizer
+        if (eq == null) {
+            _equalizerState.value = EqualizerUiState(isSupported = false)
+            return
+        }
+        val state = runCatching {
+            val numBands = eq.numberOfBands.toInt()
+            if (numBands <= 0) {
+                EqualizerUiState(isSupported = false)
+            } else {
+                val range = eq.bandLevelRange
+                val minLevel = range[0].toInt()
+                val maxLevel = range[1].toInt()
+                val bands = (0 until numBands).map { i ->
+                    EqualizerBandUi(
+                        bandIndex = i,
+                        centerFreqHz = eq.getCenterFreq(i.toShort()) / 1000,
+                        levelMb = eq.getBandLevel(i.toShort()).toInt()
+                    )
+                }
+                val presets = (0 until eq.numberOfPresets.toInt()).map { p ->
+                    eq.getPresetName(p.toShort())
+                }
+                val activePreset = eqPendingPreset ?: runCatching { eq.currentPreset.toInt() }.getOrNull()
+                    ?.takeIf { it in presets.indices } ?: -1
+                EqualizerUiState(
+                    isSupported = true,
+                    isEnabled = eq.enabled,
+                    minLevelMb = minLevel,
+                    maxLevelMb = maxLevel,
+                    bands = bands,
+                    presetNames = presets,
+                    currentPreset = activePreset
+                )
+            }
+        }.getOrDefault(EqualizerUiState(isSupported = false))
+        _equalizerState.value = state
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
         return mediaSession
     }
@@ -124,6 +257,9 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        runCatching { equalizer?.release() }
+        equalizer = null
+        _equalizerState.value = EqualizerUiState(isSupported = false)
         mediaSession?.run {
             player.release()
             release()
@@ -136,6 +272,16 @@ class PlaybackService : MediaSessionService() {
     companion object {
         const val ACTION_SET_AUDIO_DEVICE = "com.abir.player.SET_AUDIO_DEVICE"
         const val EXTRA_DEVICE_ID = "device_id"
+        const val ACTION_SET_EQ_ENABLED = "com.abir.player.SET_EQ_ENABLED"
+        const val EXTRA_EQ_ENABLED = "eq_enabled"
+        const val ACTION_SET_EQ_BAND = "com.abir.player.SET_EQ_BAND"
+        const val EXTRA_EQ_BAND_INDEX = "eq_band_index"
+        const val EXTRA_EQ_BAND_LEVEL = "eq_band_level"
+        const val ACTION_SET_EQ_PRESET = "com.abir.player.SET_EQ_PRESET"
+        const val EXTRA_EQ_PRESET_INDEX = "eq_preset_index"
+
+        private val _equalizerState = MutableStateFlow(EqualizerUiState())
+        val equalizerState: StateFlow<EqualizerUiState> = _equalizerState.asStateFlow()
     }
 
     @OptIn(UnstableApi::class)

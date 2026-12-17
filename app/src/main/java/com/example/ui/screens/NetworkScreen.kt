@@ -51,6 +51,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,7 +59,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -96,8 +96,6 @@ import com.example.ui.components.MultiSelectGlassBar
 import com.example.ui.components.accentGlowHalo
 import com.example.ui.components.performTapVibration
 import com.example.ui.components.rememberBoundaryVibrationState
-import com.example.ui.components.springPressScale
-import com.example.ui.theme.AbirOptionColors
 import com.example.ui.theme.ErrorCoral
 import com.example.ui.theme.LocalAbirPalette
 
@@ -165,6 +163,8 @@ fun NetworkScreen(
     onPlayXtreamStream: (name: String, url: String) -> Unit,
     onOpenDownloads: () -> Unit,
     onShareStream: (name: String, url: String) -> Unit,
+    requestedTabIndex: Int? = null,
+    onConsumeRequestedTab: () -> Unit = {},
     contentBottomPadding: Dp
 ) {
     val palette = LocalAbirPalette.current
@@ -173,6 +173,16 @@ fun NetworkScreen(
 
     var selectedTab by remember { mutableStateOf(NetworkSubTab.STREAMS) }
     var selectedPlaylistId by remember { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(requestedTabIndex) {
+        val req = requestedTabIndex ?: return@LaunchedEffect
+        val target = NetworkSubTab.entries.getOrNull(req)
+        if (target != null) {
+            selectedPlaylistId = null
+            selectedTab = target
+        }
+        onConsumeRequestedTab()
+    }
 
     var streamName by remember { mutableStateOf("") }
     var streamUrl by remember { mutableStateOf("") }
@@ -468,19 +478,18 @@ fun NetworkScreen(
             )
             Spacer(modifier = Modifier.height(6.dp))
         } else if (selectedPlaylist == null) {
-            // Lyrically Radio/Mix Style Top 3 Gradient Bento Mode Cards
+            // UI 2.0 Dark Glass Mode Selector Row
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                NetworkModeBentoCard(
+                NetworkModeGlassCard(
                     title = NetworkSubTab.STREAMS.label,
                     countLabel = "${allVisibleStreams.size} saved",
                     icon = AbirIcons.Link,
                     selected = selectedTab == NetworkSubTab.STREAMS,
-                    gradientColors = listOf(Color(0xFF4F46E5), Color(0xFF8B5CF6)),
                     onClick = {
                         exitMultiSelect()
                         selectedTab = NetworkSubTab.STREAMS
@@ -489,12 +498,11 @@ fun NetworkScreen(
                         .weight(1f)
                         .testTag("network_tab_streams")
                 )
-                NetworkModeBentoCard(
-                    title = NetworkSubTab.PLAYLISTS.label,
+                NetworkModeGlassCard(
+                    title = "IPTV / M3U",
                     countLabel = "${streamPlaylists.size} lists",
-                    icon = AbirIcons.QueueMusic,
+                    icon = AbirIcons.Tv,
                     selected = selectedTab == NetworkSubTab.PLAYLISTS,
-                    gradientColors = listOf(Color(0xFF0072FF), Color(0xFF00C6FF)),
                     onClick = {
                         exitMultiSelect()
                         selectedTab = NetworkSubTab.PLAYLISTS
@@ -503,12 +511,11 @@ fun NetworkScreen(
                         .weight(1f)
                         .testTag("network_tab_playlists")
                 )
-                NetworkModeBentoCard(
+                NetworkModeGlassCard(
                     title = NetworkSubTab.XTREME.label,
                     countLabel = "${xtreamServers.size} servers",
-                    icon = AbirIcons.Language,
+                    icon = AbirIcons.Radio,
                     selected = selectedTab == NetworkSubTab.XTREME,
-                    gradientColors = listOf(Color(0xFFD91E41), Color(0xFF7B2FF7)),
                     onClick = {
                         exitMultiSelect()
                         selectedTab = NetworkSubTab.XTREME
@@ -796,6 +803,53 @@ fun NetworkScreen(
                                 }
                             }
 
+                            if (recentStreams.isNotEmpty() && !isMultiSelectMode) {
+                                item(key = "iptv_recently_watched") {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            text = "Recently Watched",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = palette.textPrimary
+                                        )
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            items(recentStreams.take(8), key = { "iptv_rec_${it.id}" }) { stream ->
+                                                LiquidGlassCard(
+                                                    modifier = Modifier.width(176.dp),
+                                                    cornerRadius = 16.dp,
+                                                    onClick = {
+                                                        val engine = runCatching { PlaybackEngine.valueOf(stream.preferredEngine) }
+                                                            .getOrDefault(defaultEngine)
+                                                        onPlayStreamUrl(stream.url, stream.name, engine, false, null, null)
+                                                    }
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(10.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = AbirIcons.Tv,
+                                                            contentDescription = null,
+                                                            tint = palette.secondaryAccent,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(8.dp))
+                                                        Text(
+                                                            text = stream.name,
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = palette.textPrimary,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             if (streamPlaylists.isEmpty()) {
                                 item {
                                     EmptyStateGlassCard(
@@ -853,17 +907,14 @@ fun NetworkScreen(
                                                     modifier = Modifier
                                                         .size(46.dp)
                                                         .clip(RoundedCornerShape(14.dp))
-                                                        .background(
-                                                            Brush.linearGradient(
-                                                                listOf(AbirOptionColors.DownloadCyan, AbirOptionColors.DownloadIndigo)
-                                                            )
-                                                        ),
+                                                        .background(palette.secondaryAccent.copy(alpha = 0.14f))
+                                                        .border(1.dp, palette.secondaryAccent.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Icon(
                                                         imageVector = AbirIcons.QueueMusic,
                                                         contentDescription = null,
-                                                        tint = Color.White
+                                                        tint = palette.secondaryAccent
                                                     )
                                                 }
                                             }
@@ -988,17 +1039,14 @@ fun NetworkScreen(
                                                     modifier = Modifier
                                                         .size(40.dp)
                                                         .clip(RoundedCornerShape(14.dp))
-                                                        .background(
-                                                            Brush.linearGradient(
-                                                                listOf(AbirOptionColors.NetworkIndigo, AbirOptionColors.NetworkSky)
-                                                            )
-                                                        ),
+                                                        .background(palette.accentContainer)
+                                                        .border(1.dp, palette.accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Icon(
                                                         imageVector = AbirIcons.Link,
                                                         contentDescription = null,
-                                                        tint = Color.White,
+                                                        tint = palette.accent,
                                                         modifier = Modifier.size(20.dp)
                                                     )
                                                 }
@@ -1018,7 +1066,33 @@ fun NetworkScreen(
                                                 }
                                             }
 
-                                            Spacer(modifier = Modifier.height(14.dp))
+                                            Spacer(modifier = Modifier.height(10.dp))
+                                            val detectedProto = remember(streamUrl) {
+                                                if (streamUrl.isBlank()) null else StreamProtocol.detect(streamUrl)
+                                            }
+                                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                items(StreamProtocol.entries, key = { it.name }) { proto ->
+                                                    val isMatched = detectedProto == proto
+                                                    Surface(
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        color = if (isMatched) palette.accentContainer else palette.glassSurface,
+                                                        border = BorderStroke(
+                                                            1.dp,
+                                                            if (isMatched) palette.accent else palette.divider
+                                                        )
+                                                    ) {
+                                                        Text(
+                                                            text = proto.badge,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = if (isMatched) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                                            color = if (isMatched) palette.accent else palette.textSecondary,
+                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+
+                                            Spacer(modifier = Modifier.height(12.dp))
 
                                             OutlinedTextField(
                                                 value = streamName,
@@ -1825,77 +1899,6 @@ fun NetworkScreen(
 }
 
 @Composable
-private fun NetworkModeBentoCard(
-    title: String,
-    countLabel: String,
-    icon: ImageVector,
-    selected: Boolean,
-    gradientColors: List<Color>,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val palette = LocalAbirPalette.current
-    val context = LocalContext.current
-    val haptics = LocalHapticFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(20.dp)
-
-    Box(
-        modifier = modifier
-            .accentGlowHalo(
-                glowColor = palette.accentGlow,
-                enabled = selected,
-                cornerRadius = 20.dp,
-                spread = 5.dp
-            )
-            .springPressScale(interactionSource, pressedScale = 0.94f)
-            .height(92.dp)
-            .clip(shape)
-            .background(Brush.linearGradient(gradientColors))
-            .border(
-                width = if (selected) 2.dp else 0.9.dp,
-                color = if (selected) Color.White else Color.White.copy(alpha = 0.22f),
-                shape = shape
-            )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = androidx.compose.material3.ripple(color = Color.White),
-                onClick = {
-                    performTapVibration(context, haptics)
-                    onClick()
-                }
-            )
-            .padding(12.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = title,
-            tint = Color.White.copy(alpha = 0.92f),
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .size(20.dp)
-        )
-        Column(modifier = Modifier.align(Alignment.BottomStart)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.ExtraBold,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = countLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.82f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
 private fun StreamRowCard(
     stream: NetworkStreamEntity,
     isMultiSelectMode: Boolean,
@@ -1949,18 +1952,14 @@ private fun StreamRowCard(
                     modifier = Modifier
                         .size(44.dp)
                         .clip(CircleShape)
-                        .background(
-                            Brush.linearGradient(
-                                listOf(AbirOptionColors.NetworkIndigo, AbirOptionColors.NetworkSky)
-                            )
-                        )
-                        .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape),
+                        .background(palette.accentContainer)
+                        .border(1.dp, palette.accent.copy(alpha = 0.35f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = AbirIcons.PlayArrow,
                         contentDescription = "Play Stream",
-                        tint = Color.White
+                        tint = palette.accent
                     )
                 }
             }
@@ -2021,6 +2020,63 @@ private fun StreamRowCard(
                         tint = palette.textSecondary
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NetworkModeGlassCard(
+    title: String,
+    countLabel: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalAbirPalette.current
+    LiquidGlassCard(
+        modifier = modifier,
+        cornerRadius = 18.dp,
+        highlighted = selected,
+        onClick = onClick
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (selected) palette.accent else palette.accentContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = if (selected) palette.onAccent else palette.accent,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = countLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (selected) palette.secondaryAccent else palette.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

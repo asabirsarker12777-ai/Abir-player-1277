@@ -84,6 +84,10 @@ class AudioControllerManager(private val context: Context) {
             syncStateFromPlayer()
         }
 
+        override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) {
+            syncStateFromPlayer()
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             _state.update {
                 it.copy(
@@ -325,6 +329,50 @@ class AudioControllerManager(private val context: Context) {
         }
     }
 
+    fun skipToIndex(index: Int) {
+        ensureConnected { player ->
+            if (index in 0 until player.mediaItemCount) {
+                player.seekTo(index, 0L)
+                if (!player.isPlaying) {
+                    player.play()
+                }
+                syncStateFromPlayer()
+            }
+        }
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.5f, 2.0f)
+        _state.update { it.copy(playbackSpeed = clamped) }
+        ensureConnected { player ->
+            player.setPlaybackSpeed(clamped)
+        }
+    }
+
+    fun setEqualizerEnabled(enabled: Boolean) {
+        ensureConnected { player ->
+            val args = Bundle().apply { putBoolean(PlaybackService.EXTRA_EQ_ENABLED, enabled) }
+            player.sendCustomCommand(SessionCommand(PlaybackService.ACTION_SET_EQ_ENABLED, Bundle.EMPTY), args)
+        }
+    }
+
+    fun setEqualizerBandLevel(bandIndex: Int, levelMb: Int) {
+        ensureConnected { player ->
+            val args = Bundle().apply {
+                putInt(PlaybackService.EXTRA_EQ_BAND_INDEX, bandIndex)
+                putInt(PlaybackService.EXTRA_EQ_BAND_LEVEL, levelMb)
+            }
+            player.sendCustomCommand(SessionCommand(PlaybackService.ACTION_SET_EQ_BAND, Bundle.EMPTY), args)
+        }
+    }
+
+    fun selectEqualizerPreset(presetIndex: Int) {
+        ensureConnected { player ->
+            val args = Bundle().apply { putInt(PlaybackService.EXTRA_EQ_PRESET_INDEX, presetIndex) }
+            player.sendCustomCommand(SessionCommand(PlaybackService.ACTION_SET_EQ_PRESET, Bundle.EMPTY), args)
+        }
+    }
+
     fun clearError() {
         _state.update { it.copy(playbackError = null) }
     }
@@ -395,6 +443,7 @@ class AudioControllerManager(private val context: Context) {
                 durationMs = duration,
                 shuffleEnabled = player.shuffleModeEnabled,
                 repeatMode = repeat,
+                playbackSpeed = player.playbackParameters.speed,
                 isBackgroundVideo = isBgVideo,
                 isBackgroundVideoStream = isBgStream
             )

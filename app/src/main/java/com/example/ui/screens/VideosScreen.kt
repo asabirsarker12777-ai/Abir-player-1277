@@ -25,11 +25,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -68,12 +70,12 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import com.example.data.local.PlaybackProgressEntity
 import com.example.data.mediastore.VideoThumbnailKey
 import com.example.model.SortField
 import com.example.model.VideoFolderSummary
 import com.example.model.VideoItem
 import com.example.ui.components.AbirIcons
-import com.example.ui.components.BentoGradientTile
 import com.example.ui.components.ConfirmDeleteGlassDialog
 import com.example.ui.components.EmptyStateGlassCard
 import com.example.ui.components.FrostedCircleIconButton
@@ -95,20 +97,12 @@ private enum class VideoSubTab(val label: String) {
     FOLDERS("Folders")
 }
 
-private val FolderBentoPalettes = listOf(
-    listOf(Color(0xFF0072FF), Color(0xFF00C6FF)),
-    listOf(Color(0xFF7B2FF7), Color(0xFFF107A3)),
-    listOf(Color(0xFF00B09B), Color(0xFF2874A6)),
-    listOf(Color(0xFFFF5F6D), Color(0xFFFFC371)),
-    listOf(Color(0xFFD91E41), Color(0xFF8E24AA)),
-    listOf(Color(0xFF4F46E5), Color(0xFF06B6D4))
-)
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VideosScreen(
     videos: List<VideoItem>,
     folders: List<VideoFolderSummary>,
+    recentVideos: List<PlaybackProgressEntity> = emptyList(),
     hasVideoPermission: Boolean,
     isScanning: Boolean,
     sortField: SortField,
@@ -118,6 +112,7 @@ fun VideosScreen(
     onRefreshVideos: () -> Unit,
     onPickSafVideo: () -> Unit,
     onOpenVideo: (VideoItem) -> Unit,
+    onResumeRecentVideo: (PlaybackProgressEntity) -> Unit = {},
     onShareVideo: (VideoItem) -> Unit,
     onHideVideoToPrivate: (VideoItem) -> Unit,
     onHideVideosToPrivate: (List<VideoItem>) -> Unit,
@@ -132,6 +127,7 @@ fun VideosScreen(
     var selectedTab by remember { mutableStateOf(VideoSubTab.ALL) }
     var selectedFolder by remember { mutableStateOf<VideoFolderSummary?>(null) }
     var searchQuery by remember { mutableStateOf("") }
+    var isGridView by remember { mutableStateOf(true) }
 
     var menuVideo by remember { mutableStateOf<VideoItem?>(null) }
     var pendingDeleteVideos by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
@@ -220,6 +216,14 @@ fun VideosScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (selectedTab == VideoSubTab.ALL || selectedFolder != null) {
+                    FrostedCircleIconButton(
+                        icon = if (isGridView) AbirIcons.ListView else AbirIcons.GridView,
+                        contentDescription = if (isGridView) "List View" else "Grid View",
+                        onClick = { isGridView = !isGridView },
+                        modifier = Modifier.testTag("video_grid_toggle")
+                    )
+                }
                 if ((selectedTab == VideoSubTab.ALL || selectedFolder != null) && visibleVideos.isNotEmpty()) {
                     FrostedCircleIconButton(
                         icon = if (isMultiSelectMode) AbirIcons.Close else AbirIcons.SelectAll,
@@ -425,22 +429,58 @@ fun VideosScreen(
                                     )
                                 }
                             } else {
-                                itemsIndexed(folders, key = { _, f -> f.bucketId }, contentType = { _, _ -> "video_folder" }) { index, folder ->
-                                    BentoGradientTile(
-                                        title = folder.name,
-                                        subtitle = "${folder.videoCount} videos",
-                                        icon = AbirIcons.Folder,
-                                        gradientColors = FolderBentoPalettes[index % FolderBentoPalettes.size],
+                                items(folders, key = { it.bucketId }, contentType = { "video_folder" }) { folder ->
+                                    LiquidGlassCard(
+                                        cornerRadius = 18.dp,
                                         onClick = { selectedFolder = folder }
-                                    )
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(14.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(44.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(palette.accentContainer),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = AbirIcons.Folder,
+                                                    contentDescription = folder.name,
+                                                    tint = palette.accent,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = folder.name,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = palette.textPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "${folder.videoCount} videos",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = palette.textSecondary
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
                     } else {
                         val (gridState, boundaryNestedScroll) = rememberBoundaryGridVibrationState()
+                        val colCount = if (!isGridView) 1 else if (isWide) 3 else 2
                         LazyVerticalGrid(
                             state = gridState,
-                            columns = GridCells.Fixed(if (isWide) 2 else 1),
+                            columns = GridCells.Fixed(colCount),
                             modifier = Modifier
                                 .fillMaxSize()
                                 .nestedScroll(boundaryNestedScroll),
@@ -463,6 +503,62 @@ fun VideosScreen(
                                 }
                             }
 
+                            if (recentVideos.isNotEmpty() && selectedFolder == null && searchQuery.isBlank() && !isMultiSelectMode) {
+                                item(span = { GridItemSpan(maxLineSpan) }, key = "videos_recent_strip") {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            text = "Recently Played",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = palette.textPrimary
+                                        )
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            items(recentVideos.take(8), key = { "vid_rec_${it.mediaUri}" }) { progress ->
+                                                val ratio = if (progress.durationMs > 0L) {
+                                                    (progress.positionMs.toFloat() / progress.durationMs.toFloat()).coerceIn(0f, 1f)
+                                                } else 0f
+                                                LiquidGlassCard(
+                                                    modifier = Modifier.width(190.dp),
+                                                    cornerRadius = 16.dp,
+                                                    onClick = { onResumeRecentVideo(progress) }
+                                                ) {
+                                                    Column(modifier = Modifier.padding(10.dp)) {
+                                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                                            Icon(
+                                                                imageVector = AbirIcons.PlayArrow,
+                                                                contentDescription = null,
+                                                                tint = palette.secondaryAccent,
+                                                                modifier = Modifier.size(18.dp)
+                                                            )
+                                                            Spacer(modifier = Modifier.width(6.dp))
+                                                            Text(
+                                                                text = progress.title,
+                                                                style = MaterialTheme.typography.labelLarge,
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = palette.textPrimary,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                        }
+                                                        Spacer(modifier = Modifier.height(6.dp))
+                                                        LinearProgressIndicator(
+                                                            progress = { ratio },
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .height(2.5.dp)
+                                                                .clip(RoundedCornerShape(2.dp)),
+                                                            color = palette.accent,
+                                                            trackColor = palette.divider
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             if (visibleVideos.isEmpty() && hasVideoPermission) {
                                 item(span = { GridItemSpan(maxLineSpan) }) {
                                     EmptyStateGlassCard(
@@ -474,19 +570,35 @@ fun VideosScreen(
                                 }
                             } else {
                                 items(visibleVideos, key = { it.uri }, contentType = { "video_card" }) { video ->
-                                    VideoItemCard(
-                                        video = video,
-                                        isMultiSelectMode = isMultiSelectMode,
-                                        isSelected = selectedVideoUris.contains(video.uri),
-                                        onClick = {
-                                            if (isMultiSelectMode) toggleVideoSelection(video.uri)
-                                            else onOpenVideo(video)
-                                        },
-                                        onOpenMenu = {
-                                            if (isMultiSelectMode) toggleVideoSelection(video.uri)
-                                            else menuVideo = video
-                                        }
-                                    )
+                                    if (isGridView) {
+                                        VideoItemCard(
+                                            video = video,
+                                            isMultiSelectMode = isMultiSelectMode,
+                                            isSelected = selectedVideoUris.contains(video.uri),
+                                            onClick = {
+                                                if (isMultiSelectMode) toggleVideoSelection(video.uri)
+                                                else onOpenVideo(video)
+                                            },
+                                            onOpenMenu = {
+                                                if (isMultiSelectMode) toggleVideoSelection(video.uri)
+                                                else menuVideo = video
+                                            }
+                                        )
+                                    } else {
+                                        VideoListRow(
+                                            video = video,
+                                            isMultiSelectMode = isMultiSelectMode,
+                                            isSelected = selectedVideoUris.contains(video.uri),
+                                            onClick = {
+                                                if (isMultiSelectMode) toggleVideoSelection(video.uri)
+                                                else onOpenVideo(video)
+                                            },
+                                            onOpenMenu = {
+                                                if (isMultiSelectMode) toggleVideoSelection(video.uri)
+                                                else menuVideo = video
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -751,3 +863,145 @@ private fun VideoItemCard(
         }
     }
 }
+
+@Composable
+private fun VideoListRow(
+    video: VideoItem,
+    isMultiSelectMode: Boolean,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    onOpenMenu: () -> Unit
+) {
+    val palette = LocalAbirPalette.current
+    val context = LocalContext.current
+    val resumeRatio = remember(video.durationMs, video.resumePositionMs) {
+        if (video.durationMs > 0L && video.resumePositionMs > 0L) {
+            (video.resumePositionMs.toFloat() / video.durationMs.toFloat()).coerceIn(0f, 1f)
+        } else 0f
+    }
+    val durationLabel = remember(video.durationMs) {
+        if (video.durationMs > 0L) formatDuration(video.durationMs) else ""
+    }
+    val resolutionBadge = remember(video.width, video.height) {
+        formatResolutionBadge(video.width, video.height)
+    }
+
+    LiquidGlassCard(
+        cornerRadius = 18.dp,
+        highlighted = isSelected,
+        onClick = onClick,
+        onLongClick = onOpenMenu
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (isMultiSelectMode) {
+                Icon(
+                    imageVector = if (isSelected) AbirIcons.CheckCircle else AbirIcons.RadioButtonUnchecked,
+                    contentDescription = if (isSelected) "Selected" else "Not selected",
+                    tint = if (isSelected) palette.accent else palette.textSecondary,
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            Box(
+                modifier = Modifier
+                    .width(114.dp)
+                    .height(64.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(palette.secondaryBackground)
+            ) {
+                val thumbRequest = remember(video.uri, video.id) {
+                    ImageRequest.Builder(context)
+                        .data(VideoThumbnailKey(video.uri, video.id))
+                        .size(240, 140)
+                        .allowRgb565(true)
+                        .memoryCachePolicy(CachePolicy.ENABLED)
+                        .diskCachePolicy(CachePolicy.ENABLED)
+                        .crossfade(false)
+                        .build()
+                }
+                AsyncImage(
+                    model = thumbRequest,
+                    contentDescription = video.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                if (durationLabel.isNotEmpty()) {
+                    Text(
+                        text = durationLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(4.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color.Black.copy(alpha = 0.72f))
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                }
+                if (resumeRatio > 0f) {
+                    LinearProgressIndicator(
+                        progress = { resumeRatio },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(2.5.dp),
+                        color = palette.accent,
+                        trackColor = Color.White.copy(alpha = 0.16f)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = video.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = video.folderName,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (resolutionBadge != null) {
+                        Text(
+                            text = resolutionBadge,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.secondaryAccent
+                        )
+                    }
+                }
+            }
+            if (!isMultiSelectMode) {
+                IconButton(
+                    onClick = onOpenMenu,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(
+                        imageVector = AbirIcons.MoreVert,
+                        contentDescription = "More Options",
+                        tint = palette.textSecondary
+                    )
+                }
+            }
+        }
+    }
+}
+

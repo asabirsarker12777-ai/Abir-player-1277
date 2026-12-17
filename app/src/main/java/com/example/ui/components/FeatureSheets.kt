@@ -350,22 +350,10 @@ fun SortSelectorBar(
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .clip(barShape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        palette.glassSurface,
-                        palette.glassSurfaceElevated.copy(alpha = 0.78f)
-                    )
-                )
-            )
+            .background(palette.glassSurface)
             .border(
-                width = 0.95.dp,
-                brush = Brush.verticalGradient(
-                    listOf(
-                        palette.glassHighlight.copy(alpha = if (palette.isDark) 0.65f else 0.95f),
-                        palette.glassBorder
-                    )
-                ),
+                width = 1.dp,
+                color = palette.divider,
                 shape = barShape
             )
             .padding(4.dp),

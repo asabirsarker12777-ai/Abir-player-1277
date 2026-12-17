@@ -43,7 +43,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -66,7 +65,6 @@ import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.accentGlowHalo
 import com.example.ui.components.performTapVibration
-import com.example.ui.theme.AbirOptionColors
 import com.example.ui.theme.ErrorCoral
 import com.example.ui.theme.LocalAbirPalette
 
@@ -116,17 +114,14 @@ fun LazyListScope.xtreamServerItems(
                                 modifier = Modifier
                                     .size(40.dp)
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(
-                                        Brush.linearGradient(
-                                            listOf(AbirOptionColors.MusicRose, AbirOptionColors.MusicPlum)
-                                        )
-                                    ),
+                                    .background(palette.accentContainer)
+                                    .border(1.dp, palette.accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = AbirIcons.Language,
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = palette.accent,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -349,17 +344,14 @@ fun LazyListScope.xtreamServerItems(
                                 modifier = Modifier
                                     .size(44.dp)
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(
-                                        Brush.linearGradient(
-                                            listOf(AbirOptionColors.MusicRose, AbirOptionColors.MusicPlum)
-                                        )
-                                    ),
+                                    .background(palette.accentContainer)
+                                    .border(1.dp, palette.accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = AbirIcons.PlayArrow,
                                     contentDescription = "Connect",
-                                    tint = Color.White
+                                    tint = palette.accent
                                 )
                             }
                         }

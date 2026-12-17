@@ -43,7 +43,9 @@ import com.example.model.BackgroundPreset
 import com.example.model.DownloadMediaType
 import com.example.model.DownloadOption
 import com.example.model.DownloadStatus
+import com.example.model.EqualizerUiState
 import com.example.model.InspectedMediaInfo
+import com.example.model.MusicFolderSummary
 import com.example.model.PlaybackEngine
 import com.example.model.PrivateLockType
 import com.example.model.SleepTimerState
@@ -55,6 +57,7 @@ import com.example.model.XtreamContentType
 import com.example.model.XtreamStreamItem
 import com.example.player.AudioControllerManager
 import com.example.player.AudioOutputHelper
+import com.example.player.PlaybackService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -149,6 +152,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val musicFolders: StateFlow<List<MusicFolderSummary>> = audioTracks.map { tracks ->
+        tracks.groupBy { it.folderName.ifBlank { "Music" } }
+            .map { (folder, items) ->
+                MusicFolderSummary(
+                    name = folder,
+                    trackCount = items.size,
+                    artworkUri = items.firstNotNullOfOrNull { it.artworkUri }
+                )
+            }
+            .sortedByDescending { it.trackCount }
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val videos: StateFlow<List<VideoItem>> = combine(
         repository.videos,
         videoSortSpec
@@ -205,11 +221,50 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val recentVideoProgress: StateFlow<List<PlaybackProgressEntity>> = repository.recentVideoProgress
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val audioProgressMap: StateFlow<Map<String, Long>> = repository.audioProgressMap
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
-
     val downloads: StateFlow<List<DownloadItemEntity>> = repository.downloads
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val recentAudioTracks: StateFlow<List<AudioTrack>> = combine(
+        repository.recentAudioProgress,
+        audioTracks,
+        favoriteTracks,
+        downloads
+    ) { recentList, tracks, favs, dlItems ->
+        val localByUri = tracks.associateBy { it.uri }
+        val favByUri = favs.associateBy { it.uri }
+        val dlByUri = dlItems.mapNotNull { item -> item.localUri?.let { it to item } }.toMap()
+        recentList.mapNotNull { entry ->
+            localByUri[entry.mediaUri]
+                ?: favByUri[entry.mediaUri]
+                ?: dlByUri[entry.mediaUri]?.let { dl ->
+                    val art = dl.localArtworkPath
+                        ?.takeIf { File(it).exists() }
+                        ?.let { Uri.fromFile(File(it)).toString() }
+                        ?: dl.thumbnailUrl
+                    AudioTrack(
+                        id = dl.id,
+                        uri = dl.localUri ?: entry.mediaUri,
+                        title = dl.title.ifBlank { entry.title },
+                        artist = dl.author.ifBlank { "Downloaded Audio" },
+                        album = "Downloads",
+                        albumId = -1L,
+                        durationMs = entry.durationMs,
+                        mimeType = dl.mimeType.ifBlank { "audio/*" },
+                        sizeBytes = dl.totalBytes,
+                        dateAddedSec = entry.updatedAt / 1000L,
+                        artworkUri = art,
+                        folderName = "Downloads",
+                        formatBadge = dl.qualityLabel.ifBlank { "AUDIO" }
+                    )
+                }
+        }.distinctBy { it.uri }
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val equalizerState: StateFlow<EqualizerUiState> = PlaybackService.equalizerState
+
+    val audioProgressMap: StateFlow<Map<String, Long>> = repository.audioProgressMap
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     val recentAudioInfo: StateFlow<Pair<String?, String?>> = combine(
         audioPlaybackState.map { st -> if (st.isBackgroundVideo) null else st.currentTrack }.distinctUntilChanged(),
@@ -1313,6 +1368,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         audioOutputHelper.selectDevice(device)
         audioController.setPreferredAudioDevice(audioOutputHelper.selectedDeviceId.value)
         _uiMessage.value = "Audio output: ${device.name}"
+    }
+
+    fun setAudioPlaybackSpeed(speed: Float) {
+        audioController.setPlaybackSpeed(speed)
+    }
+
+    fun skipAudioQueueIndex(index: Int) {
+        audioController.skipToIndex(index)
+    }
+
+    fun setEqualizerEnabled(enabled: Boolean) {
+        audioController.setEqualizerEnabled(enabled)
+    }
+
+    fun setEqualizerBandLevel(bandIndex: Int, levelMb: Int) {
+        audioController.setEqualizerBandLevel(bandIndex, levelMb)
+    }
+
+    fun selectEqualizerPreset(presetIndex: Int) {
+        audioController.selectEqualizerPreset(presetIndex)
     }
 
     // Sleep Timer

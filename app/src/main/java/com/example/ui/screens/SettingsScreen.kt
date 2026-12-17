@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -107,6 +108,7 @@ import com.example.ui.components.accentGlowHalo
 import com.example.ui.components.performTapVibration
 import com.example.ui.components.rememberBoundaryVibrationState
 import com.example.ui.components.springPressScale
+import com.example.ui.components.tvFocusOutline
 import com.example.ui.theme.LocalAbirPalette
 import java.io.File
 import kotlin.math.PI
@@ -372,179 +374,207 @@ private fun SettingsRootContent(
     val haptics = LocalHapticFeedback.current
     val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(boundaryNestedScroll),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
     ) {
-        // Primary Settings Categories Group
-        item {
-            SettingsGroupCard {
-                SettingsMenuRow(
-                    icon = AbirIcons.Contrast,
-                    title = "Appearance",
-                    onClick = { onOpenPage(SettingsPage.APPEARANCE) }
-                )
-                SettingsRowDivider()
-                SettingsMenuRow(
-                    icon = AbirIcons.Sparkles,
-                    title = "Blur & motion",
-                    onClick = { onOpenPage(SettingsPage.MOTION) }
-                )
-                SettingsRowDivider()
-                SettingsMenuRow(
-                    icon = AbirIcons.GridView,
-                    title = "Customization",
-                    onClick = { onOpenPage(SettingsPage.CUSTOMIZATION) }
-                )
-                SettingsRowDivider()
-                SettingsMenuRow(
-                    icon = AbirIcons.Speed,
-                    title = "Performance",
-                    onClick = { onOpenPage(SettingsPage.PERFORMANCE) }
-                )
-                SettingsRowDivider()
-                SettingsMenuRow(
-                    icon = AbirIcons.Headphones,
-                    title = "Audio output",
-                    onClick = onOpenAudioOutput
-                )
-                SettingsRowDivider()
-                SettingsMenuRow(
-                    icon = AbirIcons.Timer,
-                    title = "Sleep timer",
-                    onClick = onOpenSleepTimer
-                )
-                SettingsRowDivider()
-                SettingsMenuRow(
-                    icon = AbirIcons.Folder,
-                    title = "Local music & videos",
-                    subtitle = "Rescan device media libraries",
-                    onClick = onRescanLibraries
-                )
-                SettingsRowDivider()
-                SettingsMenuRow(
-                    icon = AbirIcons.Lock,
-                    title = "Private folder",
-                    onClick = onOpenPrivateFolder
-                )
-            }
-        }
-
-        // About Group
-        item {
-            SettingsGroupCard {
-                SettingsMenuRow(
-                    icon = AbirIcons.InfoOutline,
-                    title = "About",
-                    subtitle = "Version ${BuildConfig.VERSION_NAME}",
-                    onClick = { onOpenPage(SettingsPage.ABOUT) }
-                )
-            }
-        }
-
-        // Check for Updates Group
-        item {
-            SettingsGroupCard {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 60.dp)
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = AbirIcons.SystemUpdate,
-                            contentDescription = null,
-                            tint = palette.textPrimary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(16.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Check for updates",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = palette.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "Get the latest version",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = palette.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-
-                    val checkInteraction = remember { MutableInteractionSource() }
-                    val isChecking = appUpdateState is AppUpdateUiState.Checking
-                    val isDownloading = appUpdateState is AppUpdateUiState.Downloading
-                    Box(
-                        modifier = Modifier
-                            .defaultMinSize(minWidth = 74.dp, minHeight = 36.dp)
-                            .springPressScale(checkInteraction, pressedScale = 0.94f)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(
-                                if (palette.isDark) Color(0xFF232328) else palette.glassSurfaceElevated
-                            )
-                            .border(
-                                width = 0.9.dp,
-                                color = if (palette.isDark) Color.White.copy(alpha = 0.14f) else palette.glassBorder,
-                                shape = RoundedCornerShape(18.dp)
-                            )
-                            .clickable(
-                                interactionSource = checkInteraction,
-                                indication = androidx.compose.material3.ripple(),
-                                enabled = !isChecking && !isDownloading
-                            ) {
-                                performTapVibration(context, haptics)
-                                onCheckForUpdates()
-                            }
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
-                            .testTag("settings_check_updates_button"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (isChecking) {
-                            CircularProgressIndicator(
-                                color = palette.textPrimary,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        } else {
-                            Text(
-                                text = "Check",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = palette.textPrimary
-                            )
-                        }
-                    }
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .widthIn(max = 640.dp)
+                .fillMaxSize()
+                .nestedScroll(boundaryNestedScroll),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                SettingsSectionHeader("APPEARANCE & INTERFACE")
+                Spacer(modifier = Modifier.height(6.dp))
+                SettingsGroupCard {
+                    SettingsMenuRow(
+                        icon = AbirIcons.Contrast,
+                        title = "Appearance",
+                        subtitle = "${settings.themeMode.label} • ${settings.accentPreset.label}",
+                        onClick = { onOpenPage(SettingsPage.APPEARANCE) }
+                    )
+                    SettingsRowDivider()
+                    SettingsMenuRow(
+                        icon = AbirIcons.Sparkles,
+                        title = "Blur & motion",
+                        subtitle = if (settings.snowfallOnRefresh) "Snowfall effect active" else "Standard motion",
+                        onClick = { onOpenPage(SettingsPage.MOTION) }
+                    )
                 }
-                SettingsRowDivider()
-                SettingsVideoSwitchRow(
-                    icon = AbirIcons.Refresh,
-                    title = "Auto-check updates",
-                    subtitle = "Check periodically & notify on updates",
-                    checked = settings.autoCheckUpdates,
-                    onCheckedChange = onToggleAutoCheckUpdates
-                )
             }
-        }
 
-        item { Spacer(modifier = Modifier.height(18.dp)) }
+            item {
+                SettingsSectionHeader("PLAYBACK & ENGINE")
+                Spacer(modifier = Modifier.height(6.dp))
+                SettingsGroupCard {
+                    SettingsMenuRow(
+                        icon = AbirIcons.GridView,
+                        title = "Customization",
+                        subtitle = "Resume playback, gestures & background play",
+                        onClick = { onOpenPage(SettingsPage.CUSTOMIZATION) }
+                    )
+                    SettingsRowDivider()
+                    SettingsMenuRow(
+                        icon = AbirIcons.Speed,
+                        title = "Performance",
+                        subtitle = "${settings.defaultNetworkEngine.label} • ${settings.defaultVideoSpeed}x speed",
+                        onClick = { onOpenPage(SettingsPage.PERFORMANCE) }
+                    )
+                    SettingsRowDivider()
+                    SettingsMenuRow(
+                        icon = AbirIcons.Headphones,
+                        title = "Audio output",
+                        subtitle = "Select speaker, wired, or Bluetooth route",
+                        onClick = onOpenAudioOutput
+                    )
+                    SettingsRowDivider()
+                    SettingsMenuRow(
+                        icon = AbirIcons.Clock,
+                        title = "Sleep timer",
+                        subtitle = "Schedule automatic playback stop",
+                        onClick = onOpenSleepTimer
+                    )
+                }
+            }
+
+            item {
+                SettingsSectionHeader("LIBRARY & PRIVACY")
+                Spacer(modifier = Modifier.height(6.dp))
+                SettingsGroupCard {
+                    SettingsMenuRow(
+                        icon = AbirIcons.Folder,
+                        title = "Local music & videos",
+                        subtitle = "Rescan device media libraries",
+                        onClick = onRescanLibraries
+                    )
+                    SettingsRowDivider()
+                    SettingsMenuRow(
+                        icon = AbirIcons.Lock,
+                        title = "Private folder",
+                        subtitle = "PIN & biometric protected vault",
+                        onClick = onOpenPrivateFolder
+                    )
+                }
+            }
+
+            item {
+                SettingsSectionHeader("UPDATES & ABOUT")
+                Spacer(modifier = Modifier.height(6.dp))
+                SettingsGroupCard {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 60.dp)
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(palette.accentContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = AbirIcons.SystemUpdate,
+                                    contentDescription = null,
+                                    tint = palette.accent,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Check for updates",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Current: v${BuildConfig.VERSION_NAME}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+
+                        val checkInteraction = remember { MutableInteractionSource() }
+                        val isChecking = appUpdateState is AppUpdateUiState.Checking
+                        val isDownloading = appUpdateState is AppUpdateUiState.Downloading
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 78.dp, minHeight = 40.dp)
+                                .springPressScale(checkInteraction, pressedScale = 0.94f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(palette.accentContainer)
+                                .border(
+                                    width = 1.dp,
+                                    color = palette.accent.copy(alpha = 0.40f),
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                                .clickable(
+                                    interactionSource = checkInteraction,
+                                    indication = androidx.compose.material3.ripple(),
+                                    enabled = !isChecking && !isDownloading
+                                ) {
+                                    performTapVibration(context, haptics)
+                                    onCheckForUpdates()
+                                }
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .testTag("settings_check_updates_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isChecking) {
+                                CircularProgressIndicator(
+                                    color = palette.accent,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            } else {
+                                Text(
+                                    text = "Check",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.accent
+                                )
+                            }
+                        }
+                    }
+                    SettingsRowDivider()
+                    SettingsVideoSwitchRow(
+                        icon = AbirIcons.Refresh,
+                        title = "Auto-check updates",
+                        subtitle = "Check periodically & notify on updates",
+                        checked = settings.autoCheckUpdates,
+                        onCheckedChange = onToggleAutoCheckUpdates
+                    )
+                    SettingsRowDivider()
+                    SettingsMenuRow(
+                        icon = AbirIcons.InfoOutline,
+                        title = "About ABIR PLAYER",
+                        subtitle = "v${BuildConfig.VERSION_NAME} • Founder, specs & links",
+                        onClick = { onOpenPage(SettingsPage.ABOUT) }
+                    )
+                }
+            }
+
+            item { Spacer(modifier = Modifier.height(18.dp)) }
+        }
     }
 }
 
@@ -1037,20 +1067,30 @@ private fun SettingsPerformancePage(
 }
 
 @Composable
+private fun SettingsSectionHeader(title: String) {
+    val palette = LocalAbirPalette.current
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = palette.textSecondary,
+        modifier = Modifier.padding(start = 6.dp)
+    )
+}
+
+@Composable
 private fun SettingsGroupCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val palette = LocalAbirPalette.current
     val shape = RoundedCornerShape(20.dp)
-    val bgColor = if (palette.isDark) Color(0xFF141418) else palette.glassSurfaceElevated
-    val borderColor = if (palette.isDark) Color.White.copy(alpha = 0.08f) else palette.glassBorder
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(bgColor)
-            .border(0.75.dp, borderColor, shape),
+            .background(palette.glassSurface)
+            .border(1.dp, palette.divider, shape),
         content = content
     )
 }
@@ -1060,8 +1100,8 @@ private fun SettingsRowDivider() {
     val palette = LocalAbirPalette.current
     HorizontalDivider(
         modifier = Modifier.padding(horizontal = 16.dp),
-        thickness = 0.6.dp,
-        color = if (palette.isDark) Color.White.copy(alpha = 0.07f) else palette.glassBorder.copy(alpha = 0.7f)
+        thickness = 0.8.dp,
+        color = palette.divider.copy(alpha = 0.8f)
     )
 }
 
@@ -1080,7 +1120,8 @@ private fun SettingsMenuRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 56.dp)
+            .defaultMinSize(minHeight = 58.dp)
+            .tvFocusOutline(cornerRadius = 16.dp)
             .clickable(
                 interactionSource = interaction,
                 indication = androidx.compose.material3.ripple()
@@ -1088,21 +1129,30 @@ private fun SettingsMenuRow(
                 performTapVibration(context, haptics)
                 onClick()
             }
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = palette.textPrimary,
-            modifier = Modifier.size(22.dp)
-        )
-        Spacer(modifier = Modifier.width(16.dp))
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(palette.glassSurfaceElevated)
+                .border(0.8.dp, palette.divider, RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = palette.accent,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
                 color = palette.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1145,6 +1195,7 @@ private fun SettingsVideoSwitchRow(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 58.dp)
+            .tvFocusOutline(cornerRadius = 16.dp)
             .clickable(
                 interactionSource = interaction,
                 indication = androidx.compose.material3.ripple(),
@@ -1156,18 +1207,31 @@ private fun SettingsVideoSwitchRow(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = palette.textPrimary,
-            modifier = Modifier.size(22.dp)
-        )
-        Spacer(modifier = Modifier.width(16.dp))
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (checked) palette.accentContainer else palette.glassSurfaceElevated)
+                .border(
+                    0.8.dp,
+                    if (checked) palette.accent.copy(alpha = 0.35f) else palette.divider,
+                    RoundedCornerShape(12.dp)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (checked) palette.accent else palette.textSecondary,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
                 color = palette.textPrimary
             )
             if (!subtitle.isNullOrBlank()) {
@@ -1206,11 +1270,9 @@ private fun SettingsPillSwitch(
     )
     val trackColor by animateColorAsState(
         targetValue = if (checked) {
-            Color(0xFF22C55E)
-        } else if (palette.isDark) {
-            Color(0xFF34343B)
+            palette.accent
         } else {
-            Color(0xFFD0D5E0)
+            palette.divider
         },
         animationSpec = tween(180),
         label = "settingsPillTrack"

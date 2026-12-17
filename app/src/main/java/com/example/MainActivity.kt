@@ -252,6 +252,9 @@ private fun AbirPlayerRoot(
     val audioTracks by viewModel.audioTracks.collectAsStateWithLifecycle()
     val albums by viewModel.albums.collectAsStateWithLifecycle()
     val artists by viewModel.artists.collectAsStateWithLifecycle()
+    val musicFolders by viewModel.musicFolders.collectAsStateWithLifecycle()
+    val recentAudioTracks by viewModel.recentAudioTracks.collectAsStateWithLifecycle()
+    val equalizerState by viewModel.equalizerState.collectAsStateWithLifecycle()
     val videos by viewModel.videos.collectAsStateWithLifecycle()
     val videoFolders by viewModel.videoFolders.collectAsStateWithLifecycle()
     val favoriteUris by viewModel.favoriteUris.collectAsStateWithLifecycle()
@@ -307,6 +310,7 @@ private fun AbirPlayerRoot(
     var showAudioOutputDialog by remember { mutableStateOf(false) }
     var showVideoToAudioDialog by remember { mutableStateOf(false) }
     var draftPlaylistCoverUri by remember { mutableStateOf<String?>(null) }
+    var requestedNetworkTabIndex by remember { mutableStateOf<Int?>(null) }
 
     val pagerState = rememberPagerState(
         initialPage = 0,
@@ -731,6 +735,31 @@ private fun AbirPlayerRoot(
                                             recentVideos = recentVideoProgress,
                                             favoriteTracks = favoriteTracks,
                                             recentStreams = recentStreams,
+                                            allTracks = audioTracks,
+                                            allVideos = videos,
+                                            recentAudioTracks = recentAudioTracks,
+                                            savedStreams = savedStreams,
+                                            streamPlaylists = streamPlaylists,
+                                            xtreamServerCount = xtreamServers.size,
+                                            onNavigateNetworkSection = { tabIndex ->
+                                                requestedNetworkTabIndex = tabIndex
+                                                navigateToTab(MainTab.NETWORK)
+                                            },
+                                            onPlayTrack = { track ->
+                                                requestNotificationPermissionIfNeeded()
+                                                val idx = audioTracks.indexOfFirst { it.uri == track.uri }
+                                                if (idx >= 0) {
+                                                    viewModel.playAudioQueue(audioTracks, idx)
+                                                } else {
+                                                    viewModel.playAudioQueue(listOf(track), 0)
+                                                }
+                                            },
+                                            onPlayVideo = { video -> viewModel.openVideo(video) },
+                                            onPlayPlaylistChannel = { ch ->
+                                                val eng = runCatching { PlaybackEngine.valueOf(ch.preferredEngine) }
+                                                    .getOrDefault(settings.defaultNetworkEngine)
+                                                viewModel.playNetworkStream(ch.url, ch.name, eng, false)
+                                            },
                                             onToggleDarkWhite = {
                                                 val next = if (palette.isDark) AppThemeMode.WHITE else AppThemeMode.DARK
                                                 viewModel.setThemeMode(next)
@@ -795,6 +824,8 @@ private fun AbirPlayerRoot(
                                             tracks = audioTracks,
                                             albums = albums,
                                             artists = artists,
+                                            folders = musicFolders,
+                                            recentTracks = recentAudioTracks,
                                             playlists = playlists,
                                             favorites = favoriteTracks,
                                             favoriteUris = favoriteUris,
@@ -842,6 +873,7 @@ private fun AbirPlayerRoot(
                                         MainTab.VIDEOS -> VideosScreen(
                                             videos = videos,
                                             folders = videoFolders,
+                                            recentVideos = recentVideoProgress,
                                             hasVideoPermission = hasVideoPermission,
                                             isScanning = isScanningVideos,
                                             sortField = settings.videoSortField,
@@ -851,6 +883,13 @@ private fun AbirPlayerRoot(
                                             onRefreshVideos = { viewModel.scanVideos(notifyCompletion = true) },
                                             onPickSafVideo = { safVideoPicker.launch(arrayOf("video/*")) },
                                             onOpenVideo = { viewModel.openVideo(it) },
+                                            onResumeRecentVideo = { progress ->
+                                                viewModel.openVideoByUri(
+                                                    uri = progress.mediaUri,
+                                                    title = progress.title,
+                                                    startPosMs = progress.positionMs
+                                                )
+                                            },
                                             onShareVideo = { video ->
                                                 ShareUtils.shareMedia(context, video.title, video.uri, video.mimeType)
                                             },
@@ -934,6 +973,8 @@ private fun AbirPlayerRoot(
                                             onShareStream = { name, url ->
                                                 ShareUtils.shareStream(context, name, url)
                                             },
+                                            requestedTabIndex = requestedNetworkTabIndex,
+                                            onConsumeRequestedTab = { requestedNetworkTabIndex = null },
                                             contentBottomPadding = bottomPaddingForLists
                                         )
                                     }
@@ -1134,6 +1175,7 @@ private fun AbirPlayerRoot(
                     isFavorite = currentTrack != null && favoriteUris.contains(currentTrack.uri),
                     sleepTimerState = sleepTimerState,
                     hasCustomAudioOutput = selectedAudioDeviceId != null,
+                    equalizerState = equalizerState,
                     onDismiss = { showFullAudioSheet = false },
                     onTogglePlayPause = { viewModel.audioController.togglePlayPause() },
                     onNext = { viewModel.audioController.next() },
@@ -1150,7 +1192,12 @@ private fun AbirPlayerRoot(
                         showAudioOutputDialog = true
                     },
                     onOpenSleepTimer = { showSleepTimerDialog = true },
-                    onReturnToVideo = { viewModel.returnBackgroundVideoToPlayer() }
+                    onReturnToVideo = { viewModel.returnBackgroundVideoToPlayer() },
+                    onChangeSpeed = { viewModel.setAudioPlaybackSpeed(it) },
+                    onSelectQueueIndex = { viewModel.skipAudioQueueIndex(it) },
+                    onSetEqualizerEnabled = { viewModel.setEqualizerEnabled(it) },
+                    onSetEqualizerBand = { bandIdx, levelMb -> viewModel.setEqualizerBandLevel(bandIdx, levelMb) },
+                    onSelectEqualizerPreset = { viewModel.selectEqualizerPreset(it) }
                 )
             }
 

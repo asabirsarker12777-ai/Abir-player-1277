@@ -9,13 +9,14 @@ enum class AppThemeMode(val label: String) {
 }
 
 enum class AccentPreset(val label: String, val colorHex: Long, val dimHex: Long) {
+    VIOLET("UI 2.0 Violet", 0xFF8B5CF6, 0xFF6D28D9),
+    CYAN("Electric Cyan", 0xFF22D3EE, 0xFF0891B2),
     MONOCHROME_GLOW("Liquid Glow", 0xFFFFFFFF, 0xFF0A0B10),
-    RED("Red", 0xFFFF1E38, 0xFFD10F27),
+    RED("Crimson", 0xFFFF1E38, 0xFFD10F27),
     ROYAL_BLUE("Royal Indigo", 0xFF5B3DE8, 0xFF4228BA),
     EMERALD("Emerald", 0xFF00D69A, 0xFF00A375),
     BLUE("Electric Blue", 0xFF2E8BFF, 0xFF1868D6),
-    AMBER("Amber", 0xFFFFAB00, 0xFFD48B00),
-    VIOLET("Violet", 0xFFA855F7, 0xFF8333D4)
+    AMBER("Amber", 0xFFFFAB00, 0xFFD48B00)
 }
 
 enum class BackgroundPreset(
@@ -27,6 +28,24 @@ enum class BackgroundPreset(
     val lightMidHex: Long,
     val lightEndHex: Long
 ) {
+    MIDNIGHT_SLATE(
+        label = "Abir Midnight",
+        darkStartHex = 0xFF090B10,
+        darkMidHex = 0xFF10141D,
+        darkEndHex = 0xFF090B10,
+        lightStartHex = 0xFFF3F6FC,
+        lightMidHex = 0xFFE9EEF8,
+        lightEndHex = 0xFFFFFFFF
+    ),
+    OBSIDIAN_BLACK(
+        label = "Obsidian OLED",
+        darkStartHex = 0xFF000000,
+        darkMidHex = 0xFF05060A,
+        darkEndHex = 0xFF090B10,
+        lightStartHex = 0xFFECEFF6,
+        lightMidHex = 0xFFE3E8F4,
+        lightEndHex = 0xFFF3F6FC
+    ),
     PREMIUM_DARK_BLUE(
         label = "Dark Blue",
         darkStartHex = 0xFF040B22,
@@ -80,15 +99,6 @@ enum class BackgroundPreset(
         lightStartHex = 0xFFFFEEF2,
         lightMidHex = 0xFFFFE5EE,
         lightEndHex = 0xFFF8EBFF
-    ),
-    OBSIDIAN_BLACK(
-        label = "Obsidian OLED",
-        darkStartHex = 0xFF000000,
-        darkMidHex = 0xFF000000,
-        darkEndHex = 0xFF030305,
-        lightStartHex = 0xFFECEFF6,
-        lightMidHex = 0xFFE3E8F4,
-        lightEndHex = 0xFFF3F6FC
     )
 }
 
@@ -169,6 +179,13 @@ data class ArtistSummary(
 )
 
 @Immutable
+data class MusicFolderSummary(
+    val name: String,
+    val trackCount: Int,
+    val artworkUri: String?
+)
+
+@Immutable
 data class VideoItem(
     val id: Long,
     val uri: String,
@@ -211,6 +228,7 @@ data class AudioPlaybackState(
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
+    val playbackSpeed: Float = 1.0f,
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatModeOption = RepeatModeOption.OFF,
     val isBackgroundVideo: Boolean = false,
@@ -326,5 +344,23 @@ data class SleepTimerState(
     val isActive: Boolean = false,
     val remainingMs: Long = 0L,
     val stopAtEndOfTrack: Boolean = false
+)
+
+@Immutable
+data class EqualizerBandUi(
+    val bandIndex: Int,
+    val centerFreqHz: Int,
+    val levelMb: Int
+)
+
+@Immutable
+data class EqualizerUiState(
+    val isSupported: Boolean = false,
+    val isEnabled: Boolean = false,
+    val minLevelMb: Int = -1500,
+    val maxLevelMb: Int = 1500,
+    val bands: List<EqualizerBandUi> = emptyList(),
+    val presetNames: List<String> = emptyList(),
+    val currentPreset: Int = -1
 )
 

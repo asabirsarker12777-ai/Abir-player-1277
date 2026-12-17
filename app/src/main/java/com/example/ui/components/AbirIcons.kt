@@ -30,6 +30,30 @@ private fun vec(
     }
 }.build()
 
+private fun vecStroke(
+    name: String,
+    autoMirror: Boolean = false,
+    strokeWidth: Float = 1.9f,
+    block: PathBuilder.() -> Unit
+): ImageVector = ImageVector.Builder(
+    name = name,
+    defaultWidth = 24.dp,
+    defaultHeight = 24.dp,
+    viewportWidth = 24f,
+    viewportHeight = 24f,
+    autoMirror = autoMirror
+).apply {
+    path(
+        fill = null,
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = strokeWidth,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round
+    ) {
+        block()
+    }
+}.build()
+
 object AbirIcons {
     val ArrowBack by lazy {
         vec("ArrowBack", autoMirror = true) {
@@ -1419,4 +1443,91 @@ object AbirIcons {
             lineTo(20f, 18f); close()
         }
     }
+
+    val Clock by lazy {
+        vecStroke("Clock") {
+            moveTo(12f, 2f)
+            curveTo(17.52f, 2f, 22f, 6.48f, 22f, 12f)
+            curveTo(22f, 17.52f, 17.52f, 22f, 12f, 22f)
+            curveTo(6.48f, 22f, 2f, 17.52f, 2f, 12f)
+            curveTo(2f, 6.48f, 6.48f, 2f, 12f, 2f); close()
+            moveTo(12f, 6f); lineTo(12f, 12f); lineTo(16f, 14f)
+        }
+    }
+
+    val Tv by lazy {
+        vecStroke("Tv") {
+            moveTo(4f, 7f); lineTo(20f, 7f)
+            curveTo(21.1f, 7f, 22f, 7.9f, 22f, 9f)
+            lineTo(22f, 18f)
+            curveTo(22f, 19.1f, 21.1f, 20f, 20f, 20f)
+            lineTo(4f, 20f)
+            curveTo(2.9f, 20f, 2f, 19.1f, 2f, 18f)
+            lineTo(2f, 9f)
+            curveTo(2f, 7.9f, 2.9f, 7f, 4f, 7f); close()
+            moveTo(8f, 3f); lineTo(12f, 7f); lineTo(16f, 3f)
+        }
+    }
+
+    val Radio by lazy {
+        vecStroke("Radio") {
+            moveTo(4.9f, 19.1f)
+            curveTo(1f, 15.2f, 1f, 8.8f, 4.9f, 4.9f)
+            moveTo(7.8f, 16.2f)
+            curveTo(5.4f, 13.9f, 5.4f, 10.1f, 7.8f, 7.8f)
+            moveTo(16.2f, 7.8f)
+            curveTo(18.6f, 10.1f, 18.6f, 13.9f, 16.2f, 16.2f)
+            moveTo(19.1f, 4.9f)
+            curveTo(23f, 8.8f, 23f, 15.2f, 19.1f, 19.1f)
+            moveTo(12f, 10.5f)
+            curveTo(12.83f, 10.5f, 13.5f, 11.17f, 13.5f, 12f)
+            curveTo(13.5f, 12.83f, 12.83f, 13.5f, 12f, 13.5f)
+            curveTo(11.17f, 13.5f, 10.5f, 12.83f, 10.5f, 12f)
+            curveTo(10.5f, 11.17f, 11.17f, 10.5f, 12f, 10.5f); close()
+        }
+    }
+
+    val SpeedGauge by lazy {
+        vecStroke("SpeedGauge") {
+            moveTo(12f, 14f); lineTo(16f, 10f)
+            moveTo(3.34f, 19f)
+            curveTo(2.48f, 17.55f, 2f, 15.83f, 2f, 14f)
+            curveTo(2f, 8.48f, 6.48f, 4f, 12f, 4f)
+            curveTo(17.52f, 4f, 22f, 8.48f, 22f, 14f)
+            curveTo(22f, 15.83f, 21.52f, 17.55f, 20.66f, 19f)
+        }
+    }
+
+    val ListView by lazy {
+        vecStroke("ListView") {
+            moveTo(8f, 6f); lineTo(21f, 6f)
+            moveTo(8f, 12f); lineTo(21f, 12f)
+            moveTo(8f, 18f); lineTo(21f, 18f)
+            moveTo(3f, 6f); lineTo(3.01f, 6f)
+            moveTo(3f, 12f); lineTo(3.01f, 12f)
+            moveTo(3f, 18f); lineTo(3.01f, 18f)
+        }
+    }
+
+    val Sliders by lazy {
+        vecStroke("Sliders") {
+            moveTo(4f, 21f); lineTo(4f, 14f)
+            moveTo(4f, 10f); lineTo(4f, 3f)
+            moveTo(12f, 21f); lineTo(12f, 12f)
+            moveTo(12f, 8f); lineTo(12f, 3f)
+            moveTo(20f, 21f); lineTo(20f, 16f)
+            moveTo(20f, 12f); lineTo(20f, 3f)
+            moveTo(1f, 14f); lineTo(7f, 14f)
+            moveTo(9f, 8f); lineTo(15f, 8f)
+            moveTo(17f, 16f); lineTo(23f, 16f)
+        }
+    }
+
+    val Zap by lazy {
+        vecStroke("Zap") {
+            moveTo(13f, 2f); lineTo(3f, 14f); lineTo(12f, 14f)
+            lineTo(11f, 22f); lineTo(21f, 10f); lineTo(12f, 10f); lineTo(13f, 2f); close()
+        }
+    }
 }
+

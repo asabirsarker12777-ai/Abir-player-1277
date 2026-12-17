@@ -24,8 +24,8 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 
 data class PlayerSettings(
     val themeMode: AppThemeMode = AppThemeMode.DARK,
-    val accentPreset: AccentPreset = AccentPreset.MONOCHROME_GLOW,
-    val backgroundPreset: BackgroundPreset = BackgroundPreset.OBSIDIAN_BLACK,
+    val accentPreset: AccentPreset = AccentPreset.VIOLET,
+    val backgroundPreset: BackgroundPreset = BackgroundPreset.MIDNIGHT_SLATE,
     val customAccentHex: Long? = null,
     val customBackgroundPath: String? = null,
     val defaultNetworkEngine: PlaybackEngine = PlaybackEngine.AUTO,
@@ -69,6 +69,7 @@ class UserPreferencesRepository(private val context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val ACCENT_PRESET = stringPreferencesKey("accent_preset")
         val ACCENT_GLOW_DEFAULT_MIGRATED = booleanPreferencesKey("accent_glow_default_v2")
+        val UI2_DEFAULT_MIGRATED = booleanPreferencesKey("ui2_default_migrated_v1")
         val BACKGROUND_PRESET = stringPreferencesKey("background_preset")
         val CUSTOM_ACCENT_HEX = longPreferencesKey("custom_accent_hex")
         val CUSTOM_BACKGROUND_PATH = stringPreferencesKey("custom_background_path")
@@ -111,15 +112,20 @@ class UserPreferencesRepository(private val context: Context) {
         val themeName = prefs[Keys.THEME_MODE] ?: AppThemeMode.DARK.name
         val themeMode = runCatching { AppThemeMode.valueOf(themeName) }.getOrDefault(AppThemeMode.DARK)
         val migratedGlow = prefs[Keys.ACCENT_GLOW_DEFAULT_MIGRATED] == true
+        val migratedUi2 = prefs[Keys.UI2_DEFAULT_MIGRATED] == true
         val accentName = prefs[Keys.ACCENT_PRESET]
         val accentPreset = when {
-            accentName == null -> AccentPreset.MONOCHROME_GLOW
-            !migratedGlow && accentName == AccentPreset.RED.name -> AccentPreset.MONOCHROME_GLOW
-            else -> runCatching { AccentPreset.valueOf(accentName) }.getOrDefault(AccentPreset.MONOCHROME_GLOW)
+            accentName == null -> AccentPreset.VIOLET
+            !migratedUi2 && (accentName == AccentPreset.RED.name || accentName == AccentPreset.MONOCHROME_GLOW.name) -> AccentPreset.VIOLET
+            !migratedGlow && accentName == AccentPreset.RED.name -> AccentPreset.VIOLET
+            else -> runCatching { AccentPreset.valueOf(accentName) }.getOrDefault(AccentPreset.VIOLET)
         }
-        val backgroundName = prefs[Keys.BACKGROUND_PRESET] ?: BackgroundPreset.OBSIDIAN_BLACK.name
-        val backgroundPreset = runCatching { BackgroundPreset.valueOf(backgroundName) }
-            .getOrDefault(BackgroundPreset.OBSIDIAN_BLACK)
+        val backgroundName = prefs[Keys.BACKGROUND_PRESET]
+        val backgroundPreset = when {
+            backgroundName == null -> BackgroundPreset.MIDNIGHT_SLATE
+            !migratedUi2 && backgroundName == BackgroundPreset.OBSIDIAN_BLACK.name -> BackgroundPreset.MIDNIGHT_SLATE
+            else -> runCatching { BackgroundPreset.valueOf(backgroundName) }.getOrDefault(BackgroundPreset.MIDNIGHT_SLATE)
+        }
         val lockTypeName = prefs[Keys.PRIVATE_LOCK_TYPE] ?: PrivateLockType.PIN.name
         val privateLockType = runCatching { PrivateLockType.valueOf(lockTypeName) }
             .getOrDefault(PrivateLockType.PIN)
@@ -192,6 +198,7 @@ class UserPreferencesRepository(private val context: Context) {
         context.dataStore.edit {
             it[Keys.ACCENT_PRESET] = preset.name
             it[Keys.ACCENT_GLOW_DEFAULT_MIGRATED] = true
+            it[Keys.UI2_DEFAULT_MIGRATED] = true
             it.remove(Keys.CUSTOM_ACCENT_HEX)
         }
     }
@@ -199,12 +206,14 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setBackgroundPreset(preset: BackgroundPreset) {
         context.dataStore.edit {
             it[Keys.BACKGROUND_PRESET] = preset.name
+            it[Keys.UI2_DEFAULT_MIGRATED] = true
         }
     }
 
     suspend fun setCustomAccentHex(colorHex: Long?) {
         context.dataStore.edit {
             it[Keys.ACCENT_GLOW_DEFAULT_MIGRATED] = true
+            it[Keys.UI2_DEFAULT_MIGRATED] = true
             if (colorHex == null) {
                 it.remove(Keys.CUSTOM_ACCENT_HEX)
             } else {

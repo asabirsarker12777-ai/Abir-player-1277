@@ -18,22 +18,22 @@ import com.example.model.BackgroundPreset
 val LocalAbirPalette = staticCompositionLocalOf {
     buildAbirGlassPalette(
         isDark = true,
-        accentPreset = AccentPreset.MONOCHROME_GLOW,
-        backgroundPreset = BackgroundPreset.OBSIDIAN_BLACK
+        accentPreset = AccentPreset.VIOLET,
+        backgroundPreset = BackgroundPreset.MIDNIGHT_SLATE
     )
 }
 
 private val AbirShapes = Shapes(
     small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(22.dp),
-    large = RoundedCornerShape(28.dp)
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(26.dp)
 )
 
 @Composable
 fun AbirPlayerTheme(
     themeMode: AppThemeMode = AppThemeMode.DARK,
-    accentPreset: AccentPreset = AccentPreset.MONOCHROME_GLOW,
-    backgroundPreset: BackgroundPreset = BackgroundPreset.OBSIDIAN_BLACK,
+    accentPreset: AccentPreset = AccentPreset.VIOLET,
+    backgroundPreset: BackgroundPreset = BackgroundPreset.MIDNIGHT_SLATE,
     customAccentHex: Long? = null,
     hasCustomBackground: Boolean = false,
     content: @Composable () -> Unit
@@ -58,22 +58,22 @@ fun AbirPlayerTheme(
             onPrimary = palette.onAccent,
             primaryContainer = palette.accentContainer,
             onPrimaryContainer = palette.accent,
-            secondary = palette.accentDim,
-            onSecondary = palette.onAccent,
+            secondary = palette.secondaryAccent,
+            onSecondary = Color.Black,
             secondaryContainer = ObsidianElevated,
             onSecondaryContainer = palette.textPrimary,
-            tertiary = palette.accent,
-            onTertiary = palette.onAccent,
+            tertiary = palette.secondaryAccent,
+            onTertiary = Color.Black,
             background = palette.background,
             onBackground = palette.textPrimary,
-            surface = palette.background,
+            surface = palette.secondaryBackground,
             onSurface = palette.textPrimary,
-            surfaceVariant = ObsidianSurface,
+            surfaceVariant = ObsidianElevated,
             onSurfaceVariant = palette.textSecondary,
             surfaceContainer = ObsidianSurface,
             surfaceContainerHigh = ObsidianElevated,
             outline = palette.glassBorder,
-            outlineVariant = palette.glassHighlight,
+            outlineVariant = palette.divider,
             error = ErrorCoral,
             onError = Color.White
         )
@@ -83,12 +83,12 @@ fun AbirPlayerTheme(
             onPrimary = palette.onAccent,
             primaryContainer = palette.accentContainer,
             onPrimaryContainer = palette.accent,
-            secondary = palette.accentDim,
-            onSecondary = palette.onAccent,
+            secondary = palette.secondaryAccent,
+            onSecondary = Color.White,
             secondaryContainer = LightSurface,
             onSecondaryContainer = palette.textPrimary,
-            tertiary = palette.accent,
-            onTertiary = palette.onAccent,
+            tertiary = palette.secondaryAccent,
+            onTertiary = Color.White,
             background = palette.background,
             onBackground = palette.textPrimary,
             surface = palette.background,
@@ -98,7 +98,7 @@ fun AbirPlayerTheme(
             surfaceContainer = LightElevated,
             surfaceContainerHigh = PureWhite,
             outline = palette.glassBorder,
-            outlineVariant = palette.glassHighlight,
+            outlineVariant = palette.divider,
             error = ErrorCoral,
             onError = Color.White
         )

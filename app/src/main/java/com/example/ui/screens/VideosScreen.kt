@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -40,8 +42,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -67,6 +67,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
@@ -76,6 +77,7 @@ import com.example.model.SortField
 import com.example.model.VideoFolderSummary
 import com.example.model.VideoItem
 import com.example.ui.components.AbirIcons
+import com.example.ui.components.CompactGlassSearchBar
 import com.example.ui.components.ConfirmDeleteGlassDialog
 import com.example.ui.components.EmptyStateGlassCard
 import com.example.ui.components.FrostedCircleIconButton
@@ -165,17 +167,23 @@ fun VideosScreen(
         }
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Transparent)
+            .background(Color.Transparent),
+        contentAlignment = Alignment.TopCenter
     ) {
-        // Lyrically Header
+    Column(
+        modifier = Modifier
+            .widthIn(max = 1040.dp)
+            .fillMaxSize()
+    ) {
+        // Header (compact, max 2 trailing actions so titles never truncate)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -192,12 +200,12 @@ fun VideosScreen(
                             selectedFolder = null
                         }
                     )
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                 }
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = selectedFolder?.name ?: "Videos",
-                        style = MaterialTheme.typography.headlineLarge,
+                        style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Black,
                         color = palette.textPrimary,
                         maxLines = 1,
@@ -207,66 +215,55 @@ fun VideosScreen(
                         text = "${visibleVideos.size} videos • ${folders.size} folders",
                         style = MaterialTheme.typography.labelMedium,
                         color = palette.textSecondary,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
+            Spacer(modifier = Modifier.width(8.dp))
+
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                if (selectedTab == VideoSubTab.ALL || selectedFolder != null) {
-                    FrostedCircleIconButton(
-                        icon = if (isGridView) AbirIcons.ListView else AbirIcons.GridView,
-                        contentDescription = if (isGridView) "List View" else "Grid View",
-                        onClick = { isGridView = !isGridView },
-                        modifier = Modifier.testTag("video_grid_toggle")
-                    )
-                }
-                if ((selectedTab == VideoSubTab.ALL || selectedFolder != null) && visibleVideos.isNotEmpty()) {
-                    FrostedCircleIconButton(
-                        icon = if (isMultiSelectMode) AbirIcons.Close else AbirIcons.SelectAll,
-                        contentDescription = if (isMultiSelectMode) "Exit Multi-Select" else "Select Multiple",
-                        tint = if (isMultiSelectMode) palette.accent else palette.textPrimary,
-                        onClick = {
-                            if (isMultiSelectMode) exitMultiSelect() else isMultiSelectMode = true
-                        },
-                        modifier = Modifier.testTag("video_multi_select_toggle")
-                    )
-                }
                 FrostedCircleIconButton(
                     icon = AbirIcons.FolderOpen,
                     contentDescription = "Open Video File",
                     onClick = onPickSafVideo,
                     modifier = Modifier.testTag("video_pick_saf_button")
                 )
-                Box(
+                IconButton(
+                    onClick = {
+                        performTapVibration(context, haptics)
+                        if (hasVideoPermission) onRefreshVideos() else onRequestVideoPermission()
+                    },
                     modifier = Modifier
                         .size(48.dp)
-                        .clip(CircleShape)
-                        .background(if (palette.isDark) Color(0x9914141C) else Color(0xE0FFFFFF))
-                        .border(0.9.dp, if (palette.isDark) palette.glassHighlight else palette.glassBorder, CircleShape)
-                        .clickable {
-                            performTapVibration(context, haptics)
-                            if (hasVideoPermission) onRefreshVideos() else onRequestVideoPermission()
-                        }
-                        .testTag("video_rescan_button"),
-                    contentAlignment = Alignment.Center
+                        .testTag("video_rescan_button")
                 ) {
-                    if (isScanning) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            color = palette.accent,
-                            strokeWidth = 2.dp
-                        )
-                    } else {
-                        Icon(
-                            imageVector = AbirIcons.Refresh,
-                            contentDescription = "Scan Videos",
-                            tint = palette.textPrimary,
-                            modifier = Modifier.size(21.dp)
-                        )
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(palette.glassSurfaceElevated)
+                            .border(1.dp, if (palette.isDark) palette.glassHighlight else palette.divider, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isScanning) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                color = palette.accent,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = AbirIcons.Refresh,
+                                contentDescription = "Scan Videos",
+                                tint = palette.textPrimary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -318,46 +315,45 @@ fun VideosScreen(
         }
 
         if (selectedTab == VideoSubTab.ALL || selectedFolder != null) {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = {
-                    Text(
-                        "Search videos...",
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.textSecondary
-                    )
-                },
-                leadingIcon = { Icon(AbirIcons.Search, contentDescription = null, tint = palette.textSecondary) },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(48.dp)) {
-                            Icon(AbirIcons.Close, contentDescription = "Clear", tint = palette.textSecondary)
-                        }
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(26.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = palette.textPrimary,
-                    unfocusedTextColor = palette.textPrimary,
-                    cursorColor = palette.accent,
-                    focusedBorderColor = palette.accent,
-                    unfocusedBorderColor = palette.glassBorder,
-                    focusedContainerColor = palette.glassSurface,
-                    unfocusedContainerColor = palette.glassSurface
-                ),
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-            )
-            Spacer(modifier = Modifier.height(8.dp))
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CompactGlassSearchBar(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    placeholder = "Search videos...",
+                    inputTestTag = "video_search_input",
+                    modifier = Modifier.weight(1f)
+                )
+                FrostedCircleIconButton(
+                    icon = if (isGridView) AbirIcons.ListView else AbirIcons.GridView,
+                    contentDescription = if (isGridView) "List View" else "Grid View",
+                    onClick = { isGridView = !isGridView },
+                    modifier = Modifier.testTag("video_grid_toggle")
+                )
+                if (visibleVideos.isNotEmpty()) {
+                    FrostedCircleIconButton(
+                        icon = if (isMultiSelectMode) AbirIcons.Close else AbirIcons.SelectAll,
+                        contentDescription = if (isMultiSelectMode) "Exit Multi-Select" else "Select Multiple",
+                        tint = if (isMultiSelectMode) palette.accent else palette.textPrimary,
+                        onClick = {
+                            if (isMultiSelectMode) exitMultiSelect() else isMultiSelectMode = true
+                        },
+                        modifier = Modifier.testTag("video_multi_select_toggle")
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
             SortSelectorBar(
                 selectedField = sortField,
                 ascending = sortAscending,
                 onSelectSort = onChangeSort
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
         }
 
         val pullState = rememberPullToRefreshState()
@@ -391,13 +387,19 @@ fun VideosScreen(
                 label = "videoContentFade"
             ) { mode ->
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val isWide = maxWidth >= 600.dp
+                    val isWide = maxWidth >= 580.dp
+                    val gridGap = if (isWide) 12.dp else 10.dp
 
                     if (mode == "folders") {
                         val (gridState, boundaryNestedScroll) = rememberBoundaryGridVibrationState()
+                        val folderCols = when {
+                            maxWidth >= 880.dp -> 4
+                            isWide -> 3
+                            else -> 2
+                        }
                         LazyVerticalGrid(
                             state = gridState,
-                            columns = GridCells.Fixed(if (isWide) 3 else 2),
+                            columns = GridCells.Fixed(folderCols),
                             modifier = Modifier
                                 .fillMaxSize()
                                 .nestedScroll(boundaryNestedScroll),
@@ -407,8 +409,8 @@ fun VideosScreen(
                                 top = 6.dp,
                                 bottom = contentBottomPadding
                             ),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(gridGap),
+                            verticalArrangement = Arrangement.spacedBy(gridGap)
                         ) {
                             if (!hasVideoPermission && videos.isEmpty()) {
                                 item(span = { GridItemSpan(maxLineSpan) }) {
@@ -431,18 +433,19 @@ fun VideosScreen(
                             } else {
                                 items(folders, key = { it.bucketId }, contentType = { "video_folder" }) { folder ->
                                     LiquidGlassCard(
+                                        modifier = Modifier.defaultMinSize(minHeight = 72.dp),
                                         cornerRadius = 18.dp,
                                         onClick = { selectedFolder = folder }
                                     ) {
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(14.dp),
+                                                .padding(12.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(44.dp)
+                                                    .size(42.dp)
                                                     .clip(RoundedCornerShape(12.dp))
                                                     .background(palette.accentContainer),
                                                 contentAlignment = Alignment.Center
@@ -451,10 +454,10 @@ fun VideosScreen(
                                                     imageVector = AbirIcons.Folder,
                                                     contentDescription = folder.name,
                                                     tint = palette.accent,
-                                                    modifier = Modifier.size(22.dp)
+                                                    modifier = Modifier.size(20.dp)
                                                 )
                                             }
-                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Spacer(modifier = Modifier.width(10.dp))
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
                                                     text = folder.name,
@@ -467,7 +470,9 @@ fun VideosScreen(
                                                 Text(
                                                     text = "${folder.videoCount} videos",
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = palette.textSecondary
+                                                    color = palette.textSecondary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             }
                                         }
@@ -477,7 +482,12 @@ fun VideosScreen(
                         }
                     } else {
                         val (gridState, boundaryNestedScroll) = rememberBoundaryGridVibrationState()
-                        val colCount = if (!isGridView) 1 else if (isWide) 3 else 2
+                        val colCount = when {
+                            !isGridView -> 1
+                            maxWidth >= 880.dp -> 4
+                            isWide -> 3
+                            else -> 2
+                        }
                         LazyVerticalGrid(
                             state = gridState,
                             columns = GridCells.Fixed(colCount),
@@ -490,8 +500,8 @@ fun VideosScreen(
                                 top = 6.dp,
                                 bottom = contentBottomPadding
                             ),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(gridGap),
+                            verticalArrangement = Arrangement.spacedBy(gridGap)
                         ) {
                             if (!hasVideoPermission && videos.isEmpty()) {
                                 item(span = { GridItemSpan(maxLineSpan) }) {
@@ -607,6 +617,7 @@ fun VideosScreen(
             }
         }
     }
+    }
 
     menuVideo?.let { video ->
         LiquidGlassActionDialog(
@@ -693,7 +704,7 @@ private fun VideoItemCard(
     }
 
     LiquidGlassCard(
-        cornerRadius = 22.dp,
+        cornerRadius = 18.dp,
         highlighted = isSelected,
         onClick = onClick,
         onLongClick = onOpenMenu
@@ -703,8 +714,15 @@ private fun VideoItemCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
-                    .background(Color(0xFF0A0A0C))
+                    .background(Color(0xFF0E1118)),
+                contentAlignment = Alignment.Center
             ) {
+                Icon(
+                    imageVector = AbirIcons.VideoLibrary,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.22f),
+                    modifier = Modifier.size(30.dp)
+                )
                 val thumbRequest = remember(video.uri, video.id) {
                     ImageRequest.Builder(context)
                         .data(VideoThumbnailKey(video.uri, video.id))
@@ -722,12 +740,12 @@ private fun VideoItemCard(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                // Lyrically soft bottom scrim
+                // Soft bottom scrim for legible duration badge
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .height(54.dp)
+                        .height(48.dp)
                         .background(
                             Brush.verticalGradient(
                                 listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f))
@@ -735,21 +753,21 @@ private fun VideoItemCard(
                         )
                 )
 
-                // Frosted circular play badge
+                // Sleek circular play badge
                 Box(
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .size(48.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
                         .background(Color.Black.copy(alpha = 0.56f))
-                        .border(1.dp, Color.White.copy(alpha = 0.32f), CircleShape),
+                        .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = AbirIcons.PlayArrow,
                         contentDescription = "Play Video",
                         tint = Color.White,
-                        modifier = Modifier.size(26.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
 
@@ -757,17 +775,17 @@ private fun VideoItemCard(
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(10.dp)
-                            .size(32.dp)
+                            .padding(7.dp)
+                            .size(28.dp)
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.68f)),
+                            .background(Color.Black.copy(alpha = 0.70f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = if (isSelected) AbirIcons.CheckCircle else AbirIcons.RadioButtonUnchecked,
                             contentDescription = if (isSelected) "Selected" else "Not selected",
                             tint = if (isSelected) palette.accent else Color.White,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }
@@ -776,37 +794,45 @@ private fun VideoItemCard(
                     formatResolutionBadge(video.width, video.height)
                 }
                 if (resolutionBadge != null) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = Color.Black.copy(alpha = 0.68f),
+                    Box(
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(10.dp)
+                            .padding(7.dp)
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(Color.Black.copy(alpha = 0.72f))
+                            .border(0.6.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(7.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = resolutionBadge,
-                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 10.5.sp,
+                            lineHeight = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            color = palette.secondaryAccent,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
 
                 if (durationLabel.isNotEmpty()) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = Color.Black.copy(alpha = 0.74f),
+                    Box(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(10.dp)
+                            .padding(7.dp)
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(Color.Black.copy(alpha = 0.76f))
+                            .border(0.6.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(7.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = durationLabel,
-                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 10.5.sp,
+                            lineHeight = 13.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -827,18 +853,22 @@ private fun VideoItemCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                    .padding(start = 10.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = video.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontSize = 13.5.sp,
+                        lineHeight = 17.sp,
+                        fontWeight = FontWeight.Bold,
                         color = palette.textPrimary,
-                        maxLines = 1,
+                        maxLines = 2,
+                        minLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = video.folderName,
                         style = MaterialTheme.typography.labelSmall,
@@ -855,7 +885,8 @@ private fun VideoItemCard(
                         Icon(
                             imageVector = AbirIcons.MoreVert,
                             contentDescription = "More Options",
-                            tint = palette.textSecondary
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }
@@ -887,7 +918,7 @@ private fun VideoListRow(
     }
 
     LiquidGlassCard(
-        cornerRadius = 18.dp,
+        cornerRadius = 16.dp,
         highlighted = isSelected,
         onClick = onClick,
         onLongClick = onOpenMenu
@@ -895,7 +926,7 @@ private fun VideoListRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(10.dp),
+                .padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (isMultiSelectMode) {
@@ -903,7 +934,7 @@ private fun VideoListRow(
                     imageVector = if (isSelected) AbirIcons.CheckCircle else AbirIcons.RadioButtonUnchecked,
                     contentDescription = if (isSelected) "Selected" else "Not selected",
                     tint = if (isSelected) palette.accent else palette.textSecondary,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(22.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
             }
@@ -911,9 +942,17 @@ private fun VideoListRow(
                 modifier = Modifier
                     .width(114.dp)
                     .height(64.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(palette.secondaryBackground)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF0E1118))
+                    .border(0.8.dp, palette.glassBorder, RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center
             ) {
+                Icon(
+                    imageVector = AbirIcons.VideoLibrary,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.22f),
+                    modifier = Modifier.size(22.dp)
+                )
                 val thumbRequest = remember(video.uri, video.id) {
                     ImageRequest.Builder(context)
                         .data(VideoThumbnailKey(video.uri, video.id))
@@ -933,14 +972,17 @@ private fun VideoListRow(
                 if (durationLabel.isNotEmpty()) {
                     Text(
                         text = durationLabel,
-                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(4.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color.Black.copy(alpha = 0.72f))
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(Color.Black.copy(alpha = 0.74f))
                             .padding(horizontal = 5.dp, vertical = 2.dp)
                     )
                 }
@@ -980,12 +1022,22 @@ private fun VideoListRow(
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     if (resolutionBadge != null) {
-                        Text(
-                            text = resolutionBadge,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.secondaryAccent
-                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(palette.accentContainer)
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = resolutionBadge,
+                                fontSize = 10.sp,
+                                lineHeight = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.secondaryAccent,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }

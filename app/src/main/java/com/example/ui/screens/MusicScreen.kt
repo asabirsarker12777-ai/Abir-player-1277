@@ -17,11 +17,15 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,6 +33,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -87,6 +92,7 @@ import com.example.model.MusicFolderSummary
 import com.example.model.SortField
 import com.example.ui.components.AbirIcons
 import com.example.ui.components.ArtworkThumbnail
+import com.example.ui.components.CompactGlassSearchBar
 import com.example.ui.components.ConfirmDeleteGlassDialog
 import com.example.ui.components.EmptyStateGlassCard
 import com.example.ui.components.FrostedCircleIconButton
@@ -104,6 +110,8 @@ import com.example.ui.components.performTapVibration
 import com.example.ui.components.rememberBoundaryVibrationState
 import com.example.ui.theme.LocalAbirPalette
 import com.example.ui.util.formatDuration
+
+private val TrackRowShape = RoundedCornerShape(14.dp)
 
 private enum class MusicSubTab(val label: String) {
     TRACKS("All Songs"),
@@ -275,206 +283,205 @@ fun MusicScreen(
         }
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Transparent)
+            .background(Color.Transparent),
+        contentAlignment = Alignment.TopCenter
     ) {
-        // Lyrically Header (hidden when inside full-bleed Playlist Detail, shown everywhere else)
-        if (selectedPlaylist == null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    if (selectedAlbum != null || selectedArtist != null || selectedFolder != null) {
-                        FrostedCircleIconButton(
-                            icon = AbirIcons.ArrowBack,
-                            contentDescription = "Back",
-                            onClick = {
-                                exitMultiSelect()
-                                selectedAlbum = null
-                                selectedArtist = null
-                                selectedFolder = null
-                            }
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                    }
-                    Text(
-                        text = when {
-                            selectedAlbum != null -> selectedAlbum!!.name
-                            selectedArtist != null -> selectedArtist!!.name
-                            selectedFolder != null -> selectedFolder!!.name
-                            else -> "Music Library"
-                        },
-                        style = MaterialTheme.typography.headlineLarge,
-                        fontWeight = FontWeight.Black,
-                        color = palette.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (currentSelectableUris.isNotEmpty()) {
-                        FrostedCircleIconButton(
-                            icon = if (isGridView) AbirIcons.ListView else AbirIcons.GridView,
-                            contentDescription = if (isGridView) "List View" else "Grid View",
-                            onClick = { isGridView = !isGridView },
-                            modifier = Modifier.testTag("music_grid_toggle")
-                        )
-                        FrostedCircleIconButton(
-                            icon = AbirIcons.SelectAll,
-                            contentDescription = if (isMultiSelectMode) "Exit Multi-Select" else "Select Multiple",
-                            tint = if (isMultiSelectMode) palette.accent else palette.textPrimary,
-                            onClick = {
-                                if (isMultiSelectMode) exitMultiSelect() else isMultiSelectMode = true
-                            },
-                            modifier = Modifier.testTag("music_multi_select_toggle")
-                        )
-                    }
-                    FrostedCircleIconButton(
-                        icon = AbirIcons.Add,
-                        contentDescription = "Create Playlist",
-                        onClick = {
-                            editingPlaylist = null
-                            onSetDraftPlaylistCover(null)
-                            showPlaylistEditor = true
-                        }
-                    )
-                    FrostedCircleIconButton(
-                        icon = AbirIcons.FolderOpen,
-                        contentDescription = "Open Audio File",
-                        onClick = onPickSafAudio,
-                        modifier = Modifier.testTag("music_pick_saf_button")
-                    )
-                    IconButton(
-                        onClick = {
-                            performTapVibration(context, haptics)
-                            if (hasAudioPermission) onRefreshAudio() else onRequestAudioPermission()
-                        },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(if (palette.isDark) Color(0x9914141C) else Color(0xE0FFFFFF))
-                            .border(0.9.dp, if (palette.isDark) palette.glassHighlight else palette.glassBorder, CircleShape)
-                            .testTag("music_rescan_button")
-                    ) {
-                        if (isScanning) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                color = palette.textPrimary,
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Icon(
-                                imageVector = AbirIcons.Refresh,
-                                contentDescription = "Scan Music",
-                                tint = palette.textPrimary
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        if (isMultiSelectMode) {
-            val selectedTracksResolved = remember(selectedTrackUris, tracks, favorites, selectedPlaylist) {
-                val trackMap = (tracks + favorites).associateBy { it.uri }
-                val plMap = selectedPlaylist?.tracks?.associateBy { it.trackUri }.orEmpty()
-                selectedTrackUris.mapNotNull { uri ->
-                    trackMap[uri] ?: plMap[uri]?.toAudioTrack(selectedPlaylist?.playlist?.name ?: "Playlist")
-                }
-            }
-            MultiSelectGlassBar(
-                selectedCount = selectedTrackUris.size,
-                allSelected = currentSelectableUris.isNotEmpty() && selectedTrackUris.containsAll(currentSelectableUris),
-                onToggleSelectAll = {
-                    selectedTrackUris = if (selectedTrackUris.containsAll(currentSelectableUris)) {
-                        emptySet()
-                    } else {
-                        currentSelectableUris.toSet()
-                    }
-                },
-                onClose = ::exitMultiSelect,
-                secondaryActionLabel = if (selectedPlaylist != null) "Remove" else "Playlist",
-                secondaryActionIcon = if (selectedPlaylist != null) AbirIcons.Close else AbirIcons.PlaylistAdd,
-                onSecondaryAction = {
-                    if (selectedPlaylist != null) {
-                        pendingBatchPlaylistRemove = selectedPlaylist.playlist.id to selectedTrackUris.toList()
-                    } else {
-                        tracksPendingPlaylist = selectedTracksResolved
-                    }
-                },
-                tertiaryActionLabel = if (selectedPlaylist == null) "Private" else null,
-                tertiaryActionIcon = if (selectedPlaylist == null) AbirIcons.Lock else null,
-                onTertiaryAction = if (selectedPlaylist == null) {
-                    {
-                        onHideTracksToPrivate(selectedTracksResolved)
-                        exitMultiSelect()
-                    }
-                } else null,
-                onDeleteSelected = {
-                    pendingDeleteTracks = selectedTracksResolved
-                },
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-        }
-
-        val viewKey = when {
-            selectedPlaylist != null -> "playlist_${selectedPlaylist.playlist.id}"
-            selectedAlbum != null -> "album_${selectedAlbum!!.albumId}"
-            selectedArtist != null -> "artist_${selectedArtist!!.name}"
-            selectedFolder != null -> "folder_${selectedFolder!!.name}"
-            else -> "tab_${selectedSubTab.name}"
-        }
-
-        val pullState = rememberPullToRefreshState()
-
-        PullToRefreshBox(
-            isRefreshing = isScanning,
-            onRefresh = { if (hasAudioPermission) onRefreshAudio() else onRequestAudioPermission() },
-            state = pullState,
-            indicator = {
-                PullToRefreshDefaults.Indicator(
-                    state = pullState,
-                    isRefreshing = isScanning,
-                    containerColor = palette.glassSurfaceElevated,
-                    color = palette.accent,
-                    modifier = Modifier.align(Alignment.TopCenter)
-                )
-            },
-            modifier = Modifier.fillMaxSize()
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 960.dp)
         ) {
-            AnimatedContent(
-                targetState = viewKey,
-                transitionSpec = {
-                    androidx.compose.animation.core.tween<Float>(110).let { spec ->
-                        fadeIn(spec) togetherWith fadeOut(androidx.compose.animation.core.tween(80))
-                    }
-                },
-                label = "musicSubViewFade"
-            ) { _ ->
-                val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
-
-                LazyColumn(
-                    state = listState,
+            // Compact Top Header (max 2 trailing action buttons so title never crushes)
+            if (selectedPlaylist == null) {
+                Row(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .nestedScroll(boundaryNestedScroll),
-                    contentPadding = PaddingValues(
-                        bottom = contentBottomPadding
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        if (selectedAlbum != null || selectedArtist != null || selectedFolder != null) {
+                            FrostedCircleIconButton(
+                                icon = AbirIcons.ArrowBack,
+                                contentDescription = "Back",
+                                onClick = {
+                                    exitMultiSelect()
+                                    selectedAlbum = null
+                                    selectedArtist = null
+                                    selectedFolder = null
+                                }
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                        Text(
+                            text = when {
+                                selectedAlbum != null -> selectedAlbum!!.name
+                                selectedArtist != null -> selectedArtist!!.name
+                                selectedFolder != null -> selectedFolder!!.name
+                                else -> "Music Library"
+                            },
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Black,
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        FrostedCircleIconButton(
+                            icon = AbirIcons.FolderOpen,
+                            contentDescription = "Open Audio File",
+                            onClick = onPickSafAudio,
+                            modifier = Modifier.testTag("music_pick_saf_button")
+                        )
+                        IconButton(
+                            onClick = {
+                                performTapVibration(context, haptics)
+                                if (hasAudioPermission) onRefreshAudio() else onRequestAudioPermission()
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("music_rescan_button")
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.glassSurfaceElevated)
+                                    .border(1.dp, if (palette.isDark) palette.glassHighlight else palette.divider, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isScanning) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        color = palette.textPrimary,
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = AbirIcons.Refresh,
+                                        contentDescription = "Scan Music",
+                                        tint = palette.textPrimary,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (isMultiSelectMode) {
+                val trackLookup = remember(tracks, favorites, selectedPlaylist) {
+                    val trackMap = (tracks + favorites).associateBy { it.uri }
+                    val plMap = selectedPlaylist?.tracks?.associateBy { it.trackUri }.orEmpty()
+                    trackMap to plMap
+                }
+                val selectedTracksResolved = remember(selectedTrackUris, trackLookup, selectedPlaylist) {
+                    val (trackMap, plMap) = trackLookup
+                    val fallbackPlaylistName = selectedPlaylist?.playlist?.name ?: "Playlist"
+                    selectedTrackUris.mapNotNull { uri ->
+                        trackMap[uri] ?: plMap[uri]?.toAudioTrack(fallbackPlaylistName)
+                    }
+                }
+                MultiSelectGlassBar(
+                    selectedCount = selectedTrackUris.size,
+                    allSelected = currentSelectableUris.isNotEmpty() && selectedTrackUris.containsAll(currentSelectableUris),
+                    onToggleSelectAll = {
+                        selectedTrackUris = if (selectedTrackUris.containsAll(currentSelectableUris)) {
+                            emptySet()
+                        } else {
+                            currentSelectableUris.toSet()
+                        }
+                    },
+                    onClose = ::exitMultiSelect,
+                    secondaryActionLabel = if (selectedPlaylist != null) "Remove" else "Playlist",
+                    secondaryActionIcon = if (selectedPlaylist != null) AbirIcons.Close else AbirIcons.PlaylistAdd,
+                    onSecondaryAction = {
+                        if (selectedPlaylist != null) {
+                            pendingBatchPlaylistRemove = selectedPlaylist.playlist.id to selectedTrackUris.toList()
+                        } else {
+                            tracksPendingPlaylist = selectedTracksResolved
+                        }
+                    },
+                    tertiaryActionLabel = if (selectedPlaylist == null) "Private" else null,
+                    tertiaryActionIcon = if (selectedPlaylist == null) AbirIcons.Lock else null,
+                    onTertiaryAction = if (selectedPlaylist == null) {
+                        {
+                            onHideTracksToPrivate(selectedTracksResolved)
+                            exitMultiSelect()
+                        }
+                    } else null,
+                    onDeleteSelected = {
+                        pendingDeleteTracks = selectedTracksResolved
+                    },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+            }
+
+            val viewKey = when {
+                selectedPlaylist != null -> "playlist_${selectedPlaylist.playlist.id}"
+                selectedAlbum != null -> "album_${selectedAlbum!!.albumId}"
+                selectedArtist != null -> "artist_${selectedArtist!!.name}"
+                selectedFolder != null -> "folder_${selectedFolder!!.name}"
+                else -> "tab_${selectedSubTab.name}"
+            }
+
+            val pullState = rememberPullToRefreshState()
+
+            PullToRefreshBox(
+                isRefreshing = isScanning,
+                onRefresh = { if (hasAudioPermission) onRefreshAudio() else onRequestAudioPermission() },
+                state = pullState,
+                indicator = {
+                    PullToRefreshDefaults.Indicator(
+                        state = pullState,
+                        isRefreshing = isScanning,
+                        containerColor = palette.glassSurfaceElevated,
+                        color = palette.accent,
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
+                },
+                modifier = Modifier.fillMaxSize()
+            ) {
+                AnimatedContent(
+                    targetState = viewKey,
+                    transitionSpec = {
+                        fadeIn(androidx.compose.animation.core.tween(90)) togetherWith
+                            fadeOut(androidx.compose.animation.core.tween(60))
+                    },
+                    label = "musicSubViewFade"
+                ) { _ ->
+                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val gridCols = if (maxWidth >= 600.dp) 3 else 2
+                        val gridRows = remember(filteredTracks, gridCols) {
+                            filteredTracks.withIndex().toList().chunked(gridCols)
+                        }
+                        val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
+
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .nestedScroll(boundaryNestedScroll),
+                            contentPadding = PaddingValues(
+                                bottom = contentBottomPadding
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                     if (!hasAudioPermission && tracks.isEmpty()) {
                         item {
                             MediaPermissionCard(
@@ -580,12 +587,11 @@ fun MusicScreen(
                         selectedPlaylist != null -> {
                             val coverUri = selectedPlaylist.playlist.coverUri
                                 ?: selectedPlaylist.tracks.firstOrNull()?.artworkUri
-                            // Full-bleed Lyrically Playlist Detail Header
                             item(key = "playlist_detail_header") {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(310.dp)
+                                        .height(250.dp)
                                 ) {
                                     if (!coverUri.isNullOrBlank()) {
                                         val coverRequest = remember(coverUri) {
@@ -827,17 +833,16 @@ fun MusicScreen(
                         }
 
                         else -> {
-                            // Lyrically Stats Hero Card + 2-Column Colored Bento Grid + Sub-Tab Chips
+                            // Compact Stats Hero Card + 2-Column Summary Bento Grid + Sub-Tab Chips
                             item {
                                 Column(
                                     modifier = Modifier.padding(horizontal = 16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    // Swipeable Lyrically Stats Carousel with animated pagination dots (matching 00:02-00:04)
                                     val statsPagerState = rememberPagerState(pageCount = { 3 })
                                     Column(
                                         horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         HorizontalPager(
                                             state = statsPagerState,
@@ -860,7 +865,7 @@ fun MusicScreen(
                                                 else -> "${albums.size} albums • ${artists.size} artists on device"
                                             }
                                             LiquidGlassCard(
-                                                cornerRadius = 24.dp,
+                                                cornerRadius = 20.dp,
                                                 gradientColors = if (palette.isDark) {
                                                     listOf(Color(0xBA14151C), Color(0xCC07070A))
                                                 } else null,
@@ -875,7 +880,7 @@ fun MusicScreen(
                                                 Row(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .padding(18.dp),
+                                                        .padding(horizontal = 14.dp, vertical = 12.dp),
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
                                                     Column(modifier = Modifier.weight(1f)) {
@@ -883,12 +888,14 @@ fun MusicScreen(
                                                             text = pageHeadline,
                                                             style = MaterialTheme.typography.labelSmall,
                                                             fontWeight = FontWeight.Bold,
-                                                            color = palette.textSecondary
+                                                            color = palette.textSecondary,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
                                                         )
-                                                        Spacer(modifier = Modifier.height(6.dp))
+                                                        Spacer(modifier = Modifier.height(2.dp))
                                                         Text(
                                                             text = pageCountText,
-                                                            style = MaterialTheme.typography.displaySmall,
+                                                            style = MaterialTheme.typography.headlineMedium,
                                                             fontWeight = FontWeight.ExtraBold,
                                                             color = palette.textPrimary
                                                         )
@@ -903,7 +910,7 @@ fun MusicScreen(
                                                     Spacer(modifier = Modifier.width(12.dp))
                                                     Box(
                                                         modifier = Modifier
-                                                            .size(72.dp)
+                                                            .size(54.dp)
                                                             .clip(CircleShape)
                                                             .border(1.5.dp, palette.glassHighlight, CircleShape),
                                                         contentAlignment = Alignment.Center
@@ -913,7 +920,7 @@ fun MusicScreen(
                                                                 ?: tracks.firstOrNull()?.artworkUri,
                                                             contentDescription = "Library Spotlight",
                                                             modifier = Modifier.fillMaxSize(),
-                                                            cornerRadius = 36.dp
+                                                            cornerRadius = 27.dp
                                                         )
                                                     }
                                                 }
@@ -948,10 +955,12 @@ fun MusicScreen(
                                         }
                                     }
 
-                                    // 2-Column UI 2.0 Quick Summary Cards
+                                    // 2-Column Compact Summary Cards (equal row heights)
                                     Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(IntrinsicSize.Max),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         MusicSummaryCard(
                                             title = "Favorites",
@@ -963,7 +972,9 @@ fun MusicScreen(
                                                 exitMultiSelect()
                                                 selectedSubTab = MusicSubTab.FAVORITES
                                             },
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
                                         )
                                         MusicSummaryCard(
                                             title = "Playlists",
@@ -975,12 +986,16 @@ fun MusicScreen(
                                                 exitMultiSelect()
                                                 selectedSubTab = MusicSubTab.PLAYLISTS
                                             },
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
                                         )
                                     }
                                     Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(IntrinsicSize.Max),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         MusicSummaryCard(
                                             title = "Folders",
@@ -992,7 +1007,9 @@ fun MusicScreen(
                                                 exitMultiSelect()
                                                 selectedSubTab = MusicSubTab.FOLDERS
                                             },
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
                                         )
                                         MusicSummaryCard(
                                             title = "Albums",
@@ -1004,18 +1021,20 @@ fun MusicScreen(
                                                 exitMultiSelect()
                                                 selectedSubTab = MusicSubTab.ALBUMS
                                             },
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
                                         )
                                     }
 
-                                    // Sub-tab pill bar inside UI 2.0 dark glass bar
+                                    // Sub-tab pill bar
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(18.dp))
+                                            .clip(RoundedCornerShape(16.dp))
                                             .background(palette.glassSurface)
-                                            .border(1.dp, palette.divider, RoundedCornerShape(18.dp))
-                                            .padding(4.dp)
+                                            .border(1.dp, palette.divider, RoundedCornerShape(16.dp))
+                                            .padding(3.dp)
                                     ) {
                                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             items(MusicSubTab.entries, key = { it.name }) { tab ->
@@ -1038,44 +1057,50 @@ fun MusicScreen(
                                 MusicSubTab.TRACKS -> {
                                     item {
                                         Column(
-                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
-                                            OutlinedTextField(
-                                                value = searchQuery,
-                                                onValueChange = { searchQuery = it },
-                                                placeholder = {
-                                                    Text(
-                                                        "Search songs, artists, albums, folders",
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = palette.textSecondary
-                                                    )
-                                                },
-                                                leadingIcon = {
-                                                    Icon(AbirIcons.Search, contentDescription = null, tint = palette.textSecondary)
-                                                },
-                                                trailingIcon = {
-                                                    if (searchQuery.isNotEmpty()) {
-                                                        IconButton(onClick = { searchQuery = "" }) {
-                                                            Icon(AbirIcons.Close, contentDescription = "Clear", tint = palette.textSecondary)
-                                                        }
-                                                    }
-                                                },
-                                                singleLine = true,
-                                                shape = RoundedCornerShape(18.dp),
-                                                colors = OutlinedTextFieldDefaults.colors(
-                                                    focusedTextColor = palette.textPrimary,
-                                                    unfocusedTextColor = palette.textPrimary,
-                                                    cursorColor = palette.accent,
-                                                    focusedBorderColor = palette.accent,
-                                                    unfocusedBorderColor = palette.divider,
-                                                    focusedContainerColor = palette.glassSurface,
-                                                    unfocusedContainerColor = palette.glassSurface
-                                                ),
+                                            Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(horizontal = 16.dp)
-                                                    .testTag("music_search_input")
-                                            )
+                                                    .padding(horizontal = 16.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                CompactGlassSearchBar(
+                                                    query = searchQuery,
+                                                    onQueryChange = { searchQuery = it },
+                                                    placeholder = "Search songs...",
+                                                    inputTestTag = "music_search_input",
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                if (currentSelectableUris.isNotEmpty()) {
+                                                    FrostedCircleIconButton(
+                                                        icon = if (isGridView) AbirIcons.ListView else AbirIcons.GridView,
+                                                        contentDescription = if (isGridView) "List View" else "Grid View",
+                                                        onClick = { isGridView = !isGridView },
+                                                        modifier = Modifier.testTag("music_grid_toggle")
+                                                    )
+                                                    FrostedCircleIconButton(
+                                                        icon = AbirIcons.SelectAll,
+                                                        contentDescription = if (isMultiSelectMode) "Exit Multi-Select" else "Select Multiple",
+                                                        tint = if (isMultiSelectMode) palette.accent else palette.textPrimary,
+                                                        onClick = {
+                                                            if (isMultiSelectMode) exitMultiSelect() else isMultiSelectMode = true
+                                                        },
+                                                        modifier = Modifier.testTag("music_multi_select_toggle")
+                                                    )
+                                                }
+                                                FrostedCircleIconButton(
+                                                    icon = AbirIcons.Add,
+                                                    contentDescription = "Create Playlist",
+                                                    onClick = {
+                                                        editingPlaylist = null
+                                                        onSetDraftPlaylistCover(null)
+                                                        showPlaylistEditor = true
+                                                    },
+                                                    modifier = Modifier.testTag("music_header_create_playlist")
+                                                )
+                                            }
                                             SortSelectorBar(
                                                 selectedField = sortField,
                                                 ascending = sortAscending,
@@ -1117,15 +1142,19 @@ fun MusicScreen(
                                             )
                                         }
                                     } else if (isGridView) {
-                                        val pairs = filteredTracks.withIndex().toList().chunked(2)
-                                        items(pairs, key = { row -> row.joinToString("_") { it.value.uri } }) { pair ->
+                                        itemsIndexed(
+                                            items = gridRows,
+                                            key = { _, row -> "mrow_${row.first().value.uri}" },
+                                            contentType = { _, _ -> "music_grid_row" }
+                                        ) { _, rowItems ->
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(horizontal = 16.dp),
+                                                    .padding(horizontal = 16.dp)
+                                                    .height(IntrinsicSize.Max),
                                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                                             ) {
-                                                pair.forEach { indexed ->
+                                                rowItems.forEach { indexed ->
                                                     val track = indexed.value
                                                     AudioTrackGridCard(
                                                         track = track,
@@ -1140,10 +1169,12 @@ fun MusicScreen(
                                                         onOpenMenu = {
                                                             activeMenuTarget = MusicMenuTarget.Track(track, filteredTracks, indexed.index)
                                                         },
-                                                        modifier = Modifier.weight(1f)
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .fillMaxHeight()
                                                     )
                                                 }
-                                                if (pair.size == 1) {
+                                                repeat(gridCols - rowItems.size) {
                                                     Spacer(modifier = Modifier.weight(1f))
                                                 }
                                             }
@@ -1540,6 +1571,8 @@ fun MusicScreen(
                 }
             }
         }
+        }
+    }
     }
 
     // Translucent Rounded Liquid Glass 3-Dot / Long-Press Context Menu
@@ -1867,7 +1900,7 @@ private fun AudioTrackRow(
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(14.dp)
+    val shape = TrackRowShape
 
     Row(
         modifier = Modifier
@@ -1889,7 +1922,7 @@ private fun AudioTrackRow(
                     if (isMultiSelectMode) onClick() else onOpenMenu()
                 }
             )
-            .padding(start = 4.dp, top = 7.dp, bottom = 7.dp, end = 2.dp),
+            .padding(start = 6.dp, top = 5.dp, bottom = 5.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (isMultiSelectMode) {
@@ -1897,17 +1930,39 @@ private fun AudioTrackRow(
                 imageVector = if (isSelected) AbirIcons.CheckCircle else AbirIcons.RadioButtonUnchecked,
                 contentDescription = if (isSelected) "Selected" else "Not selected",
                 tint = if (isSelected) palette.accent else palette.textSecondary,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(22.dp)
             )
             Spacer(modifier = Modifier.width(10.dp))
         }
-        ArtworkThumbnail(
-            artworkUri = track.artworkUri,
-            contentDescription = track.title,
-            modifier = Modifier.size(50.dp),
-            cornerRadius = 10.dp
-        )
-        Spacer(modifier = Modifier.width(12.dp))
+        Box(
+            modifier = Modifier.size(44.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            ArtworkThumbnail(
+                artworkUri = track.artworkUri,
+                contentDescription = track.title,
+                modifier = Modifier.fillMaxSize(),
+                cornerRadius = 10.dp
+            )
+            if (isActive) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.Black.copy(alpha = 0.54f))
+                        .testTag("music_track_active_indicator"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = AbirIcons.GraphicEq,
+                        contentDescription = "Now Playing",
+                        tint = palette.accent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.width(11.dp))
         val subtitleText = remember(track.artist, track.durationMs, track.formatBadge) {
             "${track.artist} • ${formatDuration(track.durationMs)} • ${track.formatBadge}"
         }
@@ -1920,7 +1975,7 @@ private fun AudioTrackRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(1.dp))
             Text(
                 text = subtitleText,
                 style = MaterialTheme.typography.bodySmall,
@@ -1930,16 +1985,6 @@ private fun AudioTrackRow(
             )
         }
         if (!isMultiSelectMode) {
-            if (isActive) {
-                Icon(
-                    imageVector = AbirIcons.GraphicEq,
-                    contentDescription = "Now Playing",
-                    tint = palette.accent,
-                    modifier = Modifier
-                        .padding(end = 4.dp)
-                        .size(18.dp)
-                )
-            }
             IconButton(
                 onClick = onToggleFavorite,
                 modifier = Modifier.size(48.dp)
@@ -1947,7 +1992,8 @@ private fun AudioTrackRow(
                 Icon(
                     imageVector = if (isFavorite) AbirIcons.Favorite else AbirIcons.FavoriteBorder,
                     contentDescription = "Favorite",
-                    tint = if (isFavorite) palette.accent else palette.textSecondary
+                    tint = if (isFavorite) palette.accent else palette.textSecondary,
+                    modifier = Modifier.size(19.dp)
                 )
             }
             IconButton(
@@ -1957,7 +2003,8 @@ private fun AudioTrackRow(
                 Icon(
                     imageVector = AbirIcons.MoreVert,
                     contentDescription = "More Options",
-                    tint = palette.textSecondary
+                    tint = palette.textSecondary,
+                    modifier = Modifier.size(19.dp)
                 )
             }
         }
@@ -1985,13 +2032,15 @@ private fun AudioTrackGridCard(
         onLongClick = onOpenMenu
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
-            Box(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
+            ) {
                 ArtworkThumbnail(
                     artworkUri = track.artworkUri,
                     contentDescription = track.title,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(118.dp),
+                    modifier = Modifier.fillMaxSize(),
                     cornerRadius = 12.dp,
                     decodeSizeDp = 150.dp
                 )
@@ -2068,20 +2117,20 @@ private fun MusicSummaryCard(
     val palette = LocalAbirPalette.current
     LiquidGlassCard(
         modifier = modifier,
-        cornerRadius = 18.dp,
+        cornerRadius = 16.dp,
         highlighted = selected,
         onClick = onClick
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
+                .padding(horizontal = 11.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
                     .background(accentTint.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center
             ) {
@@ -2089,7 +2138,7 @@ private fun MusicSummaryCard(
                     imageVector = icon,
                     contentDescription = title,
                     tint = accentTint,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
             Spacer(modifier = Modifier.width(10.dp))

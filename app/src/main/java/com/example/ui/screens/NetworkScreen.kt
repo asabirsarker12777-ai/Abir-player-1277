@@ -17,10 +17,12 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -81,6 +84,7 @@ import com.example.model.XtreamContentType
 import com.example.model.XtreamStreamItem
 import com.example.ui.components.AbirIcons
 import com.example.ui.components.ArtworkThumbnail
+import com.example.ui.components.CompactGlassSearchBar
 import com.example.ui.components.ConfirmDeleteGlassDialog
 import com.example.ui.components.EditNetworkStreamDialog
 import com.example.ui.components.EditStreamPlaylistDialog
@@ -290,119 +294,88 @@ fun NetworkScreen(
         }
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Transparent)
+            .background(Color.Transparent),
+        contentAlignment = Alignment.TopCenter
     ) {
-        // Lyrically Header
-        Row(
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .fillMaxSize()
+                .widthIn(max = 960.dp)
         ) {
-            if (selectedPlaylist != null) {
-                FrostedCircleIconButton(
-                    icon = AbirIcons.ArrowBack,
-                    contentDescription = "Back",
-                    onClick = {
-                        exitMultiSelect()
-                        selectedPlaylistId = null
-                    }
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = selectedPlaylist?.playlist?.name ?: "Network",
-                    style = MaterialTheme.typography.headlineLarge,
-                    fontWeight = FontWeight.Black,
-                    color = palette.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = if (selectedPlaylist != null) {
-                        "${selectedPlaylist.items.size} channels · Hold for options"
-                    } else {
-                        "Streams, M3U playlists & Xtreme IPTV"
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = palette.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            // Compact Header (max 2 trailing action buttons so titles never clip)
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                if (canMultiSelectCurrent) {
+                if (selectedPlaylist != null) {
                     FrostedCircleIconButton(
-                        icon = if (isMultiSelectMode) AbirIcons.Close else AbirIcons.SelectAll,
-                        contentDescription = if (isMultiSelectMode) "Exit multi-select" else "Select multiple",
-                        tint = if (isMultiSelectMode) palette.accent else palette.textPrimary,
+                        icon = AbirIcons.ArrowBack,
+                        contentDescription = "Back",
                         onClick = {
-                            if (isMultiSelectMode) exitMultiSelect() else isMultiSelectMode = true
-                        },
-                        modifier = Modifier.testTag("network_select_mode_button")
-                    )
-                }
-                if (selectedPlaylist != null && !isMultiSelectMode) {
-                    FrostedCircleIconButton(
-                        icon = AbirIcons.Add,
-                        contentDescription = "Add URL to Playlist",
-                        onClick = { showAddToPlaylistDialog = true },
-                        modifier = Modifier.testTag("playlist_add_url_button")
-                    )
-                }
-                if (selectedPlaylist != null && !selectedPlaylist.playlist.sourceUrl.isNullOrBlank() && !isMultiSelectMode) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(if (palette.isDark) Color(0x9914141C) else Color(0xE0FFFFFF))
-                            .border(0.9.dp, if (palette.isDark) palette.glassHighlight else palette.glassBorder, CircleShape)
-                            .clickable(enabled = !isImportingM3u) {
-                                performTapVibration(context, haptics)
-                                onRefreshStreamPlaylist(selectedPlaylist.playlist.id)
-                            }
-                            .testTag("playlist_detail_refresh_button"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (isImportingM3u) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                color = palette.accent,
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Icon(
-                                imageVector = AbirIcons.Refresh,
-                                contentDescription = "Update Playlist",
-                                tint = palette.textPrimary,
-                                modifier = Modifier.size(21.dp)
-                            )
+                            exitMultiSelect()
+                            selectedPlaylistId = null
                         }
-                    }
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
                 }
-                if (selectedTab == NetworkSubTab.PLAYLISTS && selectedPlaylist == null && !isMultiSelectMode) {
-                    FrostedCircleIconButton(
-                        icon = AbirIcons.FolderOpen,
-                        contentDescription = "Import M3U File",
-                        onClick = onPickM3uFile
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = selectedPlaylist?.playlist?.name ?: "Network",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Black,
+                        color = palette.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (selectedPlaylist != null) {
+                            "${selectedPlaylist.items.size} channels · Hold for options"
+                        } else {
+                            "Streams, M3U playlists & Xtreme IPTV"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-                FrostedCircleIconButton(
-                    icon = AbirIcons.Download,
-                    contentDescription = "Downloads",
-                    onClick = onOpenDownloads,
-                    modifier = Modifier.testTag("network_open_downloads_button")
-                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (selectedPlaylist != null && !isMultiSelectMode) {
+                        FrostedCircleIconButton(
+                            icon = AbirIcons.Add,
+                            contentDescription = "Add URL to Playlist",
+                            onClick = { showAddToPlaylistDialog = true },
+                            modifier = Modifier.testTag("playlist_add_url_button")
+                        )
+                    } else if (selectedPlaylist == null && canMultiSelectCurrent) {
+                        FrostedCircleIconButton(
+                            icon = if (isMultiSelectMode) AbirIcons.Close else AbirIcons.SelectAll,
+                            contentDescription = if (isMultiSelectMode) "Exit multi-select" else "Select multiple",
+                            tint = if (isMultiSelectMode) palette.accent else palette.textPrimary,
+                            onClick = {
+                                if (isMultiSelectMode) exitMultiSelect() else isMultiSelectMode = true
+                            },
+                            modifier = Modifier.testTag("network_select_mode_button")
+                        )
+                    }
+                    FrostedCircleIconButton(
+                        icon = AbirIcons.Download,
+                        contentDescription = "Downloads",
+                        onClick = onOpenDownloads,
+                        modifier = Modifier.testTag("network_open_downloads_button")
+                    )
+                }
             }
-        }
 
         if (isMultiSelectMode) {
             val activeIdsCount: Int
@@ -478,10 +451,11 @@ fun NetworkScreen(
             )
             Spacer(modifier = Modifier.height(6.dp))
         } else if (selectedPlaylist == null) {
-            // UI 2.0 Dark Glass Mode Selector Row
+            // UI 2.0 Dark Glass Mode Selector Row (equal height)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(IntrinsicSize.Max)
                     .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -496,6 +470,7 @@ fun NetworkScreen(
                     },
                     modifier = Modifier
                         .weight(1f)
+                        .fillMaxHeight()
                         .testTag("network_tab_streams")
                 )
                 NetworkModeGlassCard(
@@ -509,6 +484,7 @@ fun NetworkScreen(
                     },
                     modifier = Modifier
                         .weight(1f)
+                        .fillMaxHeight()
                         .testTag("network_tab_playlists")
                 )
                 NetworkModeGlassCard(
@@ -522,6 +498,7 @@ fun NetworkScreen(
                     },
                     modifier = Modifier
                         .weight(1f)
+                        .fillMaxHeight()
                         .testTag("network_tab_xtreme")
                 )
             }
@@ -576,53 +553,82 @@ fun NetworkScreen(
                 ) {
                     when {
                         currentKey.startsWith("playlist_") && selectedPlaylist != null -> {
-                            if (selectedPlaylist.items.isNotEmpty()) {
-                                item(key = "playlist_search_cats") {
-                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        OutlinedTextField(
-                                            value = playlistSearchQuery,
-                                            onValueChange = { playlistSearchQuery = it },
-                                            placeholder = { Text("Search channels...", color = palette.textSecondary) },
-                                            leadingIcon = { Icon(AbirIcons.Search, contentDescription = null, tint = palette.textSecondary) },
-                                            trailingIcon = {
-                                                if (playlistSearchQuery.isNotEmpty()) {
-                                                    IconButton(onClick = { playlistSearchQuery = "" }) {
-                                                        Icon(AbirIcons.Close, contentDescription = "Clear", tint = palette.textSecondary)
+                            item(key = "playlist_search_cats") {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        if (selectedPlaylist.items.isNotEmpty()) {
+                                            CompactGlassSearchBar(
+                                                query = playlistSearchQuery,
+                                                onQueryChange = { playlistSearchQuery = it },
+                                                placeholder = "Search channels...",
+                                                inputTestTag = "playlist_search_input",
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        } else {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                        if (!selectedPlaylist.playlist.sourceUrl.isNullOrBlank() && !isMultiSelectMode) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .clip(CircleShape)
+                                                    .background(palette.glassSurface)
+                                                    .border(1.dp, palette.divider, CircleShape)
+                                                    .clickable(enabled = !isImportingM3u) {
+                                                        performTapVibration(context, haptics)
+                                                        onRefreshStreamPlaylist(selectedPlaylist.playlist.id)
                                                     }
+                                                    .testTag("playlist_detail_refresh_button"),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                if (isImportingM3u) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier.size(18.dp),
+                                                        color = palette.accent,
+                                                        strokeWidth = 2.dp
+                                                    )
+                                                } else {
+                                                    Icon(
+                                                        imageVector = AbirIcons.Refresh,
+                                                        contentDescription = "Update Playlist",
+                                                        tint = palette.textPrimary,
+                                                        modifier = Modifier.size(21.dp)
+                                                    )
                                                 }
-                                            },
-                                            singleLine = true,
-                                            shape = RoundedCornerShape(26.dp),
-                                            colors = OutlinedTextFieldDefaults.colors(
-                                                focusedTextColor = palette.textPrimary,
-                                                unfocusedTextColor = palette.textPrimary,
-                                                cursorColor = palette.accent,
-                                                focusedBorderColor = palette.accent,
-                                                unfocusedBorderColor = palette.glassBorder,
-                                                focusedContainerColor = palette.glassSurface,
-                                                unfocusedContainerColor = palette.glassSurface
-                                            ),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .testTag("playlist_search_input")
-                                        )
+                                            }
+                                        }
+                                        if (canMultiSelectCurrent) {
+                                            FrostedCircleIconButton(
+                                                icon = if (isMultiSelectMode) AbirIcons.Close else AbirIcons.SelectAll,
+                                                contentDescription = if (isMultiSelectMode) "Exit multi-select" else "Select multiple",
+                                                tint = if (isMultiSelectMode) palette.accent else palette.textPrimary,
+                                                onClick = {
+                                                    if (isMultiSelectMode) exitMultiSelect() else isMultiSelectMode = true
+                                                },
+                                                modifier = Modifier.testTag("network_select_mode_button")
+                                            )
+                                        }
+                                    }
 
-                                        if (playlistCategories.isNotEmpty()) {
-                                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                item {
-                                                    LiquidGlassChip(
-                                                        label = "All",
-                                                        selected = selectedPlaylistCategory == null,
-                                                        onClick = { selectedPlaylistCategory = null }
-                                                    )
-                                                }
-                                                items(playlistCategories, key = { "plcat_$it" }) { cat ->
-                                                    LiquidGlassChip(
-                                                        label = cat,
-                                                        selected = selectedPlaylistCategory == cat,
-                                                        onClick = { selectedPlaylistCategory = cat }
-                                                    )
-                                                }
+                                    if (playlistCategories.isNotEmpty()) {
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            item {
+                                                LiquidGlassChip(
+                                                    label = "All",
+                                                    selected = selectedPlaylistCategory == null,
+                                                    onClick = { selectedPlaylistCategory = null }
+                                                )
+                                            }
+                                            items(playlistCategories, key = { "plcat_$it" }) { cat ->
+                                                LiquidGlassChip(
+                                                    label = cat,
+                                                    selected = selectedPlaylistCategory == cat,
+                                                    onClick = { selectedPlaylistCategory = cat }
+                                                )
                                             }
                                         }
                                     }
@@ -759,7 +765,8 @@ fun NetworkScreen(
                                 item {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Button(
                                             onClick = { showCreatePlaylistDialog = true },
@@ -768,20 +775,27 @@ fun NetworkScreen(
                                                 contentColor = palette.onAccent
                                             ),
                                             shape = RoundedCornerShape(24.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .accentGlowHalo(palette.accentGlow, cornerRadius = 24.dp, spread = 4.dp)
                                                 .defaultMinSize(minHeight = 48.dp)
                                                 .testTag("network_create_playlist_button")
                                         ) {
                                             Icon(AbirIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text("New Playlist", fontWeight = FontWeight.ExtraBold)
+                                            Text(
+                                                text = "New List",
+                                                fontWeight = FontWeight.ExtraBold,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
                                         OutlinedButton(
                                             onClick = { showImportM3uDialog = true },
-                                            border = BorderStroke(1.dp, palette.glassBorder),
+                                            border = BorderStroke(1.dp, palette.divider),
                                             shape = RoundedCornerShape(24.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .defaultMinSize(minHeight = 48.dp)
@@ -796,9 +810,22 @@ fun NetworkScreen(
                                             } else {
                                                 Icon(AbirIcons.Link, contentDescription = null, tint = palette.textPrimary, modifier = Modifier.size(18.dp))
                                                 Spacer(modifier = Modifier.width(6.dp))
-                                                Text("Import M3U", fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                                                Text(
+                                                    text = "Import M3U",
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = palette.textPrimary,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
                                             }
                                         }
+                                        FrostedCircleIconButton(
+                                            icon = AbirIcons.FolderOpen,
+                                            contentDescription = "Import M3U File",
+                                            onClick = onPickM3uFile,
+                                            modifier = Modifier.testTag("network_pick_m3u_file_button")
+                                        )
                                     }
                                 }
                             }
@@ -1316,6 +1343,7 @@ fun NetworkScreen(
                     }
                 }
             }
+        }
         }
     }
 
@@ -2044,7 +2072,7 @@ private fun NetworkModeGlassCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
+                .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box(
@@ -2068,6 +2096,7 @@ private fun NetworkModeGlassCard(
                     fontWeight = FontWeight.Bold,
                     color = palette.textPrimary,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
@@ -2075,6 +2104,7 @@ private fun NetworkModeGlassCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = if (selected) palette.secondaryAccent else palette.textSecondary,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
             }

@@ -73,8 +73,8 @@ private val CharcoalElevated = Color(0xFF161619)
 private val CharcoalBorder = Color(0xFF222227)
 private val CharcoalDivider = Color(0xFF1C1C21)
 private val TextPrimaryWhite = Color(0xFFFFFFFF)
-private val TextSecondaryGray = Color(0xFF9A9AA3)
-private val TextMutedGray = Color(0xFF6F6F78)
+private val TextSecondaryGray = Color(0xFFB8B8C2)
+private val TextMutedGray = Color(0xFF8E8E99)
 
 private const val CREATOR_FACEBOOK_URL = "https://www.facebook.com/abir.sarker.276104"
 private const val CREATOR_EMAIL_ADDRESS = "asabirsarker12777@gmail.com"
@@ -146,63 +146,73 @@ internal fun AboutScreenContent(
                 .widthIn(max = 640.dp)
                 .fillMaxSize()
                 .nestedScroll(boundaryNestedScroll),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // 2. Application Identity Card
             item {
                 AnimatedRevealSection(visible = visible, delayMillis = 0) {
                     ObsidianCard {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(18.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(16.dp)
                         ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.ic_abir_app_logo),
-                                contentDescription = "$appName logo",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(66.dp)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .border(1.dp, CharcoalBorder, RoundedCornerShape(18.dp))
-                            )
-                            Spacer(modifier = Modifier.width(16.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = appName,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextPrimaryWhite,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(CharcoalElevated)
-                                        .border(0.8.dp, CharcoalBorder, RoundedCornerShape(8.dp))
-                                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                                        .size(70.dp)
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(Color(0xFF050507))
+                                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp)),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Text(
-                                        text = "v${BuildConfig.VERSION_NAME} • Build ${BuildConfig.VERSION_CODE}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Medium,
-                                        color = TextSecondaryGray,
-                                        modifier = Modifier.testTag("about_version_badge")
+                                    Image(
+                                        painter = painterResource(id = R.drawable.ic_abir_app_logo),
+                                        contentDescription = "$appName logo",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = "High-precision Android multimedia suite engineered for local libraries, live streams, and offline playback.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextSecondaryGray,
-                                    lineHeight = 18.sp
-                                )
+                                Spacer(modifier = Modifier.width(16.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = appName,
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TextPrimaryWhite,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(CharcoalElevated)
+                                            .border(0.8.dp, CharcoalBorder, RoundedCornerShape(8.dp))
+                                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = "v${BuildConfig.VERSION_NAME} • Build ${BuildConfig.VERSION_CODE}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = TextSecondaryGray,
+                                            modifier = Modifier.testTag("about_version_badge")
+                                        )
+                                    }
+                                }
                             }
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = "High-precision Android multimedia suite engineered for local libraries, live streams, and offline playback.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextSecondaryGray,
+                                lineHeight = 20.sp
+                            )
                         }
                     }
                 }
@@ -210,20 +220,20 @@ internal fun AboutScreenContent(
 
             // 3. About The Application + Supported Features Grid
             item {
-                AnimatedRevealSection(visible = visible, delayMillis = 50) {
+                AnimatedRevealSection(visible = visible, delayMillis = 40) {
                     ObsidianCard {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             SectionHeaderLabel("ABOUT THE APPLICATION")
                             Text(
                                 text = "ABIR PLAYER brings your local music collection, HD video library, IPTV channels, and live network streams together inside one fast, distraction-free player with Media3 ExoPlayer and FFmpeg decoding.",
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = TextSecondaryGray,
-                                lineHeight = 19.sp
+                                lineHeight = 20.sp
                             )
 
                             Spacer(modifier = Modifier.height(2.dp))
@@ -254,13 +264,13 @@ internal fun AboutScreenContent(
 
             // 4. Developer & Owner Profile + 5. Personal Signature + 6. Owner Info + 8. Social Connections
             item {
-                AnimatedRevealSection(visible = visible, delayMillis = 100) {
+                AnimatedRevealSection(visible = visible, delayMillis = 80) {
                     ObsidianCard {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             SectionHeaderLabel("FOUNDER & OWNER")
 
@@ -273,9 +283,9 @@ internal fun AboutScreenContent(
                                     contentDescription = "Profile photo of Abir Sarker",
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
-                                        .size(68.dp)
+                                        .size(64.dp)
                                         .clip(CircleShape)
-                                        .border(1.2.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                                        .border(1.2.dp, Color.White.copy(alpha = 0.24f), CircleShape)
                                 )
                                 Spacer(modifier = Modifier.width(14.dp))
                                 Column(modifier = Modifier.weight(1f)) {
@@ -287,31 +297,45 @@ internal fun AboutScreenContent(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = "Founder, Owner & Developer",
-                                        style = MaterialTheme.typography.labelMedium,
+                                        style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = TextPrimaryWhite.copy(alpha = 0.85f)
+                                        color = TextPrimaryWhite.copy(alpha = 0.9f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
-                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = "Creator of ABIR PLAYER.",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = TextSecondaryGray
+                                        color = TextSecondaryGray,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
 
                             ObsidianDivider()
 
-                            // Social Connections (minimal circular white icon buttons)
+                            // Social Connections (preserved Facebook & Gmail contact actions)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                SectionHeaderLabel("CONNECT")
+                                Column(modifier = Modifier.weight(1f)) {
+                                    SectionHeaderLabel("CONNECT")
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "Facebook & Gmail",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondaryGray,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -342,7 +366,7 @@ internal fun AboutScreenContent(
                             // Personal Signature (exact original asset, aspect-ratio preserved)
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 SectionHeaderLabel("PERSONAL SIGNATURE")
                                 Box(
@@ -351,7 +375,7 @@ internal fun AboutScreenContent(
                                         .clip(RoundedCornerShape(14.dp))
                                         .background(ObsidianBlack)
                                         .border(0.8.dp, CharcoalBorder, RoundedCornerShape(14.dp))
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                        .padding(horizontal = 16.dp, vertical = 8.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Image(
@@ -359,7 +383,7 @@ internal fun AboutScreenContent(
                                         contentDescription = "Handwritten personal signature of Abir Sarker",
                                         contentScale = ContentScale.Fit,
                                         modifier = Modifier
-                                            .fillMaxWidth(0.78f)
+                                            .fillMaxWidth(0.62f)
                                             .aspectRatio(SIGNATURE_ASPECT_RATIO)
                                             .testTag("about_personal_signature")
                                     )
@@ -372,17 +396,17 @@ internal fun AboutScreenContent(
 
             // 7. Technical Information Card
             item {
-                AnimatedRevealSection(visible = visible, delayMillis = 140) {
+                AnimatedRevealSection(visible = visible, delayMillis = 120) {
                     ObsidianCard {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 16.dp)
+                                .padding(vertical = 14.dp)
                         ) {
-                            Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                                 SectionHeaderLabel("TECHNICAL INFORMATION")
                             }
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
 
                             TechnicalInfoRow(
                                 label = "Application Name",
@@ -420,11 +444,11 @@ internal fun AboutScreenContent(
 
             // 9. Copyright Footer
             item {
-                AnimatedRevealSection(visible = visible, delayMillis = 180) {
+                AnimatedRevealSection(visible = visible, delayMillis = 140) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 6.dp, bottom = 24.dp),
+                            .padding(top = 4.dp, bottom = 16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
@@ -465,17 +489,17 @@ private fun AnimatedRevealSection(
         visible = visible,
         enter = fadeIn(
             animationSpec = tween(
-                durationMillis = 260,
+                durationMillis = 180,
                 delayMillis = delayMillis,
                 easing = FastOutSlowInEasing
             )
         ) + slideInVertically(
             animationSpec = tween(
-                durationMillis = 280,
+                durationMillis = 200,
                 delayMillis = delayMillis,
                 easing = FastOutSlowInEasing
             ),
-            initialOffsetY = { it / 12 }
+            initialOffsetY = { it / 18 }
         )
     ) {
         content()
@@ -582,24 +606,24 @@ private fun TechnicalInfoRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 11.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.Top
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodyMedium,
             color = TextSecondaryGray,
-            modifier = Modifier.weight(0.45f)
+            modifier = Modifier.weight(0.44f)
         )
         Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = value,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
             color = TextPrimaryWhite,
             textAlign = TextAlign.End,
-            modifier = Modifier.weight(0.55f)
+            modifier = Modifier.weight(0.56f)
         )
     }
 }
@@ -615,7 +639,7 @@ private fun ObsidianDivider() {
 @Composable
 private fun ObsidianRowDivider() {
     HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 18.dp),
+        modifier = Modifier.padding(horizontal = 16.dp),
         thickness = 0.6.dp,
         color = CharcoalDivider
     )

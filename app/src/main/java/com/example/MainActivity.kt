@@ -22,12 +22,8 @@ import androidx.biometric.BiometricPrompt
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -74,6 +70,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -641,12 +638,14 @@ private fun AbirPlayerRoot(
     val isRunningDownloadsRoute = currentDestination?.hasRoute<RunningDownloadsRoute>() == true
     val isPrivateFolderRoute = currentDestination?.hasRoute<PrivateFolderRoute>() == true
     val isSubScreen = isSettingsRoute || isDownloadsRoute || isRunningDownloadsRoute || isPrivateFolderRoute
-    val selectedTab = MainTab.entries[pagerState.currentPage.coerceIn(0, MainTab.entries.lastIndex)]
+    val selectedTab by remember {
+        derivedStateOf { MainTab.entries[pagerState.currentPage.coerceIn(0, MainTab.entries.lastIndex)] }
+    }
     val pageOffsetFloat = pagerState.currentPage.toFloat()
 
     val showMiniPlayer = hasMiniPlayerTrack && !isSubScreen && activeVideoRequest == null
     val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bottomPaddingForLists = navBarInset + (if (showMiniPlayer) 178.dp else 100.dp)
+    val bottomPaddingForLists = navBarInset + (if (showMiniPlayer) 156.dp else 88.dp)
 
     val customBgFile = remember(settings.customBackgroundPath) {
         settings.customBackgroundPath
@@ -1145,7 +1144,7 @@ private fun AbirPlayerRoot(
                                             onNext = { viewModel.audioController.next() },
                                             onReturnToVideo = { viewModel.returnBackgroundVideoToPlayer() }
                                         )
-                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Spacer(modifier = Modifier.height(2.dp))
                                     }
                                 }
 
@@ -1423,20 +1422,9 @@ private fun AbirYouTubeSplashOverlay(
     val barProgress = remember { Animatable(0f) }
     val titleAlpha = remember { Animatable(0f) }
 
-    val pulseTransition = rememberInfiniteTransition(label = "splashPulse")
-    val auraPulse by pulseTransition.animateFloat(
-        initialValue = 0.88f,
-        targetValue = 1.14f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "auraScale"
-    )
-
     LaunchedEffect(Unit) {
         launch {
-            logoAlpha.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
+            logoAlpha.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
         }
         launch {
             logoScale.animateTo(
@@ -1447,12 +1435,12 @@ private fun AbirYouTubeSplashOverlay(
                 )
             )
         }
-        delay(180)
-        launch {
-            titleAlpha.animateTo(1f, tween(260, easing = FastOutSlowInEasing))
-        }
-        barProgress.animateTo(1f, tween(820, easing = FastOutSlowInEasing))
         delay(160)
+        launch {
+            titleAlpha.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
+        }
+        barProgress.animateTo(1f, tween(760, easing = FastOutSlowInEasing))
+        delay(140)
         onFinished()
     }
 
@@ -1478,42 +1466,25 @@ private fun AbirYouTubeSplashOverlay(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                // Soft pulsing ambient glow
-                Box(
-                    modifier = Modifier
-                        .size(144.dp)
-                        .scale(auraPulse)
-                        .alpha(0.32f * logoAlpha.value)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.radialGradient(
-                                listOf(palette.accent.copy(alpha = 0.55f), Color.Transparent)
-                            )
-                        )
-                )
-
-                Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = Color(0xFF000000),
-                    shadowElevation = 20.dp,
-                    modifier = Modifier
-                        .size(110.dp)
-                        .scale(logoScale.value)
-                        .alpha(logoAlpha.value)
-                        .border(
-                            1.1.dp,
-                            if (palette.isDark) Color.White.copy(alpha = 0.22f) else palette.glassBorder,
-                            RoundedCornerShape(28.dp)
-                        )
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_abir_app_logo),
-                        contentDescription = "ABIR PLAYER",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = Color(0xFF000000),
+                modifier = Modifier
+                    .size(110.dp)
+                    .scale(logoScale.value)
+                    .alpha(logoAlpha.value)
+                    .border(
+                        1.1.dp,
+                        if (palette.isDark) Color.White.copy(alpha = 0.22f) else palette.glassBorder,
+                        RoundedCornerShape(28.dp)
                     )
-                }
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_abir_app_logo),
+                    contentDescription = "ABIR PLAYER",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
 
             Spacer(modifier = Modifier.height(22.dp))

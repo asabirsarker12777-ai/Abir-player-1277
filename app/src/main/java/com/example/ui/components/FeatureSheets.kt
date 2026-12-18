@@ -342,32 +342,25 @@ fun SortSelectorBar(
     val palette = LocalAbirPalette.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
-    val barShape = RoundedCornerShape(22.dp)
     val dirInteraction = remember { MutableInteractionSource() }
+    val dirShape = remember { RoundedCornerShape(14.dp) }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .clip(barShape)
-            .background(palette.glassSurface)
-            .border(
-                width = 1.dp,
-                color = palette.divider,
-                shape = barShape
-            )
-            .padding(4.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         LazyRow(
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(end = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             items(SortField.entries) { field ->
                 val active = field == selectedField
                 LiquidGlassChip(
-                    label = if (active) "${field.label} ${if (ascending) "↑" else "↓"}" else field.label,
+                    label = field.label,
                     selected = active,
                     icon = if (active) AbirIcons.Sort else null,
                     onClick = {
@@ -381,35 +374,9 @@ fun SortSelectorBar(
                 )
             }
         }
-        val dirShape = RoundedCornerShape(18.dp)
         Box(
             modifier = Modifier
-                .accentGlowHalo(
-                    glowColor = palette.accentGlow.copy(alpha = palette.accentGlow.alpha * 0.65f),
-                    cornerRadius = 18.dp,
-                    spread = 3.dp
-                )
-                .springPressScale(dirInteraction, pressedScale = 0.94f)
                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                .clip(dirShape)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            palette.accentContainer.copy(alpha = (palette.accentContainer.alpha + 0.06f).coerceAtMost(0.32f)),
-                            palette.glassSurfaceElevated
-                        )
-                    )
-                )
-                .border(
-                    width = 0.95.dp,
-                    brush = Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = if (palette.isDark) 0.45f else 0.95f),
-                            palette.accent.copy(alpha = 0.35f)
-                        )
-                    ),
-                    shape = dirShape
-                )
                 .clickable(
                     interactionSource = dirInteraction,
                     indication = androidx.compose.material3.ripple()
@@ -423,20 +390,30 @@ fun SortSelectorBar(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                modifier = Modifier
+                    .clip(dirShape)
+                    .background(palette.accentContainer)
+                    .border(
+                        width = 1.dp,
+                        color = palette.accent.copy(alpha = 0.45f),
+                        shape = dirShape
+                    )
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
             ) {
                 Icon(
                     imageVector = AbirIcons.Sort,
                     contentDescription = "Toggle Sort Order",
                     tint = palette.accent,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(14.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = if (ascending) "Asc" else "Desc",
+                    text = if (ascending) "↑" else "↓",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.ExtraBold,
-                    color = palette.accent
+                    color = palette.accent,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }

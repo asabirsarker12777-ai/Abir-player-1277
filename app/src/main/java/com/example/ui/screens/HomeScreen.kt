@@ -13,10 +13,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,12 +28,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -39,8 +44,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -70,6 +73,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
@@ -79,12 +84,14 @@ import com.example.data.local.NetworkStreamEntity
 import com.example.data.local.PlaybackProgressEntity
 import com.example.data.local.StreamPlaylistItemEntity
 import com.example.data.local.StreamPlaylistWithItems
+import com.example.data.mediastore.VideoThumbnailKey
 import com.example.model.AudioTrack
 import com.example.model.PlaybackEngine
 import com.example.model.StreamProtocol
 import com.example.model.VideoItem
 import com.example.ui.components.AbirIcons
 import com.example.ui.components.ArtworkThumbnail
+import com.example.ui.components.CompactGlassSearchBar
 import com.example.ui.components.ConfirmDeleteGlassDialog
 import com.example.ui.components.EditNetworkStreamDialog
 import com.example.ui.components.EmptyStateGlassCard
@@ -238,14 +245,19 @@ fun HomeScreen(
             .fillMaxSize()
             .background(Color.Transparent)
     ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter
+        ) {
         LazyColumn(
             state = listState,
             modifier = Modifier
+                .widthIn(max = 960.dp)
                 .fillMaxSize()
                 .background(Color.Transparent)
                 .nestedScroll(boundaryNestedScroll),
             contentPadding = PaddingValues(bottom = contentBottomPadding),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. Dashboard Header & Personalized Greeting + Unified Search Bar
             item(key = "home_dashboard_header") {
@@ -253,8 +265,8 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -358,8 +370,8 @@ fun HomeScreen(
                         }
                     }
 
-                    // Unified Search Trigger Bar
-                    val searchShape = RoundedCornerShape(16.dp)
+                    // Unified Search Trigger Bar (compact 48.dp pill)
+                    val searchShape = remember { RoundedCornerShape(16.dp) }
                     val searchInteraction = remember { MutableInteractionSource() }
                     Surface(
                         onClick = {
@@ -372,22 +384,21 @@ fun HomeScreen(
                         border = BorderStroke(1.dp, palette.divider),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 50.dp)
+                            .defaultMinSize(minHeight = 48.dp)
                             .tvFocusOutline(cornerRadius = 16.dp)
-                            .springPressScale(searchInteraction, pressedScale = 0.985f)
                             .testTag("home_search_button")
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 13.dp),
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 imageVector = AbirIcons.Search,
                                 contentDescription = "Search media",
                                 tint = palette.accent,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
@@ -545,7 +556,7 @@ fun HomeScreen(
                         title = "Quick Access",
                         subtitle = "Libraries & streaming hubs"
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                         val columns = when {
                             maxWidth >= 780.dp -> 3
@@ -554,13 +565,17 @@ fun HomeScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             shortcuts.chunked(columns).forEach { rowItems ->
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(IntrinsicSize.Max),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     rowItems.forEach { item ->
                                         QuickAccessShortcutCard(
                                             item = item,
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
                                         )
                                     }
                                     repeat(columns - rowItems.size) {
@@ -580,10 +595,10 @@ fun HomeScreen(
                         title = "Quick Tools",
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         item(key = "quick_audio") {
                             QuickPillChip(
@@ -631,7 +646,7 @@ fun HomeScreen(
                             onAction = { onNavigateTab(MainTab.VIDEOS) },
                             modifier = Modifier.padding(horizontal = 16.dp)
                         )
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -658,7 +673,8 @@ fun HomeScreen(
                                         ) {
                                             HomeVideoThumb(
                                                 uri = matchedVideo?.uri ?: progress.mediaUri,
-                                                title = progress.title
+                                                title = progress.title,
+                                                videoId = matchedVideo?.id
                                             )
                                             Box(
                                                 modifier = Modifier
@@ -675,7 +691,7 @@ fun HomeScreen(
                                             Box(
                                                 modifier = Modifier
                                                     .align(Alignment.Center)
-                                                    .size(40.dp)
+                                                    .size(38.dp)
                                                     .clip(CircleShape)
                                                     .background(Color.Black.copy(alpha = 0.62f))
                                                     .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape),
@@ -685,7 +701,7 @@ fun HomeScreen(
                                                     imageVector = AbirIcons.PlayArrow,
                                                     contentDescription = "Resume",
                                                     tint = Color.White,
-                                                    modifier = Modifier.size(22.dp)
+                                                    modifier = Modifier.size(20.dp)
                                                 )
                                             }
                                             if (progress.durationMs > 0L) {
@@ -693,6 +709,9 @@ fun HomeScreen(
                                                     text = "${formatDuration(progress.positionMs)} / ${formatDuration(progress.durationMs)}",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = Color.White,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier
                                                         .align(Alignment.BottomStart)
                                                         .padding(8.dp)
@@ -879,7 +898,8 @@ fun HomeScreen(
                                                 )
                                                 is RecentlyAddedEntry.Video -> HomeVideoThumb(
                                                     uri = entry.video.uri,
-                                                    title = entry.title
+                                                    title = entry.title,
+                                                    videoId = entry.video.id
                                                 )
                                             }
                                             Box(
@@ -894,7 +914,9 @@ fun HomeScreen(
                                                     text = entry.badge,
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = palette.secondaryAccent
+                                                    color = palette.secondaryAccent,
+                                                    maxLines = 1,
+                                                    softWrap = false
                                                 )
                                             }
                                             if (entry.durationMs > 0L) {
@@ -909,7 +931,9 @@ fun HomeScreen(
                                                     Text(
                                                         text = formatDuration(entry.durationMs),
                                                         style = MaterialTheme.typography.labelSmall,
-                                                        color = Color.White
+                                                        color = Color.White,
+                                                        maxLines = 1,
+                                                        softWrap = false
                                                     )
                                                 }
                                             }
@@ -1104,6 +1128,7 @@ fun HomeScreen(
                 }
             }
         }
+        }
     }
 
     if (showSearchDialog) {
@@ -1262,13 +1287,17 @@ private fun HomeSectionHeader(
                 text = title,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.ExtraBold,
-                color = palette.textPrimary
+                color = palette.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = palette.textSecondary
+                    color = palette.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -1278,6 +1307,8 @@ private fun HomeSectionHeader(
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 color = palette.secondaryAccent,
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
                     .clickable(onClick = onAction)
@@ -1309,35 +1340,47 @@ private fun QuickAccessShortcutCard(
         border = BorderStroke(1.dp, palette.divider),
         modifier = modifier
             .tvFocusOutline(cornerRadius = 18.dp)
-            .springPressScale(interaction, pressedScale = 0.96f)
-            .defaultMinSize(minHeight = 68.dp)
+            .defaultMinSize(minHeight = 92.dp)
             .let { if (item.testTag != null) it.testTag(item.testTag) else it }
     ) {
-        Row(
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(item.tint.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(item.tint.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = item.icon,
+                        contentDescription = item.title,
+                        tint = item.tint,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
                 Icon(
-                    imageVector = item.icon,
-                    contentDescription = item.title,
-                    tint = item.tint,
-                    modifier = Modifier.size(20.dp)
+                    imageVector = AbirIcons.ChevronRight,
+                    contentDescription = null,
+                    tint = palette.textSecondary.copy(alpha = 0.65f),
+                    modifier = Modifier.size(16.dp)
                 )
             }
-            Spacer(modifier = Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = item.title,
-                    style = MaterialTheme.typography.titleSmall,
+                    fontSize = 14.sp,
+                    lineHeight = 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = palette.textPrimary,
                     maxLines = 1,
@@ -1358,13 +1401,20 @@ private fun QuickAccessShortcutCard(
 @Composable
 private fun HomeVideoThumb(
     uri: String,
-    title: String
+    title: String,
+    videoId: Long? = null
 ) {
     val context = LocalContext.current
     val palette = LocalAbirPalette.current
-    val parsedUri = remember(uri) { runCatching { Uri.parse(uri) }.getOrNull() }
-    val request = remember(parsedUri) {
-        parsedUri?.let {
+    val modelData: Any? = remember(uri, videoId) {
+        if (videoId != null) {
+            VideoThumbnailKey(uri = uri, mediaId = videoId)
+        } else {
+            runCatching { Uri.parse(uri) }.getOrNull()
+        }
+    }
+    val request = remember(modelData) {
+        modelData?.let {
             ImageRequest.Builder(context)
                 .data(it)
                 .size(Size(360, 220))
@@ -1375,25 +1425,24 @@ private fun HomeVideoThumb(
                 .build()
         }
     }
-    if (request != null) {
-        AsyncImage(
-            model = request,
-            contentDescription = title,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(palette.secondaryBackground),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = AbirIcons.VideoLibrary,
+            contentDescription = if (request == null) title else null,
+            tint = palette.textSecondary.copy(alpha = 0.35f),
+            modifier = Modifier.size(24.dp)
         )
-    } else {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(palette.secondaryBackground),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = AbirIcons.VideoFile,
+        if (request != null) {
+            AsyncImage(
+                model = request,
                 contentDescription = title,
-                tint = palette.textSecondary,
-                modifier = Modifier.size(28.dp)
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
             )
         }
     }
@@ -1445,68 +1494,69 @@ private fun HomeUnifiedSearchDialog(
         }.take(10)
     }
 
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        containerColor = palette.glassSurfaceElevated,
-        titleContentColor = palette.textPrimary,
-        textContentColor = palette.textSecondary,
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = AbirIcons.Search,
-                    contentDescription = null,
-                    tint = palette.accent,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Search Library", fontWeight = FontWeight.ExtraBold)
-            }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = { Text("Songs, videos, channels...") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    leadingIcon = {
-                        Icon(AbirIcons.Search, contentDescription = null, tint = palette.accent)
-                    },
-                    trailingIcon = {
-                        if (query.isNotEmpty()) {
-                            IconButton(onClick = { query = "" }) {
-                                Icon(AbirIcons.Close, contentDescription = "Clear", tint = palette.textSecondary)
-                            }
-                        }
-                    },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = palette.accent,
-                        unfocusedBorderColor = palette.divider,
-                        focusedTextColor = palette.textPrimary,
-                        unfocusedTextColor = palette.textPrimary
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("home_search_input")
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        LiquidGlassCard(
+            cornerRadius = 26.dp,
+            highlighted = false,
+            modifier = Modifier
+                .padding(horizontal = 20.dp)
+                .widthIn(max = 520.dp)
+                .fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = AbirIcons.Search,
+                        contentDescription = null,
+                        tint = palette.accent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Search Library",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = palette.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = onDismiss) {
+                        Text("Close", fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                    }
+                }
+
+                CompactGlassSearchBar(
+                    query = query,
+                    onQueryChange = { query = it },
+                    placeholder = "Songs, videos, channels...",
+                    inputTestTag = "home_search_input"
                 )
 
-                LazyColumn(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 360.dp),
+                        .heightIn(max = 280.dp)
+                        .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (matchedTracks.isNotEmpty()) {
-                        item {
-                            Text(
-                                text = "Songs (${matchedTracks.size})",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.accent
-                            )
-                        }
-                        items(matchedTracks, key = { "srch_tr_${it.uri}" }) { track ->
+                        Text(
+                            text = "Songs (${matchedTracks.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.accent
+                        )
+                        matchedTracks.forEach { track ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1518,7 +1568,7 @@ private fun HomeUnifiedSearchDialog(
                                 ArtworkThumbnail(
                                     artworkUri = track.artworkUri,
                                     contentDescription = track.title,
-                                    modifier = Modifier.size(40.dp),
+                                    modifier = Modifier.size(36.dp),
                                     cornerRadius = 8.dp
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
@@ -1543,15 +1593,13 @@ private fun HomeUnifiedSearchDialog(
                     }
 
                     if (matchedVideos.isNotEmpty()) {
-                        item {
-                            Text(
-                                text = "Videos (${matchedVideos.size})",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.secondaryAccent
-                            )
-                        }
-                        items(matchedVideos, key = { "srch_vd_${it.uri}" }) { video ->
+                        Text(
+                            text = "Videos (${matchedVideos.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.secondaryAccent
+                        )
+                        matchedVideos.forEach { video ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1588,15 +1636,13 @@ private fun HomeUnifiedSearchDialog(
                     }
 
                     if (matchedStreams.isNotEmpty()) {
-                        item {
-                            Text(
-                                text = "Streams (${matchedStreams.size})",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.accent
-                            )
-                        }
-                        items(matchedStreams, key = { "srch_st_${it.id}_${it.url}" }) { stream ->
+                        Text(
+                            text = "Streams (${matchedStreams.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.accent
+                        )
+                        matchedStreams.forEach { stream ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1625,15 +1671,13 @@ private fun HomeUnifiedSearchDialog(
                     }
 
                     if (matchedChannels.isNotEmpty()) {
-                        item {
-                            Text(
-                                text = "IPTV Channels (${matchedChannels.size})",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.secondaryAccent
-                            )
-                        }
-                        items(matchedChannels, key = { "srch_ch_${it.id}" }) { channel ->
+                        Text(
+                            text = "IPTV Channels (${matchedChannels.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.secondaryAccent
+                        )
+                        matchedChannels.forEach { channel ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1672,25 +1716,17 @@ private fun HomeUnifiedSearchDialog(
                     }
 
                     if (matchedTracks.isEmpty() && matchedVideos.isEmpty() && matchedStreams.isEmpty() && matchedChannels.isEmpty()) {
-                        item {
-                            Text(
-                                text = "No matching media found.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = palette.textSecondary,
-                                modifier = Modifier.padding(vertical = 12.dp)
-                            )
-                        }
+                        Text(
+                            text = "No matching media found.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.textSecondary,
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
                     }
                 }
             }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close", fontWeight = FontWeight.Bold, color = palette.textPrimary)
-            }
         }
-    )
+    }
 }
 
 @Composable

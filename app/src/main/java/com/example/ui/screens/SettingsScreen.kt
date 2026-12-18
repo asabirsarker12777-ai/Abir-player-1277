@@ -90,6 +90,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
@@ -385,7 +386,7 @@ private fun SettingsRootContent(
                 .fillMaxSize()
                 .nestedScroll(boundaryNestedScroll),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
                 SettingsSectionHeader("APPEARANCE & INTERFACE")
@@ -468,8 +469,8 @@ private fun SettingsRootContent(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 60.dp)
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                            .defaultMinSize(minHeight = 56.dp)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -481,14 +482,15 @@ private fun SettingsRootContent(
                                 modifier = Modifier
                                     .size(38.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(palette.accentContainer),
+                                    .background(palette.accentContainer)
+                                    .border(0.8.dp, palette.accent.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = AbirIcons.SystemUpdate,
                                     contentDescription = null,
                                     tint = palette.accent,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(19.dp)
                                 )
                             }
                             Spacer(modifier = Modifier.width(14.dp))
@@ -593,15 +595,22 @@ private fun SettingsAppearancePage(
     val haptics = LocalHapticFeedback.current
     val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(boundaryNestedScroll),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
     ) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 640.dp)
+                .nestedScroll(boundaryNestedScroll),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
         item {
+            SettingsSectionHeader("THEME MODE")
+            Spacer(modifier = Modifier.height(6.dp))
             LiquidGlassSegmentedBar(
                 options = AppThemeMode.entries,
                 selectedOption = settings.themeMode,
@@ -612,6 +621,8 @@ private fun SettingsAppearancePage(
         }
 
         item {
+            SettingsSectionHeader("SURFACE & ACCENT")
+            Spacer(modifier = Modifier.height(6.dp))
             SettingsGroupCard {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -660,12 +671,6 @@ private fun SettingsAppearancePage(
                                     modifier = Modifier
                                         .width(74.dp)
                                         .height(52.dp)
-                                        .accentGlowHalo(
-                                            glowColor = palette.accentGlow,
-                                            enabled = selected,
-                                            cornerRadius = 16.dp,
-                                            spread = 4.dp
-                                        )
                                         .clip(RoundedCornerShape(16.dp))
                                         .background(Brush.linearGradient(previewColors))
                                         .border(
@@ -888,7 +893,8 @@ private fun SettingsAppearancePage(
             }
         }
 
-        item { Spacer(modifier = Modifier.height(18.dp)) }
+        item { Spacer(modifier = Modifier.height(12.dp)) }
+        }
     }
 }
 
@@ -898,23 +904,31 @@ private fun SettingsMotionPage(
     onToggleSnowfallOnRefresh: (Boolean) -> Unit
 ) {
     val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
-    LazyColumn(
-        state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(boundaryNestedScroll),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
     ) {
-        item {
-            SettingsGroupCard {
-                SettingsVideoSwitchRow(
-                    icon = AbirIcons.Sparkles,
-                    title = "Snowfall on refresh",
-                    subtitle = "Play falling snow animation when pulling to refresh libraries",
-                    checked = settings.snowfallOnRefresh,
-                    onCheckedChange = onToggleSnowfallOnRefresh
-                )
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 640.dp)
+                .nestedScroll(boundaryNestedScroll),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item {
+                SettingsSectionHeader("ANIMATIONS")
+                Spacer(modifier = Modifier.height(6.dp))
+                SettingsGroupCard {
+                    SettingsVideoSwitchRow(
+                        icon = AbirIcons.Sparkles,
+                        title = "Snowfall on refresh",
+                        subtitle = "Play falling snow animation when pulling to refresh libraries",
+                        checked = settings.snowfallOnRefresh,
+                        onCheckedChange = onToggleSnowfallOnRefresh
+                    )
+                }
             }
         }
     }
@@ -929,25 +943,24 @@ private fun SettingsCustomizationPage(
     onToggleVideoBackgroundPlay: (Boolean) -> Unit,
     onToggleGestureControls: (Boolean) -> Unit
 ) {
-    val palette = LocalAbirPalette.current
     val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(boundaryNestedScroll),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
     ) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 640.dp)
+                .nestedScroll(boundaryNestedScroll),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
         item {
-            Text(
-                text = "PLAYBACK",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = palette.textSecondary,
-                modifier = Modifier.padding(start = 6.dp, bottom = 6.dp)
-            )
+            SettingsSectionHeader("PLAYBACK")
+            Spacer(modifier = Modifier.height(6.dp))
             SettingsGroupCard {
                 SettingsVideoSwitchRow(
                     icon = AbirIcons.VideoFile,
@@ -990,6 +1003,7 @@ private fun SettingsCustomizationPage(
                 )
             }
         }
+        }
     }
 }
 
@@ -1003,15 +1017,22 @@ private fun SettingsPerformancePage(
     val palette = LocalAbirPalette.current
     val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .nestedScroll(boundaryNestedScroll),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
     ) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 640.dp)
+                .nestedScroll(boundaryNestedScroll),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
         item {
+            SettingsSectionHeader("STREAMING & SPEED")
+            Spacer(modifier = Modifier.height(6.dp))
             SettingsGroupCard {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
@@ -1053,6 +1074,8 @@ private fun SettingsPerformancePage(
         }
 
         item {
+            SettingsSectionHeader("DECODING")
+            Spacer(modifier = Modifier.height(6.dp))
             SettingsGroupCard {
                 SettingsVideoSwitchRow(
                     icon = AbirIcons.Speed,
@@ -1063,6 +1086,7 @@ private fun SettingsPerformancePage(
                 )
             }
         }
+        }
     }
 }
 
@@ -1072,8 +1096,11 @@ private fun SettingsSectionHeader(title: String) {
     Text(
         text = title,
         style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.6.sp,
         color = palette.textSecondary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier = Modifier.padding(start = 6.dp)
     )
 }
@@ -1120,7 +1147,7 @@ private fun SettingsMenuRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 58.dp)
+            .defaultMinSize(minHeight = 56.dp)
             .tvFocusOutline(cornerRadius = 16.dp)
             .clickable(
                 interactionSource = interaction,
@@ -1129,7 +1156,7 @@ private fun SettingsMenuRow(
                 performTapVibration(context, haptics)
                 onClick()
             }
-            .padding(horizontal = 16.dp, vertical = 13.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -1194,7 +1221,7 @@ private fun SettingsVideoSwitchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 58.dp)
+            .defaultMinSize(minHeight = 56.dp)
             .tvFocusOutline(cornerRadius = 16.dp)
             .clickable(
                 interactionSource = interaction,
@@ -1232,14 +1259,18 @@ private fun SettingsVideoSwitchRow(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = palette.textPrimary
+                color = palette.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             if (!subtitle.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = palette.textSecondary
+                    color = palette.textSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

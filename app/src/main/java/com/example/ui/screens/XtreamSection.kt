@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -59,6 +60,7 @@ import com.example.model.XtreamSeriesDetail
 import com.example.model.XtreamStreamItem
 import com.example.ui.components.AbirIcons
 import com.example.ui.components.ArtworkThumbnail
+import com.example.ui.components.CompactGlassSearchBar
 import com.example.ui.components.EmptyStateGlassCard
 import com.example.ui.components.FrostedCircleIconButton
 import com.example.ui.components.LiquidGlassCard
@@ -449,13 +451,20 @@ fun LazyListScope.xtreamServerItems(
                         Spacer(modifier = Modifier.width(6.dp))
                         OutlinedButton(
                             onClick = onDisconnect,
-                            border = BorderStroke(1.dp, palette.glassBorder),
-                            shape = RoundedCornerShape(20.dp),
+                            border = BorderStroke(1.dp, palette.divider),
+                            shape = RoundedCornerShape(18.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                             modifier = Modifier
-                                .defaultMinSize(minHeight = 48.dp)
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                 .testTag("xtream_disconnect_button")
                         ) {
-                            Text("Exit", fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                            Text(
+                                text = "Exit",
+                                fontWeight = FontWeight.Bold,
+                                color = palette.textPrimary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
 
@@ -495,34 +504,12 @@ fun LazyListScope.xtreamServerItems(
         }
 
         item(key = "xtream_search_and_cats") {
-            val palette = LocalAbirPalette.current
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = xtreamState.searchQuery,
-                    onValueChange = onSearchQueryChange,
-                    placeholder = { Text("Search ${xtreamState.contentType.label}...", color = palette.textSecondary) },
-                    leadingIcon = { Icon(AbirIcons.Search, contentDescription = null, tint = palette.textSecondary) },
-                    trailingIcon = {
-                        if (xtreamState.searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { onSearchQueryChange("") }) {
-                                Icon(AbirIcons.Close, contentDescription = "Clear", tint = palette.textSecondary)
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(26.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = palette.textPrimary,
-                        unfocusedTextColor = palette.textPrimary,
-                        cursorColor = palette.accent,
-                        focusedBorderColor = palette.accent,
-                        unfocusedBorderColor = palette.glassBorder,
-                        focusedContainerColor = palette.glassSurface,
-                        unfocusedContainerColor = palette.glassSurface
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("xtream_search_input")
+                CompactGlassSearchBar(
+                    query = xtreamState.searchQuery,
+                    onQueryChange = onSearchQueryChange,
+                    placeholder = "Search ${xtreamState.contentType.label}...",
+                    inputTestTag = "xtream_search_input"
                 )
 
                 if (xtreamState.categories.isNotEmpty()) {

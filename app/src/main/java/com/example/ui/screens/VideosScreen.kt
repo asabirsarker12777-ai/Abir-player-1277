@@ -88,8 +88,12 @@ import com.example.ui.components.LiquidGlassSegmentedBar
 import com.example.ui.components.MediaPermissionCard
 import com.example.ui.components.MultiSelectGlassBar
 import com.example.ui.components.SortSelectorBar
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import com.example.ui.components.firstVisitListEntrance
 import com.example.ui.components.performTapVibration
 import com.example.ui.components.rememberBoundaryGridVibrationState
+import com.example.ui.components.rememberReduceMotionEnabled
+import com.example.ui.motion.aumsSpringPress
 import com.example.ui.theme.LocalAbirPalette
 import com.example.ui.util.formatCount
 import com.example.ui.util.formatDuration
@@ -126,6 +130,9 @@ fun VideosScreen(
     val palette = LocalAbirPalette.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
+
+    val reduceMotion = rememberReduceMotionEnabled()
+    val animatedVideoKeys = remember { mutableSetOf<String>() }
 
     var selectedTab by remember { mutableStateOf(VideoSubTab.ALL) }
     var selectedFolder by remember { mutableStateOf<VideoFolderSummary?>(null) }
@@ -580,7 +587,13 @@ fun VideosScreen(
                                     )
                                 }
                             } else {
-                                items(visibleVideos, key = { it.uri }, contentType = { "video_card" }) { video ->
+                                itemsIndexed(visibleVideos, key = { _, v -> v.uri }, contentType = { _, _ -> "video_card" }) { index, video ->
+                                    val entranceMod = Modifier.firstVisitListEntrance(
+                                        index = index,
+                                        itemKey = video.uri,
+                                        animatedKeys = animatedVideoKeys,
+                                        reduceMotion = reduceMotion
+                                    )
                                     if (isGridView) {
                                         VideoItemCard(
                                             video = video,
@@ -593,7 +606,8 @@ fun VideosScreen(
                                             onOpenMenu = {
                                                 if (isMultiSelectMode) toggleVideoSelection(video.uri)
                                                 else menuVideo = video
-                                            }
+                                            },
+                                            modifier = entranceMod
                                         )
                                     } else {
                                         VideoListRow(
@@ -607,7 +621,8 @@ fun VideosScreen(
                                             onOpenMenu = {
                                                 if (isMultiSelectMode) toggleVideoSelection(video.uri)
                                                 else menuVideo = video
-                                            }
+                                            },
+                                            modifier = entranceMod
                                         )
                                     }
                                 }
@@ -691,10 +706,13 @@ private fun VideoItemCard(
     isMultiSelectMode: Boolean,
     isSelected: Boolean,
     onClick: () -> Unit,
-    onOpenMenu: () -> Unit
+    onOpenMenu: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val palette = LocalAbirPalette.current
     val context = LocalContext.current
+    val reduceMotion = rememberReduceMotionEnabled()
+    val interactionSource = remember { MutableInteractionSource() }
     val resumeRatio = remember(video.durationMs, video.resumePositionMs) {
         if (video.durationMs > 0L && video.resumePositionMs > 0L) {
             (video.resumePositionMs.toFloat() / video.durationMs.toFloat()).coerceIn(0f, 1f)
@@ -705,10 +723,12 @@ private fun VideoItemCard(
     }
 
     LiquidGlassCard(
+        modifier = modifier.aumsSpringPress(interactionSource, reduceMotion, pressedScale = 0.97f),
         cornerRadius = 18.dp,
         highlighted = isSelected,
         onClick = onClick,
-        onLongClick = onOpenMenu
+        onLongClick = onOpenMenu,
+        interactionSource = interactionSource
     ) {
         Column {
             Box(
@@ -902,10 +922,13 @@ private fun VideoListRow(
     isMultiSelectMode: Boolean,
     isSelected: Boolean,
     onClick: () -> Unit,
-    onOpenMenu: () -> Unit
+    onOpenMenu: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val palette = LocalAbirPalette.current
     val context = LocalContext.current
+    val reduceMotion = rememberReduceMotionEnabled()
+    val interactionSource = remember { MutableInteractionSource() }
     val resumeRatio = remember(video.durationMs, video.resumePositionMs) {
         if (video.durationMs > 0L && video.resumePositionMs > 0L) {
             (video.resumePositionMs.toFloat() / video.durationMs.toFloat()).coerceIn(0f, 1f)
@@ -919,10 +942,12 @@ private fun VideoListRow(
     }
 
     LiquidGlassCard(
+        modifier = modifier.aumsSpringPress(interactionSource, reduceMotion, pressedScale = 0.97f),
         cornerRadius = 16.dp,
         highlighted = isSelected,
         onClick = onClick,
-        onLongClick = onOpenMenu
+        onLongClick = onOpenMenu,
+        interactionSource = interactionSource
     ) {
         Row(
             modifier = Modifier

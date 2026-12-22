@@ -143,13 +143,18 @@ fun RunningDownloadsScreen(
                     key = { it.id },
                     contentType = { "running_download_row" }
                 ) { item ->
-                    RunningDownloadRowCard(
-                        item = item,
-                        speedBytesPerSec = downloadSpeeds[item.id] ?: 0L,
-                        onPause = onPauseDownload,
-                        onResume = onResumeDownload,
-                        onCancel = onCancelDownload
-                    )
+                    val reduceMotion = com.example.ui.components.rememberReduceMotionEnabled()
+                    androidx.compose.foundation.layout.Box(
+                        modifier = if (reduceMotion) Modifier else Modifier.animateItem()
+                    ) {
+                        RunningDownloadRowCard(
+                            item = item,
+                            speedBytesPerSec = downloadSpeeds[item.id] ?: 0L,
+                            onPause = onPauseDownload,
+                            onResume = onResumeDownload,
+                            onCancel = onCancelDownload
+                        )
+                    }
                 }
             }
         }

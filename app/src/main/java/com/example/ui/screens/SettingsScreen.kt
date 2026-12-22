@@ -1309,13 +1309,18 @@ private fun SettingsPillSwitch(
     val palette = LocalAbirPalette.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
+    val reduceMotion = com.example.ui.components.rememberReduceMotionEnabled()
     val interactionSource = remember { MutableInteractionSource() }
     val progress by animateFloatAsState(
         targetValue = if (checked) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = 0.72f,
-            stiffness = Spring.StiffnessMedium
-        ),
+        animationSpec = if (reduceMotion) {
+            androidx.compose.animation.core.snap()
+        } else {
+            spring(
+                dampingRatio = 0.72f,
+                stiffness = Spring.StiffnessMedium
+            )
+        },
         label = "settingsPillSwitch"
     )
     val trackColor by animateColorAsState(
@@ -1324,7 +1329,7 @@ private fun SettingsPillSwitch(
         } else {
             palette.divider
         },
-        animationSpec = tween(180),
+        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(180),
         label = "settingsPillTrack"
     )
 

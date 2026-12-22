@@ -68,6 +68,7 @@ fun StrokedVideoTimeline(
         bufferedValue = bufferedValue,
         onValueChangeFinished = onValueChangeFinished,
         forceContrastOverVideo = true,
+        forceDarkOverlayColors = true,
         barTestTag = "video_seek_bar",
         trackTestTag = "video_seek_track",
         thumbTestTag = "video_seek_thumb",

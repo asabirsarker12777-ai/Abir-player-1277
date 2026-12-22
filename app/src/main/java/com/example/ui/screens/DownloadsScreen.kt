@@ -917,16 +917,21 @@ fun DownloadsScreen(
                         key = { "running_${it.id}" },
                         contentType = { "download_running_card" }
                     ) { item ->
-                        DownloadMediaItemCard(
-                            item = item,
-                            speedBytesPerSec = downloadSpeeds[item.id] ?: 0L,
-                            onPause = onPauseDownload,
-                            onResume = onResumeDownload,
-                            onCancel = onCancelDownload,
-                            onDelete = onDeleteDownload,
-                            onPlay = onPlayDownloadedItem,
-                            onShare = onShareDownload
-                        )
+                        val reduceMotion = com.example.ui.components.rememberReduceMotionEnabled()
+                        Box(
+                            modifier = if (reduceMotion) Modifier else Modifier.animateItem()
+                        ) {
+                            DownloadMediaItemCard(
+                                item = item,
+                                speedBytesPerSec = downloadSpeeds[item.id] ?: 0L,
+                                onPause = onPauseDownload,
+                                onResume = onResumeDownload,
+                                onCancel = onCancelDownload,
+                                onDelete = onDeleteDownload,
+                                onPlay = onPlayDownloadedItem,
+                                onShare = onShareDownload
+                            )
+                        }
                     }
                 }
 
@@ -948,16 +953,21 @@ fun DownloadsScreen(
                         key = { "completed_${it.id}" },
                         contentType = { "download_completed_card" }
                     ) { item ->
-                        DownloadMediaItemCard(
-                            item = item,
-                            speedBytesPerSec = 0L,
-                            onPause = onPauseDownload,
-                            onResume = onResumeDownload,
-                            onCancel = onCancelDownload,
-                            onDelete = onDeleteDownload,
-                            onPlay = onPlayDownloadedItem,
-                            onShare = onShareDownload
-                        )
+                        val reduceMotion = com.example.ui.components.rememberReduceMotionEnabled()
+                        Box(
+                            modifier = if (reduceMotion) Modifier else Modifier.animateItem()
+                        ) {
+                            DownloadMediaItemCard(
+                                item = item,
+                                speedBytesPerSec = 0L,
+                                onPause = onPauseDownload,
+                                onResume = onResumeDownload,
+                                onCancel = onCancelDownload,
+                                onDelete = onDeleteDownload,
+                                onPlay = onPlayDownloadedItem,
+                                onShare = onShareDownload
+                            )
+                        }
                     }
                 }
 
@@ -979,16 +989,21 @@ fun DownloadsScreen(
                         key = { "failed_${it.id}" },
                         contentType = { "download_failed_card" }
                     ) { item ->
-                        DownloadMediaItemCard(
-                            item = item,
-                            speedBytesPerSec = 0L,
-                            onPause = onPauseDownload,
-                            onResume = onResumeDownload,
-                            onCancel = onCancelDownload,
-                            onDelete = onDeleteDownload,
-                            onPlay = onPlayDownloadedItem,
-                            onShare = onShareDownload
-                        )
+                        val reduceMotion = com.example.ui.components.rememberReduceMotionEnabled()
+                        Box(
+                            modifier = if (reduceMotion) Modifier else Modifier.animateItem()
+                        ) {
+                            DownloadMediaItemCard(
+                                item = item,
+                                speedBytesPerSec = 0L,
+                                onPause = onPauseDownload,
+                                onResume = onResumeDownload,
+                                onCancel = onCancelDownload,
+                                onDelete = onDeleteDownload,
+                                onPlay = onPlayDownloadedItem,
+                                onShare = onShareDownload
+                            )
+                        }
                     }
                 }
             }

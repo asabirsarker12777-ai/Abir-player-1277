@@ -478,7 +478,10 @@ class AbirPlayerUiVerificationTest {
         composeRule.onNodeWithTag("settings_back_button").performClick()
 
         composeRule.onNodeWithText("About ABIR PLAYER").performScrollTo().performClick()
+        composeRule.mainClock.advanceTimeBy(2600L)
+        composeRule.onNodeWithTag("about_logo_intro").assertDoesNotExist()
         composeRule.onNodeWithTag("about_overflow_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("about_hero_tagline").assertIsDisplayed()
         composeRule.onNodeWithTag("about_version_badge").assertIsDisplayed()
         composeRule.onNodeWithTag("about_creator_facebook").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("about_creator_gmail").performScrollTo().assertIsDisplayed()
@@ -640,11 +643,35 @@ class AbirPlayerUiVerificationTest {
                 AboutScreenContent(settings = PlayerSettings(themeMode = AppThemeMode.WHITE))
             }
         }
+        composeRule.mainClock.advanceTimeBy(2600L)
+        composeRule.onNodeWithTag("about_logo_intro").assertDoesNotExist()
+        composeRule.onNodeWithTag("about_hero_tagline").assertIsDisplayed()
         composeRule.onNodeWithTag("about_version_badge").assertIsDisplayed()
         composeRule.onNodeWithText("Abir Sarker").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("about_creator_facebook").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("about_creator_gmail").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("about_personal_signature").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun aboutScreen_introTapSkipsImmediatelyAndRemovesOverlay() {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            AbirPlayerTheme(
+                themeMode = AppThemeMode.DARK,
+                accentPreset = AccentPreset.TEAL,
+                backgroundPreset = BackgroundPreset.MIDNIGHT_SLATE
+            ) {
+                AboutScreenContent(settings = PlayerSettings(themeMode = AppThemeMode.DARK))
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(300L)
+        composeRule.onNodeWithTag("about_logo_intro").assertIsDisplayed().performClick()
+        composeRule.mainClock.advanceTimeBy(600L)
+        composeRule.onNodeWithTag("about_logo_intro").assertDoesNotExist()
+        composeRule.onNodeWithTag("about_hero_tagline").assertIsDisplayed()
+        composeRule.onNodeWithTag("about_version_badge").assertIsDisplayed()
+        composeRule.mainClock.autoAdvance = true
     }
 
     @Test

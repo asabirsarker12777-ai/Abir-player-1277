@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.view.LayoutInflater
 import android.view.ViewGroup
@@ -163,6 +164,8 @@ fun VideoPlayerScreen(
     val palette = LocalAbirPalette.current
     val hudSurface = Color(0xB814141A)
     val hudBorder = Color(0x45FFFFFF)
+    val accentLuminance = 0.299f * palette.accent.red + 0.587f * palette.accent.green + 0.114f * palette.accent.blue
+    val hudAccent = if (accentLuminance < 0.35f) Color.White else palette.accent
 
     val initialRtspTcp = remember(request) {
         when (request.preferredEngine) {
@@ -211,6 +214,10 @@ fun VideoPlayerScreen(
         )
     }
     var durationMs by remember { mutableLongStateOf(0L) }
+    var isScrubbing by remember(request) { mutableStateOf(false) }
+    var scrubValue by remember(request) { mutableFloatStateOf(0f) }
+    var pendingSeekTargetMs by remember(request) { mutableLongStateOf(-1L) }
+    var pendingSeekStartedAtMs by remember(request) { mutableLongStateOf(0L) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     var hudIndicator by remember { mutableStateOf<Pair<String, Float>?>(null) }
@@ -376,20 +383,37 @@ fun VideoPlayerScreen(
         }
     }
 
-    LaunchedEffect(exoPlayerRef, isPlaying) {
-        var tick = 0
+    LaunchedEffect(exoPlayerRef, isPlaying, showControls, lifecycleOwner) {
+        var elapsedSinceSaveMs = 0L
         while (true) {
-            exoPlayerRef?.let { p ->
-                currentPosMs = p.currentPosition.coerceAtLeast(0L)
-                val d = p.duration
-                if (d > 0) durationMs = d
-                isPlaying = p.isPlaying
+            val pollDelayMs = if (isPlaying && showControls) 100L else 500L
+            val isForeground = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            if (isForeground) {
+                exoPlayerRef?.let { p ->
+                    val d = p.duration
+                    if (d > 0) durationMs = d
+                    isPlaying = p.isPlaying
+                    if (!isScrubbing) {
+                        val reportedPos = p.currentPosition.coerceAtLeast(0L)
+                        if (pendingSeekTargetMs >= 0L) {
+                            val withinTolerance = abs(reportedPos - pendingSeekTargetMs) <= 1000L
+                            val timedOut = SystemClock.elapsedRealtime() - pendingSeekStartedAtMs >= 500L
+                            if (withinTolerance || timedOut) {
+                                pendingSeekTargetMs = -1L
+                                currentPosMs = reportedPos
+                            }
+                        } else {
+                            currentPosMs = reportedPos
+                        }
+                    }
+                }
+                elapsedSinceSaveMs += pollDelayMs
+                if (elapsedSinceSaveMs >= 4000L && currentPosMs > 0L) {
+                    elapsedSinceSaveMs = 0L
+                    onSaveProgress(request.uri, request.title, request.isNetworkStream, currentPosMs, durationMs)
+                }
             }
-            tick++
-            if (tick % 10 == 0 && currentPosMs > 0L) {
-                onSaveProgress(request.uri, request.title, request.isNetworkStream, currentPosMs, durationMs)
-            }
-            delay(400L)
+            delay(pollDelayMs)
         }
     }
 
@@ -1009,7 +1033,7 @@ fun VideoPlayerScreen(
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = palette.accent
+                                color = hudAccent
                             )
                             if (sleepTimerState.isActive) {
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -1038,7 +1062,7 @@ fun VideoPlayerScreen(
                                 text = if (forceRtspTcp) "TCP" else "UDP",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = palette.accent,
+                                color = hudAccent,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                             )
                         }
@@ -1056,7 +1080,7 @@ fun VideoPlayerScreen(
                         Icon(
                             imageVector = AbirIcons.TouchLock,
                             contentDescription = "Touch Lock",
-                            tint = palette.accent
+                            tint = hudAccent
                         )
                     }
 
@@ -1067,7 +1091,7 @@ fun VideoPlayerScreen(
                         Icon(
                             imageVector = AbirIcons.Headphones,
                             contentDescription = "Background Play",
-                            tint = palette.accent
+                            tint = hudAccent
                         )
                     }
 
@@ -1079,7 +1103,7 @@ fun VideoPlayerScreen(
                             Icon(
                                 imageVector = AbirIcons.BookmarkAdd,
                                 contentDescription = "Save stream",
-                                tint = palette.accent
+                                tint = hudAccent
                             )
                         }
                     }
@@ -1183,19 +1207,34 @@ fun VideoPlayerScreen(
                 ) {
                     Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                         val safeDuration = durationMs.coerceAtLeast(1L)
+                        val displayedPosMs = if (isScrubbing) {
+                            scrubValue.toLong().coerceIn(0L, safeDuration)
+                        } else {
+                            currentPosMs.coerceIn(0L, safeDuration)
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = formatDuration(currentPosMs),
+                                text = formatDuration(displayedPosMs),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
                             )
                             StrokedVideoTimeline(
-                                value = currentPosMs.toFloat().coerceIn(0f, safeDuration.toFloat()),
-                                onValueChange = { seekTo(it.toLong()) },
+                                value = displayedPosMs.toFloat().coerceIn(0f, safeDuration.toFloat()),
+                                onValueChange = { next ->
+                                    isScrubbing = true
+                                    scrubValue = next.coerceIn(0f, safeDuration.toFloat())
+                                },
+                                onValueChangeFinished = {
+                                    val target = scrubValue.toLong().coerceIn(0L, safeDuration)
+                                    seekTo(target)
+                                    pendingSeekTargetMs = target
+                                    pendingSeekStartedAtMs = SystemClock.elapsedRealtime()
+                                    isScrubbing = false
+                                },
                                 valueRange = 0f..safeDuration.toFloat(),
                                 enabled = durationMs > 0L,
                                 modifier = Modifier
@@ -1206,7 +1245,7 @@ fun VideoPlayerScreen(
                                 text = if (durationMs > 0L) formatDuration(durationMs) else "LIVE",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = if (durationMs > 0L) Color.White.copy(alpha = 0.8f) else palette.accent
+                                color = if (durationMs > 0L) Color.White.copy(alpha = 0.8f) else hudAccent
                             )
                         }
 
@@ -1230,7 +1269,7 @@ fun VideoPlayerScreen(
                                         Icon(
                                             imageVector = AbirIcons.Speed,
                                             contentDescription = "Playback Speed",
-                                            tint = palette.accent,
+                                            tint = hudAccent,
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
@@ -1274,7 +1313,7 @@ fun VideoPlayerScreen(
                                 Icon(
                                     imageVector = AbirIcons.Audiotrack,
                                     contentDescription = "Audio Track",
-                                    tint = if (audioTracks.size > 1) palette.accent else Color.White
+                                    tint = if (audioTracks.size > 1) hudAccent else Color.White
                                 )
                             }
 
@@ -1289,7 +1328,7 @@ fun VideoPlayerScreen(
                                     imageVector = if (subtitlesEnabled) AbirIcons.Subtitles else AbirIcons.ClosedCaptionDisabled,
                                     contentDescription = "Subtitles",
                                     tint = if (subtitlesEnabled && (subtitleTracks.isNotEmpty() || subtitleFiles.isNotEmpty())) {
-                                        palette.accent
+                                        hudAccent
                                     } else {
                                         Color.White
                                     }
@@ -1306,7 +1345,7 @@ fun VideoPlayerScreen(
                                 Icon(
                                     imageVector = AbirIcons.Tune,
                                     contentDescription = "Stream Quality",
-                                    tint = if (!isAutoQuality) palette.accent else Color.White
+                                    tint = if (!isAutoQuality) hudAccent else Color.White
                                 )
                             }
 
@@ -1317,7 +1356,7 @@ fun VideoPlayerScreen(
                                 Icon(
                                     imageVector = AbirIcons.Speaker,
                                     contentDescription = "Audio Output",
-                                    tint = if (selectedAudioDeviceId != null) palette.accent else Color.White
+                                    tint = if (selectedAudioDeviceId != null) hudAccent else Color.White
                                 )
                             }
 
@@ -1328,7 +1367,7 @@ fun VideoPlayerScreen(
                                 Icon(
                                     imageVector = AbirIcons.Timer,
                                     contentDescription = "Sleep Timer",
-                                    tint = if (sleepTimerState.isActive) palette.accent else Color.White
+                                    tint = if (sleepTimerState.isActive) hudAccent else Color.White
                                 )
                             }
 
@@ -1369,7 +1408,7 @@ fun VideoPlayerScreen(
                                 Icon(
                                     imageVector = if (isFullscreenLandscape) AbirIcons.FullscreenExit else AbirIcons.Fullscreen,
                                     contentDescription = "Toggle Fullscreen",
-                                    tint = palette.accent
+                                    tint = hudAccent
                                 )
                             }
                         }

@@ -123,6 +123,7 @@ fun AbirJointSeekBar(
     bufferedValue: Float = valueRange.start,
     onValueChangeFinished: (() -> Unit)? = null,
     forceContrastOverVideo: Boolean = false,
+    forceDarkOverlayColors: Boolean = false,
     barTestTag: String = "joint_seek_bar",
     trackTestTag: String = "joint_seek_track",
     thumbTestTag: String = "joint_seek_thumb",
@@ -130,9 +131,10 @@ fun AbirJointSeekBar(
 ) {
     val palette = LocalAbirPalette.current
     val reduceMotion = rememberReduceMotionEnabled()
-    val colors = remember(palette.isDark, palette.accent, forceContrastOverVideo) {
+    val useDarkColors = if (forceDarkOverlayColors) true else palette.isDark
+    val colors = remember(useDarkColors, palette.accent, forceContrastOverVideo) {
         resolveJointSeekBarColors(
-            isDark = palette.isDark,
+            isDark = useDarkColors,
             accentColor = palette.accent,
             forceContrastOverVideo = forceContrastOverVideo
         )

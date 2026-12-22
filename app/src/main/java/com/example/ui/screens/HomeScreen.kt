@@ -103,8 +103,10 @@ import com.example.ui.components.MainTab
 import com.example.ui.components.performMenuVibration
 import com.example.ui.components.performTapVibration
 import com.example.ui.components.rememberBoundaryVibrationState
+import com.example.ui.components.rememberReduceMotionEnabled
 import com.example.ui.components.springPressScale
 import com.example.ui.components.tvFocusOutline
+import com.example.ui.motion.aumsSpringPress
 import com.example.ui.theme.LocalAbirPalette
 import com.example.ui.util.formatDuration
 import com.example.ui.util.formatResolutionBadge
@@ -200,6 +202,7 @@ fun HomeScreen(
     val palette = LocalAbirPalette.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
+    val reduceMotion = rememberReduceMotionEnabled()
     val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
     val pullState = rememberPullToRefreshState()
 
@@ -661,11 +664,15 @@ fun HomeScreen(
                                     } else 0f
                                 }
                                 val matchedVideo = videoUriMap[progress.mediaUri]
+                                val cardInteraction = remember { MutableInteractionSource() }
                                 LiquidGlassCard(
-                                    modifier = Modifier.width(236.dp),
+                                    modifier = Modifier
+                                        .width(236.dp)
+                                        .aumsSpringPress(cardInteraction, reduceMotion, pressedScale = 0.97f),
                                     cornerRadius = 18.dp,
                                     onClick = { onResumeVideo(progress) },
-                                    onLongClick = { activeMenuTarget = HomeMenuTarget.RecentVideo(progress) }
+                                    onLongClick = { activeMenuTarget = HomeMenuTarget.RecentVideo(progress) },
+                                    interactionSource = cardInteraction
                                 ) {
                                     Column {
                                         Box(
@@ -793,10 +800,14 @@ fun HomeScreen(
                                 recentAudioTracks.take(10),
                                 key = { _, t -> "recent_aud_${t.uri}" }
                             ) { index, track ->
+                                val cardInteraction = remember { MutableInteractionSource() }
                                 LiquidGlassCard(
-                                    modifier = Modifier.width(152.dp),
+                                    modifier = Modifier
+                                        .width(152.dp)
+                                        .aumsSpringPress(cardInteraction, reduceMotion, pressedScale = 0.97f),
                                     cornerRadius = 18.dp,
-                                    onClick = { onPlayFavorite(recentAudioTracks, index) }
+                                    onClick = { onPlayFavorite(recentAudioTracks, index) },
+                                    interactionSource = cardInteraction
                                 ) {
                                     Column(modifier = Modifier.padding(10.dp)) {
                                         Box(modifier = Modifier.fillMaxWidth()) {
@@ -873,15 +884,19 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             items(recentlyAddedMedia, key = { it.key }) { entry ->
+                                val cardInteraction = remember { MutableInteractionSource() }
                                 LiquidGlassCard(
-                                    modifier = Modifier.width(164.dp),
+                                    modifier = Modifier
+                                        .width(164.dp)
+                                        .aumsSpringPress(cardInteraction, reduceMotion, pressedScale = 0.97f),
                                     cornerRadius = 18.dp,
                                     onClick = {
                                         when (entry) {
                                             is RecentlyAddedEntry.Audio -> onPlayTrack(entry.track)
                                             is RecentlyAddedEntry.Video -> onPlayVideo(entry.video)
                                         }
-                                    }
+                                    },
+                                    interactionSource = cardInteraction
                                 ) {
                                     Column(modifier = Modifier.padding(10.dp)) {
                                         Box(
@@ -1329,6 +1344,7 @@ private fun QuickAccessShortcutCard(
     val palette = LocalAbirPalette.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
+    val reduceMotion = rememberReduceMotionEnabled()
     val interaction = remember { MutableInteractionSource() }
     val shape = remember { RoundedCornerShape(18.dp) }
 
@@ -1343,7 +1359,7 @@ private fun QuickAccessShortcutCard(
         color = palette.glassSurface,
         border = BorderStroke(1.dp, palette.divider),
         modifier = modifier
-            .springPressScale(interaction, pressedScale = 0.965f)
+            .aumsSpringPress(interaction, reduceMotion, pressedScale = 0.97f)
             .tvFocusOutline(cornerRadius = 18.dp)
             .defaultMinSize(minHeight = 92.dp)
             .let { if (item.testTag != null) it.testTag(item.testTag) else it }

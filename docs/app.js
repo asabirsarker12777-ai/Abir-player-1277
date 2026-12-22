@@ -7,7 +7,7 @@
   const LATEST_API = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases/latest`;
   const RAW_MAIN_APK = `https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/main/app-release.apk`;
   const RAW_MASTER_APK = `https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/master/app-release.apk`;
-  const CACHE_KEY = "abir_latest_release_1277_amoled_v2";
+  const CACHE_KEY = "abir_latest_release_1277_amoled_v3";
 
   const DEFAULT_NOTES = [
     "Share-to-ABIR: send any YouTube or web link straight into the Media Downloader",
@@ -18,9 +18,11 @@
   ];
 
   const DEFAULT_APK = {
-    apkUrl: LATEST_RELEASE_PAGE,
+    apkUrl: RAW_MAIN_APK,
     mirrorUrl: RELEASES_PAGE,
-    apkName: "Abir-player.apk",
+    apkName: "app-release.apk",
+    versionName: "",
+    versionCode: 0,
     publishedAt: "",
     notes: DEFAULT_NOTES
   };
@@ -137,12 +139,47 @@
     });
   }
 
+  function extractVersionString(text) {
+    if (!text || typeof text !== "string") return "";
+    const match = text.match(/v?(\d+(?:\.\d+)+)/i);
+    return match ? match[1] : "";
+  }
+
+  function compareVersions(a, b) {
+    const parse = (v) =>
+      String(v || "")
+        .replace(/^v/i, "")
+        .split(".")
+        .map((n) => parseInt(n, 10))
+        .map((n) => (Number.isFinite(n) ? n : 0));
+    const pa = parse(a);
+    const pb = parse(b);
+    const len = Math.max(pa.length, pb.length);
+    for (let i = 0; i < len; i++) {
+      const da = pa[i] || 0;
+      const db = pb[i] || 0;
+      if (da !== db) return da - db;
+    }
+    return 0;
+  }
+
+  function withRawCacheBust(url, versionName, versionCode) {
+    if (!url || !url.includes("raw.githubusercontent.com")) return url;
+    const tag = [versionName, versionCode].filter(Boolean).join("-");
+    if (!tag) return url;
+    const sep = url.includes("?") ? "&" : "?";
+    return `${url}${sep}v=${encodeURIComponent(tag)}`;
+  }
+
   function applyReleaseData(info, hintText) {
     if (!info || !info.apkUrl) return;
     currentApkUrl = info.apkUrl;
+    const vLabel = info.versionName ? `v${String(info.versionName).replace(/^v/i, "")}` : "";
 
     if (releaseBadge) {
-      releaseBadge.textContent = "LATEST OFFICIAL RELEASE · ANDROID";
+      releaseBadge.textContent = vLabel
+        ? `LATEST OFFICIAL RELEASE · ${vLabel} · ANDROID`
+        : "LATEST OFFICIAL RELEASE · ANDROID";
     }
     if (downloadBtn) {
       downloadBtn.href = info.apkUrl;
@@ -152,7 +189,7 @@
       navDownloadBtn.href = info.apkUrl;
     }
     if (downloadLabel) {
-      downloadLabel.textContent = "Download Latest APK";
+      downloadLabel.textContent = vLabel ? `Download APK ${vLabel}` : "Download Latest APK";
     }
     if (mirrorBtn) {
       mirrorBtn.href = info.mirrorUrl || RELEASES_PAGE;
@@ -162,11 +199,15 @@
     }
 
     const pubDate = formatDate(info.publishedAt);
-    if (pubDate && dateMeta) {
-      dateMeta.textContent = `Updated ${pubDate}`;
+    if (dateMeta) {
+      if (pubDate) {
+        dateMeta.textContent = `Updated ${pubDate}`;
+      } else if (vLabel) {
+        dateMeta.textContent = `${vLabel} · Android APK`;
+      }
     }
     if (changelogTitle) {
-      changelogTitle.textContent = "Latest Release Highlights";
+      changelogTitle.textContent = vLabel ? `What's New in ${vLabel}` : "Latest Release Highlights";
     }
     renderNotesList(info.notes);
   }
@@ -224,12 +265,18 @@
       if (!apkAsset) {
         return { ok: false, status: 404, htmlUrl: release.html_url || RELEASES_PAGE };
       }
+      const parsedVersion =
+        extractVersionString(release.tag_name) ||
+        extractVersionString(release.name) ||
+        extractVersionString(apkAsset.name);
       return {
         ok: true,
         info: {
           apkUrl: apkAsset.browser_download_url,
           mirrorUrl: release.html_url || RELEASES_PAGE,
           apkName: apkAsset.name,
+          versionName: parsedVersion,
+          versionCode: 0,
           publishedAt: release.published_at || "",
           notes: parseCleanChangelogLines(release.body || "")
         }
@@ -241,15 +288,19 @@
 
   async function fetchVersionManifest() {
     try {
-      const res = await fetch("version.json", { cache: "no-store" });
+      const res = await fetch(`version.json?t=${Date.now()}`, { cache: "no-store" });
       if (!res.ok) return null;
       const data = await res.json();
       if (!data || typeof data.apkUrl !== "string") return null;
+      const versionName = extractVersionString(String(data.versionName || ""));
+      const versionCode = Number.isFinite(Number(data.versionCode)) ? Number(data.versionCode) : 0;
       const cleanName = data.apkUrl.split("/").pop()?.split("?")[0] || "app-release.apk";
       return {
-        apkUrl: data.apkUrl,
+        apkUrl: withRawCacheBust(data.apkUrl, versionName, versionCode),
         mirrorUrl: data.fallbackApkUrl || RELEASES_PAGE,
         apkName: cleanName,
+        versionName,
+        versionCode,
         publishedAt: "",
         notes: parseCleanChangelogLines(data.changelog || "")
       };
@@ -265,6 +316,50 @@
       findVerifiedRawApk()
     ]);
 
+    // Compare version.json (main/app-release.apk) against GitHub Releases API so the website
+    // never serves an older GitHub Release when a newer APK is already pushed to main.
+    if (manifestInfo && releaseResult.ok) {
+      const relVer = releaseResult.info.versionName;
+      const manVer = manifestInfo.versionName;
+      const releaseIsStrictlyNewer =
+        Boolean(relVer) && Boolean(manVer) && compareVersions(relVer, manVer) > 0;
+
+      if (releaseIsStrictlyNewer) {
+        const liveInfo = {
+          ...releaseResult.info,
+          mirrorUrl: releaseResult.info.mirrorUrl || RELEASES_PAGE
+        };
+        writeCachedRelease(liveInfo);
+        applyReleaseData(liveInfo, `Direct APK ready from GitHub Releases (${liveInfo.apkName}).`);
+        return;
+      }
+
+      const targetInfo = {
+        ...manifestInfo,
+        mirrorUrl:
+          manifestInfo.mirrorUrl || releaseResult.info.mirrorUrl || RELEASES_PAGE,
+        publishedAt:
+          relVer && manVer && compareVersions(relVer, manVer) === 0
+            ? releaseResult.info.publishedAt
+            : ""
+      };
+      writeCachedRelease(targetInfo);
+      applyReleaseData(
+        targetInfo,
+        `Direct latest release APK ready (${targetInfo.versionName ? `v${targetInfo.versionName}` : targetInfo.apkName}).`
+      );
+      return;
+    }
+
+    if (manifestInfo) {
+      writeCachedRelease(manifestInfo);
+      applyReleaseData(
+        manifestInfo,
+        `Direct latest release APK ready (${manifestInfo.versionName ? `v${manifestInfo.versionName}` : manifestInfo.apkName}).`
+      );
+      return;
+    }
+
     if (releaseResult.ok) {
       const liveInfo = {
         ...releaseResult.info,
@@ -272,12 +367,6 @@
       };
       writeCachedRelease(liveInfo);
       applyReleaseData(liveInfo, `Direct APK ready from GitHub Releases (${liveInfo.apkName}).`);
-      return;
-    }
-
-    if (manifestInfo) {
-      writeCachedRelease(manifestInfo);
-      applyReleaseData(manifestInfo, "Direct release APK ready.");
       return;
     }
 

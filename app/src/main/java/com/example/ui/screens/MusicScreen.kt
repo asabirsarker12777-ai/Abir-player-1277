@@ -105,9 +105,12 @@ import com.example.ui.components.MultiSelectGlassBar
 import com.example.ui.components.PlaylistEditorGlassDialog
 import com.example.ui.components.SortSelectorBar
 import com.example.ui.components.accentGlowHalo
+import com.example.ui.components.firstVisitListEntrance
 import com.example.ui.components.performMenuVibration
 import com.example.ui.components.performTapVibration
 import com.example.ui.components.rememberBoundaryVibrationState
+import com.example.ui.components.rememberReduceMotionEnabled
+import com.example.ui.motion.aumsSpringPress
 import com.example.ui.theme.LocalAbirPalette
 import com.example.ui.util.formatCount
 import com.example.ui.util.formatDuration
@@ -174,6 +177,8 @@ fun MusicScreen(
     val palette = LocalAbirPalette.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
+    val reduceMotion = rememberReduceMotionEnabled()
+    val animatedSongKeys = remember { mutableSetOf<String>() }
 
     var selectedSubTab by remember { mutableStateOf(MusicSubTab.TRACKS) }
     var searchQuery by remember { mutableStateOf("") }
@@ -1183,6 +1188,12 @@ fun MusicScreen(
                                                         modifier = Modifier
                                                             .weight(1f)
                                                             .fillMaxHeight()
+                                                            .firstVisitListEntrance(
+                                                                index = indexed.index,
+                                                                itemKey = track.uri,
+                                                                animatedKeys = animatedSongKeys,
+                                                                reduceMotion = reduceMotion
+                                                            )
                                                     )
                                                 }
                                                 repeat(gridCols - rowItems.size) {
@@ -1192,7 +1203,16 @@ fun MusicScreen(
                                         }
                                     } else {
                                         itemsIndexed(filteredTracks, key = { _, t -> t.uri }, contentType = { _, _ -> "audio_track" }) { index, track ->
-                                            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .padding(horizontal = 16.dp)
+                                                    .firstVisitListEntrance(
+                                                        index = index,
+                                                        itemKey = track.uri,
+                                                        animatedKeys = animatedSongKeys,
+                                                        reduceMotion = reduceMotion
+                                                    )
+                                            ) {
                                                 AudioTrackRow(
                                                     track = track,
                                                     isActive = track.uri == activeTrackUri,
@@ -1910,12 +1930,14 @@ private fun AudioTrackRow(
     val palette = LocalAbirPalette.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
+    val reduceMotion = rememberReduceMotionEnabled()
     val interactionSource = remember { MutableInteractionSource() }
     val shape = TrackRowShape
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .aumsSpringPress(interactionSource, reduceMotion, pressedScale = 0.97f)
             .clip(shape)
             .background(
                 when {
@@ -2035,12 +2057,15 @@ private fun AudioTrackGridCard(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalAbirPalette.current
+    val reduceMotion = rememberReduceMotionEnabled()
+    val interactionSource = remember { MutableInteractionSource() }
     LiquidGlassCard(
-        modifier = modifier,
+        modifier = modifier.aumsSpringPress(interactionSource, reduceMotion, pressedScale = 0.97f),
         cornerRadius = 18.dp,
         highlighted = isSelected || isActive,
         onClick = onClick,
-        onLongClick = onOpenMenu
+        onLongClick = onOpenMenu,
+        interactionSource = interactionSource
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
             Box(

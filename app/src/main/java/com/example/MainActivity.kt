@@ -76,6 +76,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -90,6 +91,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -778,11 +780,42 @@ private fun AbirPlayerRoot(
                                     navigateToTab(MainTab.HOME)
                                 }
 
+                                var prevTabOrdinal by remember { mutableIntStateOf(selectedTab.ordinal) }
+                                val tabAlpha = remember { Animatable(1f) }
+                                val tabSlidePx = remember { Animatable(0f) }
+                                val tabSlideDistancePx = with(LocalDensity.current) { 24.dp.toPx() }
+                                LaunchedEffect(selectedTab.ordinal, reduceMotion) {
+                                    val direction = when {
+                                        selectedTab.ordinal > prevTabOrdinal -> 1f
+                                        selectedTab.ordinal < prevTabOrdinal -> -1f
+                                        else -> 0f
+                                    }
+                                    prevTabOrdinal = selectedTab.ordinal
+                                    if (reduceMotion || direction == 0f) {
+                                        tabAlpha.snapTo(1f)
+                                        tabSlidePx.snapTo(0f)
+                                    } else {
+                                        tabAlpha.snapTo(0f)
+                                        tabSlidePx.snapTo(direction * tabSlideDistancePx)
+                                        launch {
+                                            tabAlpha.animateTo(1f, tween(durationMillis = 200, easing = FastOutSlowInEasing))
+                                        }
+                                        launch {
+                                            tabSlidePx.animateTo(0f, tween(durationMillis = 200, easing = FastOutSlowInEasing))
+                                        }
+                                    }
+                                }
+
                                 HorizontalPager(
                                     state = pagerState,
                                     userScrollEnabled = false,
                                     beyondViewportPageCount = 0,
-                                    modifier = Modifier.fillMaxSize()
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer {
+                                            alpha = tabAlpha.value
+                                            translationX = tabSlidePx.value
+                                        }
                                 ) { pageIndex ->
                                     when (MainTab.entries[pageIndex]) {
                                         MainTab.HOME -> HomeScreen(

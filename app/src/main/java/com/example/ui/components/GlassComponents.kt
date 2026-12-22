@@ -216,6 +216,7 @@ fun LiquidGlassCard(
     borderAccentColor: Color? = null,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     content: @Composable ColumnScope.() -> Unit
 ) {
     val palette = LocalAbirPalette.current
@@ -223,7 +224,6 @@ fun LiquidGlassCard(
     val haptics = LocalHapticFeedback.current
     val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val resolvedAccent = borderAccentColor ?: palette.accent
-    val interactionSource = remember { MutableInteractionSource() }
 
     val borderColor = when {
         borderAccentColor != null -> resolvedAccent.copy(alpha = 0.48f)

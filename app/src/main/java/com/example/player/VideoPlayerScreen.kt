@@ -152,6 +152,7 @@ fun VideoPlayerScreen(
     onShareVideo: (uri: String, title: String) -> Unit,
     onOpenAudioOutput: () -> Unit,
     onOpenSleepTimer: () -> Unit,
+    onSaveStream: (() -> Unit)? = null,
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
@@ -205,7 +206,7 @@ fun VideoPlayerScreen(
     var isBuffering by remember { mutableStateOf(true) }
     var currentPosMs by remember(request) {
         mutableLongStateOf(
-            if (resumePlaybackEnabled && !request.isNetworkStream) request.startPositionMs
+            if (!resumePlaybackEnabled && !request.isNetworkStream) 0L
             else request.startPositionMs
         )
     }
@@ -488,6 +489,10 @@ fun VideoPlayerScreen(
                 onError = { msg, canHttpRetry ->
                     val protocol = StreamProtocol.detect(request.uri)
                     when {
+                        protocol == StreamProtocol.MMS -> {
+                            errorMessage = "MMS live streams aren't supported on this device."
+                            onStreamStatus(request.uri, request.title, PlaybackEngine.EXOPLAYER, errorMessage)
+                        }
                         protocol == StreamProtocol.RTSP && !autoFallbackAttempted -> {
                             autoFallbackAttempted = true
                             isBuffering = true
@@ -1066,6 +1071,19 @@ fun VideoPlayerScreen(
                         )
                     }
 
+                    if (request.isNetworkStream && onSaveStream != null) {
+                        IconButton(
+                            onClick = onSaveStream,
+                            modifier = Modifier.testTag("video_save_stream_button")
+                        ) {
+                            Icon(
+                                imageVector = AbirIcons.BookmarkAdd,
+                                contentDescription = "Save stream",
+                                tint = palette.accent
+                            )
+                        }
+                    }
+
                     IconButton(
                         onClick = { onShareVideo(request.uri, request.title) },
                         modifier = Modifier.testTag("video_share_button")
@@ -1129,11 +1147,10 @@ fun VideoPlayerScreen(
                             .background(palette.accent)
                             .testTag("video_play_pause")
                     ) {
-                        Icon(
-                            imageVector = if (isPlaying) AbirIcons.Pause else AbirIcons.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause" else "Play",
+                        com.example.ui.components.MorphingPlayPauseIcon(
+                            isPlaying = isPlaying,
                             tint = palette.onAccent,
-                            modifier = Modifier.size(38.dp)
+                            size = 38.dp
                         )
                     }
 
@@ -1176,16 +1193,11 @@ fun VideoPlayerScreen(
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
                             )
-                            Slider(
+                            StrokedVideoTimeline(
                                 value = currentPosMs.toFloat().coerceIn(0f, safeDuration.toFloat()),
                                 onValueChange = { seekTo(it.toLong()) },
                                 valueRange = 0f..safeDuration.toFloat(),
                                 enabled = durationMs > 0L,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = palette.accent,
-                                    activeTrackColor = palette.accent,
-                                    inactiveTrackColor = Color.White.copy(alpha = 0.22f)
-                                ),
                                 modifier = Modifier
                                     .weight(1f)
                                     .padding(horizontal = 10.dp)

@@ -58,9 +58,14 @@ import com.example.model.XtreamStreamItem
 import com.example.player.AudioControllerManager
 import com.example.player.AudioOutputHelper
 import com.example.player.PlaybackService
+import com.example.ui.util.ExternalIntentHelper
+import com.example.ui.util.PendingM3uImport
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -224,6 +229,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val downloads: StateFlow<List<DownloadItemEntity>> = repository.downloads
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val downloadSpeeds: StateFlow<Map<Long, Long>> = repository.downloadSpeeds
+
     val recentAudioTracks: StateFlow<List<AudioTrack>> = combine(
         repository.recentAudioProgress,
         audioTracks,
@@ -366,6 +373,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _pendingSharedUrl = MutableStateFlow<String?>(null)
     val pendingSharedUrl: StateFlow<String?> = _pendingSharedUrl.asStateFlow()
+
+    private val _pendingM3uImport = MutableStateFlow<PendingM3uImport?>(null)
+    val pendingM3uImport: StateFlow<PendingM3uImport?> = _pendingM3uImport.asStateFlow()
+
+    private val _pendingStreamChooserUrl = MutableStateFlow<String?>(null)
+    val pendingStreamChooserUrl: StateFlow<String?> = _pendingStreamChooserUrl.asStateFlow()
+
+    private val _launchedExternallyForPlayback = MutableStateFlow(false)
+    val launchedExternallyForPlayback: StateFlow<Boolean> = _launchedExternallyForPlayback.asStateFlow()
 
     private val _activeVideoRequest = MutableStateFlow<ActiveVideoRequest?>(null)
     val activeVideoRequest: StateFlow<ActiveVideoRequest?> = _activeVideoRequest.asStateFlow()
@@ -891,10 +907,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return "Please enter a stream URL."
         }
         val schemeMatch = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*)://(.*)$").find(trimmed)
-            ?: return "Stream URL must start with http://, https://, rtsp://, or rtmp://"
+            ?: return "Stream URL must start with http://, https://, rtsp://, rtmp://, or mms://"
         val scheme = schemeMatch.groupValues[1].lowercase()
-        if (scheme !in setOf("http", "https", "rtsp", "rtsps", "rtmp", "rtmps")) {
-            return "Unsupported protocol \"$scheme://\". Use http://, https://, rtsp://, or rtmp://"
+        if (!ExternalIntentHelper.isSupportedStreamScheme(scheme)) {
+            return "Unsupported protocol \"$scheme://\". Use http://, https://, rtsp://, rtmp://, or mms://"
         }
         val url = "$scheme://${schemeMatch.groupValues[2]}"
 
@@ -927,14 +943,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val url = rawUrl.trim()
         if (url.isEmpty()) return "Please enter a stream URL."
         val lower = url.lowercase()
-        val valid = lower.startsWith("http://") ||
-            lower.startsWith("https://") ||
-            lower.startsWith("rtsp://") ||
-            lower.startsWith("rtsps://") ||
-            lower.startsWith("rtmp://") ||
-            lower.startsWith("rtmps://")
-        if (!valid) {
-            return "Stream URL must start with http://, https://, rtsp://, or rtmp://"
+        val scheme = lower.substringBefore("://", missingDelimiterValue = "")
+        if (!ExternalIntentHelper.isSupportedStreamScheme(scheme)) {
+            return "Stream URL must start with http://, https://, rtsp://, rtmp://, or mms://"
         }
         viewModelScope.launch {
             repository.saveNetworkStream(rawName, url, engine, isSaved = true)
@@ -947,9 +958,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val trimmed = url.trim()
         if (trimmed.isEmpty()) return "Please enter a stream URL."
         val schemeMatch = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*)://(.*)$").find(trimmed)
-            ?: return "Stream URL must start with http://, https://, rtsp://, or rtmp://"
+            ?: return "Stream URL must start with http://, https://, rtsp://, rtmp://, or mms://"
         val scheme = schemeMatch.groupValues[1].lowercase()
-        if (scheme !in setOf("http", "https", "rtsp", "rtsps", "rtmp", "rtmps")) {
+        if (!ExternalIntentHelper.isSupportedStreamScheme(scheme)) {
             return "Unsupported protocol \"$scheme://\"."
         }
         val normalizedUrl = "$scheme://${schemeMatch.groupValues[2]}"
@@ -1615,9 +1626,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // Sorting Preferences
+    // Sorting & Layout Preferences
     fun setMusicSort(field: SortField, ascending: Boolean) {
         viewModelScope.launch { repository.updateMusicSort(field, ascending) }
+    }
+
+    fun setMusicGridView(enabled: Boolean) {
+        viewModelScope.launch { repository.updateMusicGridView(enabled) }
     }
 
     fun setVideoSort(field: SortField, ascending: Boolean) {
@@ -1659,14 +1674,263 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _inspectError.value = null
     }
 
-    fun handleIncomingSharedText(rawText: String?) {
-        val extracted = extractValidHttpUrl(rawText) ?: return
-        _pendingSharedUrl.value = extracted
+    fun handleIncomingSharedText(rawText: String?, isColdStart: Boolean = false) {
+        val extracted = extractValidHttpUrl(rawText) ?: run {
+            if (!rawText.isNullOrBlank()) {
+                _uiMessage.value = "No valid media link found in shared text."
+            }
+            return
+        }
+        if (ExternalIntentHelper.isDirectMediaUrl(extracted)) {
+            _pendingStreamChooserUrl.value = extracted
+            _launchedExternallyForPlayback.value = false
+        } else {
+            _launchedExternallyForPlayback.value = false
+            _pendingSharedUrl.value = extracted
+        }
     }
 
-    fun handleIncomingViewUri(uri: Uri?) {
-        val validated = extractValidHttpUrl(uri?.toString()) ?: return
-        _pendingSharedUrl.value = validated
+    fun handleIncomingSharedMedia(uri: Uri?, mimeType: String?, isColdStart: Boolean = false) {
+        if (uri == null) return
+        handleIncomingSharedMediaUris(listOf(uri), mimeType, isColdStart)
+    }
+
+    fun handleIncomingSharedMediaUris(
+        uris: List<Uri>,
+        mimeType: String? = null,
+        isColdStart: Boolean = false
+    ) {
+        if (uris.isEmpty()) return
+        if (uris.size == 1) {
+            handleIncomingViewUri(uris.first(), mimeType, isColdStart)
+            return
+        }
+        val resolvedMime = mimeType?.lowercase().orEmpty()
+        val firstRaw = uris.first().toString()
+        val treatAsAudio = ExternalIntentHelper.isAudioMimeOrExt(firstRaw, resolvedMime)
+        if (treatAsAudio) {
+            _launchedExternallyForPlayback.value = isColdStart
+            playExternalAudioUris(uris)
+        } else {
+            _launchedExternallyForPlayback.value = isColdStart
+            openExternalVideoUri(uris.first())
+        }
+    }
+
+    fun handleIncomingViewUri(uri: Uri?, mimeType: String? = null, isColdStart: Boolean = false) {
+        if (uri == null) return
+        val raw = uri.toString()
+        val scheme = uri.scheme?.lowercase().orEmpty()
+        val resolvedMime = mimeType?.lowercase().orEmpty()
+
+        when {
+            ExternalIntentHelper.isLiveStreamScheme(scheme) -> {
+                _launchedExternallyForPlayback.value = isColdStart
+                val err = playNetworkStream(raw, "", settings.value.defaultNetworkEngine, false)
+                if (err != null) _uiMessage.value = err
+            }
+            scheme == "content" || scheme == "file" -> {
+                if (ExternalIntentHelper.isM3uMimeOrExt(raw, resolvedMime)) {
+                    inspectLocalM3uUri(uri, isColdStart)
+                } else if (ExternalIntentHelper.isAudioMimeOrExt(raw, resolvedMime)) {
+                    _launchedExternallyForPlayback.value = isColdStart
+                    playExternalAudioUris(listOf(uri))
+                } else {
+                    _launchedExternallyForPlayback.value = isColdStart
+                    openExternalVideoUri(uri)
+                }
+            }
+            scheme == "http" || scheme == "https" -> {
+                if (YoutubeExtractor.isYoutubeUrl(raw)) {
+                    val validated = extractValidHttpUrl(raw) ?: return
+                    _launchedExternallyForPlayback.value = false
+                    _pendingSharedUrl.value = validated
+                } else if (ExternalIntentHelper.isM3uMimeOrExt(raw, resolvedMime)) {
+                    inspectRemoteM3uUrl(raw, isColdStart)
+                } else if (ExternalIntentHelper.isDirectMediaUrl(raw, resolvedMime)) {
+                    _launchedExternallyForPlayback.value = isColdStart
+                    val err = playNetworkStream(raw, "", settings.value.defaultNetworkEngine, false)
+                    if (err != null) _uiMessage.value = err
+                } else {
+                    val validated = extractValidHttpUrl(raw) ?: return
+                    _launchedExternallyForPlayback.value = false
+                    _pendingSharedUrl.value = validated
+                }
+            }
+            else -> {
+                _uiMessage.value = "Unsupported link format."
+            }
+        }
+    }
+
+    private fun openExternalVideoUri(uri: Uri) {
+        viewModelScope.launch {
+            runCatching {
+                verifyUriReadable(uri)
+                repository.resolveExternalVideo(uri)
+            }.onSuccess { video ->
+                audioController.pauseIfPlaying()
+                _activeVideoRequest.value = ActiveVideoRequest(
+                    uri = video.uri,
+                    title = video.title.ifBlank { "External Video" },
+                    isNetworkStream = false,
+                    preferredEngine = settings.value.defaultNetworkEngine,
+                    startPositionMs = 0L
+                )
+            }.onFailure { err ->
+                _launchedExternallyForPlayback.value = false
+                _uiMessage.value = when (err) {
+                    is SecurityException -> "Permission denied to open this video."
+                    else -> err.localizedMessage?.take(80) ?: "Unable to play selected video."
+                }
+            }
+        }
+    }
+
+    private fun playExternalAudioUris(uris: List<Uri>) {
+        viewModelScope.launch {
+            val resolvedTracks = mutableListOf<AudioTrack>()
+            var deniedCount = 0
+            var failedCount = 0
+            for (uri in uris) {
+                runCatching {
+                    verifyUriReadable(uri)
+                    repository.resolveExternalAudio(uri)
+                }.onSuccess { track ->
+                    if (track != null) resolvedTracks.add(track) else failedCount++
+                }.onFailure { err ->
+                    if (err is SecurityException) deniedCount++ else failedCount++
+                }
+            }
+            if (resolvedTracks.isNotEmpty()) {
+                playAudioQueue(resolvedTracks, 0)
+            } else {
+                _launchedExternallyForPlayback.value = false
+                _uiMessage.value = when {
+                    deniedCount > 0 -> "Permission denied to open audio file."
+                    failedCount > 0 -> "Unsupported or unreadable audio file."
+                    else -> "Unable to open selected audio file."
+                }
+            }
+        }
+    }
+
+    private suspend fun verifyUriReadable(uri: Uri) = withContext(Dispatchers.IO) {
+        val scheme = uri.scheme?.lowercase()
+        if (scheme == "content" || scheme == "file") {
+            app.contentResolver.openAssetFileDescriptor(uri, "r")?.use { }
+                ?: throw SecurityException("Cannot read URI")
+        }
+    }
+
+    private fun inspectLocalM3uUri(uri: Uri, isColdStart: Boolean) {
+        viewModelScope.launch {
+            val sample = withContext(Dispatchers.IO) {
+                runCatching {
+                    app.contentResolver.openInputStream(uri)?.use { stream ->
+                        val buffer = ByteArray(16 * 1024)
+                        val read = stream.read(buffer)
+                        if (read > 0) String(buffer, 0, read, Charsets.UTF_8) else ""
+                    }.orEmpty()
+                }
+            }
+            sample.onSuccess { text ->
+                val rawName = ExternalIntentHelper.deriveFriendlyName(
+                    runCatching { Uri.decode(uri.lastPathSegment.orEmpty()) }.getOrDefault(uri.lastPathSegment.orEmpty()),
+                    fallback = "M3U Playlist"
+                )
+                if (ExternalIntentHelper.isIptvPlaylistText(text)) {
+                    _launchedExternallyForPlayback.value = false
+                    _pendingM3uImport.value = PendingM3uImport(uri = uri, suggestedName = rawName)
+                } else if (ExternalIntentHelper.isPureM3uExtension(uri.toString(), app.contentResolver.getType(uri))) {
+                    // Pure .m3u with no #EXTINF marker -> still offer import safely
+                    _launchedExternallyForPlayback.value = false
+                    _pendingM3uImport.value = PendingM3uImport(uri = uri, suggestedName = rawName)
+                } else {
+                    _launchedExternallyForPlayback.value = isColdStart
+                    openExternalVideoUri(uri)
+                }
+            }.onFailure { err ->
+                _launchedExternallyForPlayback.value = false
+                _uiMessage.value = when (err) {
+                    is SecurityException -> "Permission denied to read playlist file."
+                    else -> "Unable to read playlist file."
+                }
+            }
+        }
+    }
+
+    private fun inspectRemoteM3uUrl(rawUrl: String, isColdStart: Boolean) {
+        viewModelScope.launch {
+            val sample = withContext(Dispatchers.IO) {
+                runCatching {
+                    val conn = (URL(rawUrl).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 3500
+                        readTimeout = 3500
+                        requestMethod = "GET"
+                        setRequestProperty("Range", "bytes=0-16383")
+                    }
+                    try {
+                        conn.inputStream.use { stream ->
+                            val buf = ByteArray(16 * 1024)
+                            val read = stream.read(buf)
+                            if (read > 0) String(buf, 0, read, Charsets.UTF_8) else ""
+                        }
+                    } finally {
+                        conn.disconnect()
+                    }
+                }.getOrNull().orEmpty()
+            }
+            if (ExternalIntentHelper.isIptvPlaylistText(sample)) {
+                _launchedExternallyForPlayback.value = false
+                _pendingM3uImport.value = PendingM3uImport(
+                    url = rawUrl,
+                    suggestedName = ExternalIntentHelper.deriveFriendlyName(rawUrl, fallback = "M3U Playlist")
+                )
+            } else {
+                _launchedExternallyForPlayback.value = isColdStart
+                val err = playNetworkStream(rawUrl, "", settings.value.defaultNetworkEngine, false)
+                if (err != null) _uiMessage.value = err
+            }
+        }
+    }
+
+    fun confirmPendingM3uImport() {
+        val pending = _pendingM3uImport.value ?: return
+        _pendingM3uImport.value = null
+        when {
+            pending.uri != null -> importM3uFileUri(pending.uri)
+            pending.url != null -> importM3uPlaylistFromUrl(
+                name = pending.suggestedName,
+                url = pending.url,
+                engine = settings.value.defaultNetworkEngine
+            )
+        }
+    }
+
+    fun dismissPendingM3uImport() {
+        _pendingM3uImport.value = null
+    }
+
+    fun choosePlayPendingStream() {
+        val url = _pendingStreamChooserUrl.value ?: return
+        _pendingStreamChooserUrl.value = null
+        val err = playNetworkStream(url, "", settings.value.defaultNetworkEngine, false)
+        if (err != null) _uiMessage.value = err
+    }
+
+    fun chooseDownloadPendingStream() {
+        val url = _pendingStreamChooserUrl.value ?: return
+        _pendingStreamChooserUrl.value = null
+        _pendingSharedUrl.value = url
+    }
+
+    fun dismissStreamChooser() {
+        _pendingStreamChooserUrl.value = null
+    }
+
+    fun clearExternalLaunchFlag() {
+        _launchedExternallyForPlayback.value = false
     }
 
     fun consumePendingSharedUrl() {

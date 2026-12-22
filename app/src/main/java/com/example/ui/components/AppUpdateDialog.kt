@@ -151,13 +151,7 @@ fun AppUpdateDialog(
         else -> ""
     }
 
-    val screenBg = if (palette.isDark) {
-        Brush.verticalGradient(
-            listOf(Color(0xFF000000), Color(0xFF07080D), Color(0xFF000000))
-        )
-    } else {
-        Brush.linearGradient(palette.backgroundGradient)
-    }
+    val screenBg = Brush.linearGradient(palette.backgroundGradient)
 
     Dialog(
         onDismissRequest = {
@@ -228,7 +222,7 @@ fun AppUpdateDialog(
                             spread = 8.dp
                         )
                         .clip(RoundedCornerShape(24.dp))
-                        .background(Color(0xFF000000))
+                        .background(if (palette.isDark) Color(0xFF0A0C10) else palette.glassSurfaceElevated)
                         .border(
                             1.1.dp,
                             Brush.verticalGradient(
@@ -489,9 +483,7 @@ fun AppUpdateDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(
-                        if (palette.isDark) Color(0xE6050609) else palette.glassSurfaceElevated.copy(alpha = 0.96f)
-                    )
+                    .background(palette.glassSurfaceElevated.copy(alpha = 0.96f))
                     .navigationBarsPadding()
             ) {
                 HorizontalDivider(color = palette.glassBorder, thickness = 0.8.dp)

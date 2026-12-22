@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
+import com.example.data.local.DownloadItemEntity
 import com.example.data.local.NetworkStreamEntity
 import com.example.data.local.PlaylistEntity
 import com.example.data.local.PlaylistTrackEntity
@@ -32,6 +33,10 @@ import com.example.model.ArtistSummary
 import com.example.model.AudioPlaybackState
 import com.example.model.AudioTrack
 import com.example.model.BackgroundPreset
+import com.example.model.DownloadMediaType
+import com.example.model.DownloadOption
+import com.example.model.DownloadStatus
+import com.example.model.InspectedMediaInfo
 import com.example.model.MusicFolderSummary
 import com.example.model.PlaybackEngine
 import com.example.model.SortField
@@ -42,8 +47,14 @@ import com.example.model.XtreamCategory
 import com.example.model.XtreamContentType
 import com.example.model.XtreamStreamItem
 import com.example.ui.components.AudioMiniPlayerBar
+import com.example.ui.components.AudioVisualizerBars
+import com.example.ui.components.DownloadStatusMorphBadge
 import com.example.ui.components.GlassBottomNavBar
 import com.example.ui.components.MainTab
+import com.example.ui.components.MorphingFavoriteIcon
+import com.example.ui.components.MorphingPlayPauseIcon
+import com.example.ui.screens.AboutScreenContent
+import com.example.ui.screens.DownloadsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MusicScreen
 import com.example.ui.screens.NetworkScreen
@@ -51,6 +62,9 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.VideosScreen
 import com.example.ui.theme.AbirPlayerTheme
 import com.example.ui.theme.LocalAbirPalette
+import com.example.ui.util.formatCount
+import com.example.ui.util.formatSpeed
+import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -469,5 +483,539 @@ class AbirPlayerUiVerificationTest {
         composeRule.onNodeWithTag("about_creator_facebook").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("about_creator_gmail").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("about_personal_signature").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun themeTokens_matchSoftLavenderLightDeepDarkAndMinimalTeal() {
+        var darkBg = Color.Transparent
+        var lightBg = Color.Transparent
+        var accent = Color.Transparent
+        composeRule.setContent {
+            AbirPlayerTheme(
+                themeMode = AppThemeMode.DARK,
+                accentPreset = AccentPreset.TEAL,
+                backgroundPreset = BackgroundPreset.MIDNIGHT_SLATE
+            ) {
+                darkBg = LocalAbirPalette.current.background
+                accent = LocalAbirPalette.current.accent
+            }
+            AbirPlayerTheme(
+                themeMode = AppThemeMode.WHITE,
+                accentPreset = AccentPreset.TEAL,
+                backgroundPreset = BackgroundPreset.MIDNIGHT_SLATE
+            ) {
+                lightBg = LocalAbirPalette.current.background
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(Color(0xFF0D0F14), darkBg)
+        assertEquals(Color(0xFFF4F1FA), lightBg)
+        assertEquals(Color(0xFF14B8A6), accent)
+    }
+
+    @Test
+    fun downloadsScreen_separatesAudioAndVideoWithSectionsSpeedAndActions() {
+        val sampleDownloads = listOf(
+            DownloadItemEntity(
+                id = 101L,
+                sourceUrl = "https://example.com/song.mp3",
+                title = "Ocean Breeze Audio",
+                author = "Artist",
+                mediaType = DownloadMediaType.AUDIO.name,
+                qualityLabel = "MP3 320k",
+                downloadUrl = "https://example.com/song.mp3",
+                mimeType = "audio/mpeg",
+                status = DownloadStatus.DOWNLOADING.name,
+                downloadedBytes = 1_500_000L,
+                totalBytes = 3_000_000L
+            ),
+            DownloadItemEntity(
+                id = 102L,
+                sourceUrl = "https://example.com/done.m4a",
+                title = "Finished Track",
+                author = "Artist",
+                mediaType = DownloadMediaType.AUDIO.name,
+                qualityLabel = "M4A",
+                downloadUrl = "https://example.com/done.m4a",
+                mimeType = "audio/mp4",
+                status = DownloadStatus.COMPLETED.name,
+                downloadedBytes = 4_000_000L,
+                totalBytes = 4_000_000L,
+                localUri = "content://media/external/audio/102"
+            ),
+            DownloadItemEntity(
+                id = 103L,
+                sourceUrl = "https://example.com/fail.mp3",
+                title = "Failed Track",
+                author = "Artist",
+                mediaType = DownloadMediaType.AUDIO.name,
+                qualityLabel = "MP3",
+                downloadUrl = "https://example.com/fail.mp3",
+                mimeType = "audio/mpeg",
+                status = DownloadStatus.FAILED.name,
+                errorMessage = "Network disconnected"
+            ),
+            DownloadItemEntity(
+                id = 201L,
+                sourceUrl = "https://example.com/clip.mp4",
+                title = "Sample 1080p Clip",
+                author = "Creator",
+                mediaType = DownloadMediaType.MP4.name,
+                qualityLabel = "1080p MP4",
+                downloadUrl = "https://example.com/clip.mp4",
+                mimeType = "video/mp4",
+                status = DownloadStatus.COMPLETED.name,
+                downloadedBytes = 25_000_000L,
+                totalBytes = 25_000_000L,
+                localUri = "content://media/external/video/201"
+            )
+        )
+        var playedId: Long? = null
+        var sharedId: Long? = null
+        var deletedId: Long? = null
+        var pausedId: Long? = null
+
+        composeRule.setContent {
+            AbirPlayerTheme(themeMode = AppThemeMode.WHITE) {
+                DownloadsScreen(
+                    downloads = sampleDownloads,
+                    inspectedMedia = null,
+                    isInspecting = false,
+                    isStartingDownload = false,
+                    inspectError = null,
+                    serverBaseUrl = "https://example.com",
+                    downloadSpeeds = mapOf(101L to 2L * 1024L * 1024L),
+                    onBack = {},
+                    onOpenRunningDownloads = {},
+                    onFetchMedia = {},
+                    onClearInspected = {},
+                    onSaveServerUrl = { true },
+                    onStartDownload = { _, _ -> },
+                    onPauseDownload = { pausedId = it },
+                    onResumeDownload = {},
+                    onCancelDownload = {},
+                    onDeleteDownload = { deletedId = it },
+                    onClearFinishedHistory = {},
+                    onPlayDownloadedItem = { playedId = it.id },
+                    onShareDownload = { sharedId = it.id }
+                )
+            }
+        }
+
+        // Audio tab active by default
+        composeRule.onNodeWithTag("downloads_tab_audio").assertIsDisplayed()
+        composeRule.onNodeWithTag("downloads_tab_video").assertIsDisplayed()
+        composeRule.onNodeWithText("Running Audio Downloads").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("2.0 MB/s").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("download_pause_101").performScrollTo().performClick()
+        assertEquals(101L, pausedId)
+
+        composeRule.onNodeWithText("Completed Audio Downloads").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("download_play_102").performScrollTo().performClick()
+        composeRule.onNodeWithTag("download_share_102").performScrollTo().performClick()
+        composeRule.onNodeWithTag("download_delete_102").performScrollTo().performClick()
+        assertEquals(102L, playedId)
+        assertEquals(102L, sharedId)
+        assertEquals(102L, deletedId)
+
+        composeRule.onNodeWithText("Failed Audio Downloads").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Network disconnected").performScrollTo().assertIsDisplayed()
+
+        // Switch to Video tab
+        composeRule.onNodeWithTag("downloads_tab_video").performScrollTo().performClick()
+        composeRule.onNodeWithText("Completed Video Downloads").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Sample 1080p Clip").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("download_share_201").performScrollTo().performClick()
+        assertEquals(201L, sharedId)
+    }
+
+    @Test
+    fun aboutScreen_rendersLightModeCleanlyWithSignatureAndLinks() {
+        composeRule.setContent {
+            AbirPlayerTheme(
+                themeMode = AppThemeMode.WHITE,
+                accentPreset = AccentPreset.TEAL,
+                backgroundPreset = BackgroundPreset.MIDNIGHT_SLATE
+            ) {
+                AboutScreenContent(settings = PlayerSettings(themeMode = AppThemeMode.WHITE))
+            }
+        }
+        composeRule.onNodeWithTag("about_version_badge").assertIsDisplayed()
+        composeRule.onNodeWithText("Abir Sarker").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("about_creator_facebook").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("about_creator_gmail").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("about_personal_signature").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun musicScreen_invokesExternalGridToggleCallback() {
+        var gridState = false
+        var toggleCalls = 0
+        composeRule.setContent {
+            var currentGrid by remember { mutableStateOf(false) }
+            AbirPlayerTheme(themeMode = AppThemeMode.DARK) {
+                MusicScreen(
+                    tracks = listOf(sampleTrack),
+                    albums = listOf(AlbumSummary(10L, "Obsidian", "Abir Sarker", null, 1)),
+                    artists = listOf(ArtistSummary("Abir Sarker", 1, 1)),
+                    folders = listOf(MusicFolderSummary("Music", 1, null)),
+                    recentTracks = listOf(sampleTrack),
+                    playlists = emptyList(),
+                    favorites = emptyList(),
+                    favoriteUris = emptySet(),
+                    activeTrackUri = null,
+                    hasAudioPermission = true,
+                    isScanning = false,
+                    sortField = SortField.NAME,
+                    sortAscending = true,
+                    draftPlaylistCoverUri = null,
+                    onPickPlaylistCover = {},
+                    onSetDraftPlaylistCover = {},
+                    onChangeSort = { _, _ -> },
+                    onRequestAudioPermission = {},
+                    onRefreshAudio = {},
+                    onPickSafAudio = {},
+                    onPlayQueue = { _, _ -> },
+                    onPlayPlaylist = { _, _ -> },
+                    onToggleFavorite = {},
+                    onShareTrack = {},
+                    onHideTrackToPrivate = {},
+                    onHideTracksToPrivate = {},
+                    onDeleteTracks = {},
+                    onCreatePlaylist = { _, _ -> },
+                    onEditPlaylist = { _, _, _ -> },
+                    onDeletePlaylist = {},
+                    onAddTrackToPlaylist = { _, _ -> },
+                    onAddTracksToPlaylist = { _, _ -> },
+                    onRemoveTrackFromPlaylist = { _, _ -> },
+                    onRemoveTracksFromPlaylist = { _, _ -> },
+                    contentBottomPadding = 108.dp,
+                    isGridView = currentGrid,
+                    onToggleGridView = {
+                        toggleCalls++
+                        currentGrid = !currentGrid
+                        gridState = currentGrid
+                    }
+                )
+            }
+        }
+        composeRule.onNodeWithText("1 album").assertIsDisplayed()
+        composeRule.onNodeWithText("1 folder").assertIsDisplayed()
+        composeRule.onNodeWithTag("music_grid_toggle").performClick()
+        assertEquals(1, toggleCalls)
+        assertTrue(gridState)
+        composeRule.onNodeWithTag("music_grid_toggle").performClick()
+        assertEquals(2, toggleCalls)
+        assertFalse(gridState)
+    }
+
+    @Test
+    fun formatUtils_formatsCountsAndSpeedsCorrectly() {
+        assertEquals("1 album", formatCount(1, "album"))
+        assertEquals("0 albums", formatCount(0, "album"))
+        assertEquals("5 folders", formatCount(5, "folder"))
+        assertEquals("", formatSpeed(0L))
+        assertEquals("512 B/s", formatSpeed(512L))
+        assertEquals("250 KB/s", formatSpeed(250L * 1024L))
+        assertEquals("2.5 MB/s", formatSpeed((2.5 * 1024 * 1024).toLong()))
+    }
+
+    @Test
+    fun firstLaunchDefaults_useSystemThemeAndLiquidGlowAccent() {
+        val defaults = PlayerSettings()
+        assertEquals(AppThemeMode.SYSTEM, defaults.themeMode)
+        assertEquals(AccentPreset.MONOCHROME_GLOW, defaults.accentPreset)
+        assertEquals(AccentPreset.MONOCHROME_GLOW, AccentPreset.entries.first())
+
+        var darkAccent = Color.Transparent
+        var darkOnAccent = Color.Transparent
+        var darkSecondary = Color.Transparent
+        var lightAccent = Color.Transparent
+        var lightOnAccent = Color.Transparent
+        var lightSecondary = Color.Transparent
+
+        composeRule.setContent {
+            AbirPlayerTheme(
+                themeMode = AppThemeMode.DARK,
+                accentPreset = AccentPreset.MONOCHROME_GLOW
+            ) {
+                darkAccent = LocalAbirPalette.current.accent
+                darkOnAccent = LocalAbirPalette.current.onAccent
+                darkSecondary = LocalAbirPalette.current.secondaryAccent
+            }
+            AbirPlayerTheme(
+                themeMode = AppThemeMode.WHITE,
+                accentPreset = AccentPreset.MONOCHROME_GLOW
+            ) {
+                lightAccent = LocalAbirPalette.current.accent
+                lightOnAccent = LocalAbirPalette.current.onAccent
+                lightSecondary = LocalAbirPalette.current.secondaryAccent
+            }
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(Color(0xFFFFFFFF), darkAccent)
+        assertEquals(Color.Black, darkOnAccent)
+        assertTrue(darkSecondary != Color(0xFF0D9488))
+        assertEquals(Color(0xFF0A0B10), lightAccent)
+        assertEquals(Color.White, lightOnAccent)
+        assertTrue(lightSecondary != Color(0xFF0F766E))
+    }
+
+    @Test
+    fun homeScreen_repeatedThemeSwitchingKeepsFreshContrastTokens() {
+        var currentMode by mutableStateOf(AppThemeMode.WHITE)
+        var observedAccent = Color.Transparent
+        var observedTextPrimary = Color.Transparent
+
+        composeRule.setContent {
+            AbirPlayerTheme(
+                themeMode = currentMode,
+                accentPreset = AccentPreset.MONOCHROME_GLOW
+            ) {
+                observedAccent = LocalAbirPalette.current.accent
+                observedTextPrimary = LocalAbirPalette.current.textPrimary
+                HomeScreen(
+                    musicCount = 5,
+                    videoCount = 2,
+                    streamCount = 1,
+                    isRefreshing = false,
+                    recentVideos = emptyList(),
+                    favoriteTracks = emptyList(),
+                    recentStreams = emptyList(),
+                    onToggleDarkWhite = {
+                        currentMode = if (currentMode == AppThemeMode.DARK) AppThemeMode.WHITE else AppThemeMode.DARK
+                    },
+                    onOpenSettings = {},
+                    onOpenDownloads = {},
+                    onOpenVideoToAudio = {},
+                    onOpenAudioOutput = {},
+                    onOpenSleepTimer = {},
+                    onNavigateTab = {},
+                    onRefresh = {},
+                    onPickAudioSaf = {},
+                    onPickVideoSaf = {},
+                    onResumeVideo = {},
+                    onPlayFavorite = { _, _ -> },
+                    onToggleFavorite = {},
+                    onShareTrack = {},
+                    onPlayStream = {},
+                    onShareStream = {},
+                    onEditStream = { _, _, _, _ -> null },
+                    onDeleteStream = {},
+                    contentBottomPadding = 94.dp
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(Color(0xFF0A0B10), observedAccent)
+
+        // Toggle White -> Dark -> White -> Dark repeatedly
+        repeat(3) {
+            composeRule.onNodeWithTag("home_theme_toggle").performClick()
+            composeRule.waitForIdle()
+        }
+        assertEquals(AppThemeMode.DARK, currentMode)
+        assertEquals(Color(0xFFFFFFFF), observedAccent)
+        assertEquals(Color(0xFFFFFFFF), observedTextPrimary)
+        composeRule.onNodeWithTag("home_shortcut_music").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun downloadsScreen_separatesAudioBitratesAndVideoResolutionsIndependently() {
+        val mixedInfo = InspectedMediaInfo(
+            originalUrl = "https://example.com/watch?v=demo",
+            title = "Workflow Verification Clip",
+            author = "Creator",
+            thumbnailUrl = null,
+            durationLabel = "3:20",
+            options = listOf(
+                DownloadOption(
+                    id = "v_1080_mp4",
+                    label = "1080p MP4",
+                    mediaType = DownloadMediaType.MP4,
+                    formatId = "137",
+                    ext = "mp4",
+                    mimeType = "video/mp4",
+                    downloadUrl = "https://example.com/v1080.mp4",
+                    sizeBytes = 40_000_000L
+                ),
+                DownloadOption(
+                    id = "v_720_webm",
+                    label = "720p WebM",
+                    mediaType = DownloadMediaType.MP4,
+                    formatId = "247",
+                    ext = "webm",
+                    mimeType = "video/webm",
+                    downloadUrl = "https://example.com/v720.webm",
+                    sizeBytes = 18_000_000L
+                ),
+                DownloadOption(
+                    id = "a_320_mp3",
+                    label = "Audio 320kbps MP3",
+                    mediaType = DownloadMediaType.AUDIO,
+                    formatId = "a320",
+                    ext = "mp3",
+                    mimeType = "audio/mpeg",
+                    downloadUrl = "https://example.com/a320.mp3",
+                    sizeBytes = 8_000_000L
+                ),
+                DownloadOption(
+                    id = "a_128_m4a",
+                    label = "Audio 128kbps M4A",
+                    mediaType = DownloadMediaType.AUDIO,
+                    formatId = "140",
+                    ext = "m4a",
+                    mimeType = "audio/mp4",
+                    downloadUrl = "https://example.com/a128.m4a",
+                    sizeBytes = 3_200_000L
+                )
+            )
+        )
+        var startedOptionId: String? = null
+
+        composeRule.setContent {
+            AbirPlayerTheme(themeMode = AppThemeMode.DARK) {
+                DownloadsScreen(
+                    downloads = emptyList(),
+                    inspectedMedia = mixedInfo,
+                    isInspecting = false,
+                    isStartingDownload = false,
+                    inspectError = null,
+                    serverBaseUrl = "https://example.com",
+                    onBack = {},
+                    onOpenRunningDownloads = {},
+                    onFetchMedia = {},
+                    onClearInspected = {},
+                    onSaveServerUrl = { true },
+                    onStartDownload = { _, opt -> startedOptionId = opt.id },
+                    onPauseDownload = {},
+                    onResumeDownload = {},
+                    onCancelDownload = {},
+                    onDeleteDownload = {},
+                    onClearFinishedHistory = {},
+                    onPlayDownloadedItem = {}
+                )
+            }
+        }
+
+        // Audio workflow: must show Audio Format & Bitrate ONLY (no video resolutions)
+        composeRule.onNodeWithText("Audio Format").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Audio Quality / Bitrate").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("download_audio_format_mp3").assertIsDisplayed()
+        composeRule.onNodeWithTag("download_audio_format_m4a").assertIsDisplayed()
+        composeRule.onNodeWithTag("download_option_v_1080_mp4").assertDoesNotExist()
+        composeRule.onNodeWithTag("download_option_a_320_mp3").assertIsDisplayed()
+        composeRule.onNodeWithTag("downloads_start_button").performScrollTo().performClick()
+        assertEquals("a_320_mp3", startedOptionId)
+
+        // Switch to Video workflow: must show Video Format & Resolution ONLY (no audio bitrates)
+        composeRule.onNodeWithTag("downloads_tab_video").performScrollTo().performClick()
+        composeRule.onNodeWithText("Video Format").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Video Resolution").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("download_video_format_mp4").assertIsDisplayed()
+        composeRule.onNodeWithTag("download_video_format_webm").assertIsDisplayed()
+        composeRule.onNodeWithTag("download_option_a_320_mp3").assertDoesNotExist()
+        composeRule.onNodeWithTag("download_option_v_1080_mp4").assertIsDisplayed()
+        composeRule.onNodeWithTag("downloads_start_button").performScrollTo().performClick()
+        assertEquals("v_1080_mp4", startedOptionId)
+    }
+
+    @Test
+    fun motionComponents_composeAndTransitionCleanly() {
+        var playing by mutableStateOf(false)
+        var fav by mutableStateOf(false)
+        var dlStatus by mutableStateOf(DownloadStatus.DOWNLOADING)
+
+        composeRule.setContent {
+            AbirPlayerTheme(themeMode = AppThemeMode.DARK) {
+                MorphingPlayPauseIcon(isPlaying = playing, tint = Color.White)
+                MorphingFavoriteIcon(isFavorite = fav, activeTint = Color.White, inactiveTint = Color.Gray)
+                AudioVisualizerBars(isPlaying = playing, color = Color.White)
+                DownloadStatusMorphBadge(
+                    status = dlStatus,
+                    progressFraction = 0.6f,
+                    accentColor = Color.White,
+                    mutedColor = Color.Gray
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Play").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Favorite").assertIsDisplayed()
+
+        playing = true
+        fav = true
+        dlStatus = DownloadStatus.COMPLETED
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Pause").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Remove favorite").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Completed").assertIsDisplayed()
+    }
+
+    @Test
+    fun videoTimeline_usesContrastingStrokeInDarkAndWhiteThemes() {
+        val darkColors = com.example.player.resolveVideoTimelineColors(
+            isDark = true,
+            accentColor = Color(0xFFFFFFFF)
+        )
+        val lightColors = com.example.player.resolveVideoTimelineColors(
+            isDark = false,
+            accentColor = Color(0xFF0A0B10)
+        )
+
+        // Dark Mode must have a bright contrasting stroke; White Mode must have a dark contrasting stroke.
+        assertTrue(darkColors.trackStroke.red > 0.85f && darkColors.trackStroke.green > 0.85f && darkColors.trackStroke.blue > 0.85f)
+        assertTrue(lightColors.trackStroke.red < 0.2f && lightColors.trackStroke.green < 0.2f && lightColors.trackStroke.blue < 0.2f)
+        assertTrue(darkColors.thumbStroke != darkColors.thumbFill)
+        assertTrue(lightColors.thumbStroke != lightColors.thumbFill)
+
+        var currentMode by mutableStateOf(AppThemeMode.DARK)
+        var seekValue by mutableStateOf(30_000f)
+
+        composeRule.setContent {
+            AbirPlayerTheme(
+                themeMode = currentMode,
+                accentPreset = AccentPreset.MONOCHROME_GLOW
+            ) {
+                com.example.player.StrokedVideoTimeline(
+                    value = seekValue,
+                    onValueChange = { seekValue = it },
+                    valueRange = 0f..120_000f,
+                    enabled = true
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("video_seek_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_seek_track", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("video_seek_thumb", useUnmergedTree = true).assertIsDisplayed()
+
+        // Switch dynamically to White Mode and verify seek bar remains displayed and responsive.
+        currentMode = AppThemeMode.WHITE
+        seekValue = 75_000f
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("video_seek_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("video_seek_track", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("video_seek_thumb", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun splashLogoAsset_hasTransparentCornersWithoutBlackSquare() {
+        val logoFile = java.io.File("src/main/res/drawable/ic_abir_app_logo.png")
+        assertTrue("ic_abir_app_logo.png should exist", logoFile.exists())
+        val bitmap = android.graphics.BitmapFactory.decodeFile(logoFile.absolutePath)
+        assertTrue("Decoded bitmap should not be null", bitmap != null)
+        val w = bitmap.width
+        val h = bitmap.height
+        val cornerAlphas = listOf(
+            android.graphics.Color.alpha(bitmap.getPixel(0, 0)),
+            android.graphics.Color.alpha(bitmap.getPixel(w - 1, 0)),
+            android.graphics.Color.alpha(bitmap.getPixel(0, h - 1)),
+            android.graphics.Color.alpha(bitmap.getPixel(w - 1, h - 1))
+        )
+        assertEquals(listOf(0, 0, 0, 0), cornerAlphas)
+        val centerAlpha = android.graphics.Color.alpha(bitmap.getPixel(w / 2, h / 2))
+        assertEquals(255, centerAlpha)
     }
 }

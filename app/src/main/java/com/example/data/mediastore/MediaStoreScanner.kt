@@ -204,14 +204,20 @@ class MediaStoreScanner(private val context: Context) {
 
     suspend fun resolveAudioFromSafUri(uri: Uri): AudioTrack? = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
-        var displayName = "Local Audio"
+        var displayName = uri.lastPathSegment
+            ?.substringAfterLast('/')
+            ?.let { runCatching { Uri.decode(it) }.getOrDefault(it) }
+            ?.takeIf { it.isNotBlank() }
+            ?: "Local Audio"
         var size = 0L
         runCatching {
             resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
                 ?.use { c ->
                     if (c.moveToFirst()) {
                         c.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let {
-                            displayName = c.getString(it) ?: displayName
+                            c.getString(it)?.takeIf { name -> name.isNotBlank() }?.let { name ->
+                                displayName = name
+                            }
                         }
                         c.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 }?.let {
                             size = c.getLong(it)
@@ -219,7 +225,7 @@ class MediaStoreScanner(private val context: Context) {
                     }
                 }
         }
-        var title = displayName.substringBeforeLast('.')
+        var title = displayName.substringBeforeLast('.').ifBlank { displayName }
         var artist = "Picked Audio"
         var album = "Device Storage"
         var duration = 0L
@@ -233,7 +239,7 @@ class MediaStoreScanner(private val context: Context) {
         }
         runCatching { retriever.release() }
 
-        val mime = resolver.getType(uri) ?: "audio/*"
+        val mime = runCatching { resolver.getType(uri) }.getOrNull() ?: "audio/*"
         AudioTrack(
             id = uri.toString().hashCode().toLong(),
             uri = uri.toString(),
@@ -258,14 +264,20 @@ class MediaStoreScanner(private val context: Context) {
 
     suspend fun resolveVideoFromSafUri(uri: Uri): VideoItem = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
-        var displayName = "Local Video"
+        var displayName = uri.lastPathSegment
+            ?.substringAfterLast('/')
+            ?.let { runCatching { Uri.decode(it) }.getOrDefault(it) }
+            ?.takeIf { it.isNotBlank() }
+            ?: "Local Video"
         var size = 0L
         runCatching {
             resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
                 ?.use { c ->
                     if (c.moveToFirst()) {
                         c.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let {
-                            displayName = c.getString(it) ?: displayName
+                            c.getString(it)?.takeIf { name -> name.isNotBlank() }?.let { name ->
+                                displayName = name
+                            }
                         }
                         c.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 }?.let {
                             size = c.getLong(it)
@@ -273,11 +285,11 @@ class MediaStoreScanner(private val context: Context) {
                     }
                 }
         }
-        val mime = resolver.getType(uri) ?: "video/*"
+        val mime = runCatching { resolver.getType(uri) }.getOrNull() ?: "video/*"
         VideoItem(
             id = uri.toString().hashCode().toLong(),
             uri = uri.toString(),
-            title = displayName.substringBeforeLast('.'),
+            title = displayName.substringBeforeLast('.').ifBlank { displayName },
             folderName = "Storage Access",
             bucketId = "saf",
             durationMs = 0L,

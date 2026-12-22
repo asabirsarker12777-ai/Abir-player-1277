@@ -23,8 +23,8 @@ import kotlinx.coroutines.flow.map
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "abir_player_prefs")
 
 data class PlayerSettings(
-    val themeMode: AppThemeMode = AppThemeMode.DARK,
-    val accentPreset: AccentPreset = AccentPreset.VIOLET,
+    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val accentPreset: AccentPreset = AccentPreset.MONOCHROME_GLOW,
     val backgroundPreset: BackgroundPreset = BackgroundPreset.MIDNIGHT_SLATE,
     val customAccentHex: Long? = null,
     val customBackgroundPath: String? = null,
@@ -44,6 +44,7 @@ data class PlayerSettings(
     val privateSecurityAnswerHash: String? = null,
     val musicSortField: SortField = SortField.NAME,
     val musicSortAscending: Boolean = true,
+    val musicGridView: Boolean = false,
     val videoSortField: SortField = SortField.DATE,
     val videoSortAscending: Boolean = false,
     val lastMediaType: String? = null, // AUDIO or VIDEO
@@ -70,6 +71,8 @@ class UserPreferencesRepository(private val context: Context) {
         val ACCENT_PRESET = stringPreferencesKey("accent_preset")
         val ACCENT_GLOW_DEFAULT_MIGRATED = booleanPreferencesKey("accent_glow_default_v2")
         val UI2_DEFAULT_MIGRATED = booleanPreferencesKey("ui2_default_migrated_v1")
+        val REDESIGN_V4_MIGRATED = booleanPreferencesKey("redesign_v4_migrated")
+        val LIQUID_GLOW_V5_MIGRATED = booleanPreferencesKey("liquid_glow_v5_migrated")
         val BACKGROUND_PRESET = stringPreferencesKey("background_preset")
         val CUSTOM_ACCENT_HEX = longPreferencesKey("custom_accent_hex")
         val CUSTOM_BACKGROUND_PATH = stringPreferencesKey("custom_background_path")
@@ -89,6 +92,7 @@ class UserPreferencesRepository(private val context: Context) {
         val PRIVATE_SECURITY_ANSWER_HASH = stringPreferencesKey("private_security_answer_hash")
         val MUSIC_SORT_FIELD = stringPreferencesKey("music_sort_field")
         val MUSIC_SORT_ASC = booleanPreferencesKey("music_sort_asc")
+        val MUSIC_GRID_VIEW = booleanPreferencesKey("music_grid_view")
         val VIDEO_SORT_FIELD = stringPreferencesKey("video_sort_field")
         val VIDEO_SORT_ASC = booleanPreferencesKey("video_sort_asc")
         val LAST_MEDIA_TYPE = stringPreferencesKey("last_media_type")
@@ -109,16 +113,20 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     val settingsFlow: Flow<PlayerSettings> = context.dataStore.data.map { prefs ->
-        val themeName = prefs[Keys.THEME_MODE] ?: AppThemeMode.DARK.name
-        val themeMode = runCatching { AppThemeMode.valueOf(themeName) }.getOrDefault(AppThemeMode.DARK)
+        val themeName = prefs[Keys.THEME_MODE] ?: AppThemeMode.SYSTEM.name
+        val themeMode = runCatching { AppThemeMode.valueOf(themeName) }.getOrDefault(AppThemeMode.SYSTEM)
         val migratedGlow = prefs[Keys.ACCENT_GLOW_DEFAULT_MIGRATED] == true
         val migratedUi2 = prefs[Keys.UI2_DEFAULT_MIGRATED] == true
+        val migratedV4 = prefs[Keys.REDESIGN_V4_MIGRATED] == true
+        val migratedV5 = prefs[Keys.LIQUID_GLOW_V5_MIGRATED] == true
         val accentName = prefs[Keys.ACCENT_PRESET]
         val accentPreset = when {
-            accentName == null -> AccentPreset.VIOLET
-            !migratedUi2 && (accentName == AccentPreset.RED.name || accentName == AccentPreset.MONOCHROME_GLOW.name) -> AccentPreset.VIOLET
-            !migratedGlow && accentName == AccentPreset.RED.name -> AccentPreset.VIOLET
-            else -> runCatching { AccentPreset.valueOf(accentName) }.getOrDefault(AccentPreset.VIOLET)
+            accentName == null -> AccentPreset.MONOCHROME_GLOW
+            !migratedV5 && (accentName == AccentPreset.TEAL.name || accentName == AccentPreset.VIOLET.name || accentName == AccentPreset.RED.name) -> AccentPreset.MONOCHROME_GLOW
+            !migratedV4 && (accentName == AccentPreset.VIOLET.name || accentName == AccentPreset.RED.name) -> AccentPreset.MONOCHROME_GLOW
+            !migratedUi2 && accentName == AccentPreset.RED.name -> AccentPreset.MONOCHROME_GLOW
+            !migratedGlow && accentName == AccentPreset.RED.name -> AccentPreset.MONOCHROME_GLOW
+            else -> runCatching { AccentPreset.valueOf(accentName) }.getOrDefault(AccentPreset.MONOCHROME_GLOW)
         }
         val backgroundName = prefs[Keys.BACKGROUND_PRESET]
         val backgroundPreset = when {
@@ -160,6 +168,7 @@ class UserPreferencesRepository(private val context: Context) {
             privateSecurityAnswerHash = prefs[Keys.PRIVATE_SECURITY_ANSWER_HASH],
             musicSortField = musicSortField,
             musicSortAscending = prefs[Keys.MUSIC_SORT_ASC] ?: true,
+            musicGridView = prefs[Keys.MUSIC_GRID_VIEW] ?: false,
             videoSortField = videoSortField,
             videoSortAscending = prefs[Keys.VIDEO_SORT_ASC] ?: false,
             lastMediaType = prefs[Keys.LAST_MEDIA_TYPE],
@@ -199,6 +208,8 @@ class UserPreferencesRepository(private val context: Context) {
             it[Keys.ACCENT_PRESET] = preset.name
             it[Keys.ACCENT_GLOW_DEFAULT_MIGRATED] = true
             it[Keys.UI2_DEFAULT_MIGRATED] = true
+            it[Keys.REDESIGN_V4_MIGRATED] = true
+            it[Keys.LIQUID_GLOW_V5_MIGRATED] = true
             it.remove(Keys.CUSTOM_ACCENT_HEX)
         }
     }
@@ -207,6 +218,8 @@ class UserPreferencesRepository(private val context: Context) {
         context.dataStore.edit {
             it[Keys.BACKGROUND_PRESET] = preset.name
             it[Keys.UI2_DEFAULT_MIGRATED] = true
+            it[Keys.REDESIGN_V4_MIGRATED] = true
+            it[Keys.LIQUID_GLOW_V5_MIGRATED] = true
         }
     }
 
@@ -214,6 +227,8 @@ class UserPreferencesRepository(private val context: Context) {
         context.dataStore.edit {
             it[Keys.ACCENT_GLOW_DEFAULT_MIGRATED] = true
             it[Keys.UI2_DEFAULT_MIGRATED] = true
+            it[Keys.REDESIGN_V4_MIGRATED] = true
+            it[Keys.LIQUID_GLOW_V5_MIGRATED] = true
             if (colorHex == null) {
                 it.remove(Keys.CUSTOM_ACCENT_HEX)
             } else {
@@ -298,6 +313,12 @@ class UserPreferencesRepository(private val context: Context) {
         context.dataStore.edit {
             it[Keys.MUSIC_SORT_FIELD] = field.name
             it[Keys.MUSIC_SORT_ASC] = ascending
+        }
+    }
+
+    suspend fun setMusicGridView(enabled: Boolean) {
+        context.dataStore.edit {
+            it[Keys.MUSIC_GRID_VIEW] = enabled
         }
     }
 

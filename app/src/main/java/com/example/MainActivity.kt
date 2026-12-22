@@ -28,6 +28,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -70,6 +73,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -86,12 +90,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -165,7 +171,7 @@ class MainActivity : FragmentActivity() {
         if (savedInstanceState == null &&
             (intent?.flags?.and(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) ?: 0) == 0
         ) {
-            handleIncomingIntent(intent, viewModel)
+            handleExternalIntent(intent, viewModel, isColdStart = true)
         }
         setContent {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -175,18 +181,11 @@ class MainActivity : FragmentActivity() {
                 AppThemeMode.SYSTEM -> isSystemInDarkTheme()
             }
 
-            LaunchedEffect(isDark) {
-                if (isDark) {
-                    enableEdgeToEdge(
-                        statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
-                        navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
-                    )
-                } else {
-                    enableEdgeToEdge(
-                        statusBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
-                        navigationBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
-                    )
-                }
+            val view = LocalView.current
+            SideEffect {
+                val controller = WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = !isDark
+                controller.isAppearanceLightNavigationBars = !isDark
             }
 
             val hasCustomBg = !settings.customBackgroundPath.isNullOrBlank() &&
@@ -207,10 +206,14 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         val viewModel = ViewModelProvider(this)[MainViewModel::class.java]
-        handleIncomingIntent(intent, viewModel)
+        handleExternalIntent(intent, viewModel, isColdStart = false)
     }
 
-    private fun handleIncomingIntent(intent: Intent?, viewModel: MainViewModel) {
+    private fun handleExternalIntent(
+        intent: Intent?,
+        viewModel: MainViewModel,
+        isColdStart: Boolean
+    ) {
         if (intent == null) return
         if (intent.getBooleanExtra(UpdateNotificationHelper.EXTRA_OPEN_APP_UPDATE, false)) {
             val autoDownload = intent.getBooleanExtra(UpdateNotificationHelper.EXTRA_START_UPDATE_DOWNLOAD, false)
@@ -220,15 +223,54 @@ class MainActivity : FragmentActivity() {
             return
         }
         if (intent.getBooleanExtra(EXTRA_SHARED_INTENT_CONSUMED, false)) return
+
+        fun tryPersistReadPermission(uri: Uri) {
+            if (uri.scheme == "content") {
+                runCatching {
+                    contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }
+            }
+        }
+
         when (intent.action) {
             Intent.ACTION_SEND -> {
                 intent.putExtra(EXTRA_SHARED_INTENT_CONSUMED, true)
-                val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
-                viewModel.handleIncomingSharedText(sharedText)
+                val mime = intent.type
+                val sharedUris = com.example.ui.util.ExternalIntentHelper.extractSharedStreamUris(intent)
+                val isMediaOrPlaylistShare = sharedUris.isNotEmpty() && (
+                    mime?.startsWith("audio/") == true ||
+                        mime?.startsWith("video/") == true ||
+                        com.example.ui.util.ExternalIntentHelper.isM3uMimeOrExt(sharedUris.first().toString(), mime)
+                    )
+                if (isMediaOrPlaylistShare) {
+                    sharedUris.forEach(::tryPersistReadPermission)
+                    viewModel.handleIncomingSharedMediaUris(sharedUris, mime, isColdStart = isColdStart)
+                } else {
+                    val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+                    if (!sharedText.isNullOrBlank()) {
+                        viewModel.handleIncomingSharedText(sharedText, isColdStart = isColdStart)
+                    } else if (sharedUris.isNotEmpty()) {
+                        sharedUris.forEach(::tryPersistReadPermission)
+                        viewModel.handleIncomingSharedMediaUris(sharedUris, mime, isColdStart = isColdStart)
+                    }
+                }
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                intent.putExtra(EXTRA_SHARED_INTENT_CONSUMED, true)
+                val sharedUris = com.example.ui.util.ExternalIntentHelper.extractSharedStreamUris(intent)
+                if (sharedUris.isNotEmpty()) {
+                    sharedUris.forEach(::tryPersistReadPermission)
+                    viewModel.handleIncomingSharedMediaUris(sharedUris, intent.type, isColdStart = isColdStart)
+                }
             }
             Intent.ACTION_VIEW -> {
                 intent.putExtra(EXTRA_SHARED_INTENT_CONSUMED, true)
-                viewModel.handleIncomingViewUri(intent.data)
+                val dataUri = intent.data ?: return
+                tryPersistReadPermission(dataUri)
+                viewModel.handleIncomingViewUri(dataUri, intent.type, isColdStart = isColdStart)
             }
         }
     }
@@ -289,6 +331,9 @@ private fun AbirPlayerRoot(
     val pendingDeleteRequest by viewModel.pendingDeleteRequest.collectAsStateWithLifecycle()
     val pendingManageMediaUris by viewModel.pendingManageMediaUris.collectAsStateWithLifecycle()
     val pendingSharedUrl by viewModel.pendingSharedUrl.collectAsStateWithLifecycle()
+    val pendingM3uImport by viewModel.pendingM3uImport.collectAsStateWithLifecycle()
+    val pendingStreamChooserUrl by viewModel.pendingStreamChooserUrl.collectAsStateWithLifecycle()
+    val launchedExternallyForPlayback by viewModel.launchedExternallyForPlayback.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
 
     DisposableEffect(lifecycleOwner) {
@@ -302,6 +347,12 @@ private fun AbirPlayerRoot(
     }
 
     var showFullAudioSheet by remember { mutableStateOf(false) }
+    val jointMotionCoordinator = com.example.ui.motion.rememberJointMotionCoordinator()
+    val audioSessionId by com.example.player.PlaybackService.audioSessionIdFlow.collectAsStateWithLifecycle()
+    val reduceMotion = com.example.ui.components.rememberReduceMotionEnabled()
+    LaunchedEffect(showFullAudioSheet) {
+        jointMotionCoordinator.updateExpanded(showFullAudioSheet)
+    }
     var showLaunchSplash by remember { mutableStateOf(true) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
     var showAudioOutputDialog by remember { mutableStateOf(false) }
@@ -502,6 +553,18 @@ private fun AbirPlayerRoot(
         if (hasVideoPermission) viewModel.scanVideos()
     }
 
+    LaunchedEffect(activeVideoRequest, pendingM3uImport, pendingStreamChooserUrl, launchedExternallyForPlayback) {
+        if (activeVideoRequest != null || pendingM3uImport != null || pendingStreamChooserUrl != null || launchedExternallyForPlayback) {
+            showLaunchSplash = false
+        }
+    }
+
+    // When cold-launched externally solely for audio/video playback, Back returns to the caller app
+    BackHandler(enabled = launchedExternallyForPlayback && activeVideoRequest == null && !showFullAudioSheet) {
+        viewModel.clearExternalLaunchFlag()
+        (context as? Activity)?.finish()
+    }
+
     LaunchedEffect(pendingSharedUrl) {
         if (pendingSharedUrl == null) return@LaunchedEffect
         showLaunchSplash = false
@@ -645,7 +708,7 @@ private fun AbirPlayerRoot(
 
     val showMiniPlayer = hasMiniPlayerTrack && !isSubScreen && activeVideoRequest == null
     val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bottomPaddingForLists = navBarInset + (if (showMiniPlayer) 156.dp else 88.dp)
+    val bottomPaddingForLists = navBarInset + (if (showMiniPlayer) 176.dp else 108.dp)
 
     val customBgFile = remember(settings.customBackgroundPath) {
         settings.customBackgroundPath
@@ -866,7 +929,9 @@ private fun AbirPlayerRoot(
                                             onAddTracksToPlaylist = { plId, tracksList -> viewModel.addTracksToPlaylist(plId, tracksList) },
                                             onRemoveTrackFromPlaylist = { plId, uri -> viewModel.removeTrackFromPlaylist(plId, uri) },
                                             onRemoveTracksFromPlaylist = { plId, uris -> viewModel.removeTracksFromPlaylist(plId, uris) },
-                                            contentBottomPadding = bottomPaddingForLists
+                                            contentBottomPadding = bottomPaddingForLists,
+                                            isGridView = settings.musicGridView,
+                                            onToggleGridView = { viewModel.setMusicGridView(!settings.musicGridView) }
                                         )
 
                                         MainTab.VIDEOS -> VideosScreen(
@@ -982,6 +1047,7 @@ private fun AbirPlayerRoot(
 
                             composable<DownloadsRoute> {
                                 val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+                                val downloadSpeeds by viewModel.downloadSpeeds.collectAsStateWithLifecycle()
                                 DownloadsScreen(
                                     downloads = downloads,
                                     inspectedMedia = inspectedMedia,
@@ -989,6 +1055,7 @@ private fun AbirPlayerRoot(
                                     isStartingDownload = isStartingDownload,
                                     inspectError = inspectError,
                                     serverBaseUrl = settings.downloaderServerUrl,
+                                    downloadSpeeds = downloadSpeeds,
                                     pendingSharedUrl = pendingSharedUrl,
                                     onConsumePendingSharedUrl = { viewModel.consumePendingSharedUrl() },
                                     onBack = { navController.popBackStack() },
@@ -1017,14 +1084,29 @@ private fun AbirPlayerRoot(
                                             requestNotificationPermissionIfNeeded()
                                         }
                                         viewModel.playDownloadedItem(item)
+                                    },
+                                    onShareDownload = { item ->
+                                        val shareUri = item.localUri
+                                        if (!shareUri.isNullOrBlank()) {
+                                            ShareUtils.shareMedia(
+                                                context = context,
+                                                title = item.title,
+                                                uriString = shareUri,
+                                                mimeType = item.mimeType
+                                            )
+                                        } else {
+                                            viewModel.showMessage("Download file is not available to share yet.")
+                                        }
                                     }
                                 )
                             }
 
                             composable<RunningDownloadsRoute> {
                                 val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+                                val downloadSpeeds by viewModel.downloadSpeeds.collectAsStateWithLifecycle()
                                 RunningDownloadsScreen(
                                     downloads = downloads,
+                                    downloadSpeeds = downloadSpeeds,
                                     onBack = { navController.popBackStack() },
                                     onPauseDownload = { viewModel.pauseDownload(it) },
                                     onResumeDownload = {
@@ -1123,31 +1205,13 @@ private fun AbirPlayerRoot(
                             }
                         }
 
-                        // Floating Liquid Glass Mini-Player + Bottom Nav with real-time gliding indicator pill
-                        if (!isSubScreen && activeVideoRequest == null) {
-                            Column(
+                        // Floating Liquid Glass Bottom Nav (pinned cleanly under the shared player transition)
+                        if (!isSubScreen && activeVideoRequest == null && !(showFullAudioSheet && hasMiniPlayerTrack)) {
+                            Box(
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .fillMaxWidth()
                             ) {
-                                AnimatedVisibility(
-                                    visible = showMiniPlayer,
-                                    enter = slideInVertically { it } + fadeIn(),
-                                    exit = slideOutVertically { it } + fadeOut()
-                                ) {
-                                    val audioState by viewModel.audioPlaybackState.collectAsStateWithLifecycle()
-                                    Column {
-                                        AudioMiniPlayerBar(
-                                            playbackState = audioState,
-                                            onExpand = { showFullAudioSheet = true },
-                                            onTogglePlayPause = { viewModel.audioController.togglePlayPause() },
-                                            onNext = { viewModel.audioController.next() },
-                                            onReturnToVideo = { viewModel.returnBackgroundVideoToPlayer() }
-                                        )
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                    }
-                                }
-
                                 GlassBottomNavBar(
                                     selectedTab = selectedTab,
                                     onSelectTab = ::navigateToTab,
@@ -1160,44 +1224,106 @@ private fun AbirPlayerRoot(
                 }
             }
 
-            // Fullscreen Now Playing Audio Sheet (isolated from root so 400ms ticks don't recompose tabs)
-            AnimatedVisibility(
-                visible = showFullAudioSheet && hasMiniPlayerTrack && activeVideoRequest == null,
-                enter = slideInVertically { it } + fadeIn(),
-                exit = slideOutVertically { it } + fadeOut()
-            ) {
-                val audioState by viewModel.audioPlaybackState.collectAsStateWithLifecycle()
-                val sleepTimerState by viewModel.sleepTimerState.collectAsStateWithLifecycle()
-                val currentTrack = audioState.currentTrack
-                MusicPlayerSheet(
-                    state = audioState,
-                    isFavorite = currentTrack != null && favoriteUris.contains(currentTrack.uri),
-                    sleepTimerState = sleepTimerState,
-                    hasCustomAudioOutput = selectedAudioDeviceId != null,
-                    equalizerState = equalizerState,
-                    onDismiss = { showFullAudioSheet = false },
-                    onTogglePlayPause = { viewModel.audioController.togglePlayPause() },
-                    onNext = { viewModel.audioController.next() },
-                    onPrevious = { viewModel.audioController.previous() },
-                    onSeekTo = { viewModel.audioController.seekTo(it) },
-                    onToggleShuffle = { viewModel.audioController.toggleShuffle() },
-                    onCycleRepeat = { viewModel.audioController.cycleRepeatMode() },
-                    onToggleFavorite = { viewModel.toggleFavorite(it) },
-                    onShareTrack = { track ->
-                        ShareUtils.shareMedia(context, track.title, track.uri, track.mimeType)
-                    },
-                    onOpenAudioOutput = {
-                        viewModel.refreshAudioDevices()
-                        showAudioOutputDialog = true
-                    },
-                    onOpenSleepTimer = { showSleepTimerDialog = true },
-                    onReturnToVideo = { viewModel.returnBackgroundVideoToPlayer() },
-                    onChangeSpeed = { viewModel.setAudioPlaybackSpeed(it) },
-                    onSelectQueueIndex = { viewModel.skipAudioQueueIndex(it) },
-                    onSetEqualizerEnabled = { viewModel.setEqualizerEnabled(it) },
-                    onSetEqualizerBand = { bandIdx, levelMb -> viewModel.setEqualizerBandLevel(bandIdx, levelMb) },
-                    onSelectEqualizerPreset = { viewModel.selectEqualizerPreset(it) }
-                )
+            // AUMS: Genuine SharedTransitionLayout unifying Mini Player <-> Full Music Player
+            // Both states share one timeline, one SharedTransitionScope, and deterministic keys.
+            if (hasMiniPlayerTrack && activeVideoRequest == null) {
+                val playerExpanded = showFullAudioSheet
+                @OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+                androidx.compose.animation.SharedTransitionLayout(
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    val sharedScope = this
+                    androidx.compose.animation.AnimatedContent(
+                        targetState = playerExpanded,
+                        transitionSpec = {
+                            if (reduceMotion) {
+                                fadeIn(tween(1)) togetherWith fadeOut(tween(1))
+                            } else {
+                                fadeIn(tween(240, easing = FastOutSlowInEasing)) togetherWith
+                                    fadeOut(tween(200, easing = FastOutSlowInEasing))
+                            }
+                        },
+                        label = "aumsSharedPlayerMorph",
+                        modifier = Modifier.fillMaxSize()
+                    ) { expanded ->
+                        val animVisScope = this
+                        CompositionLocalProvider(
+                            com.example.ui.motion.LocalAumsSharedScope provides sharedScope,
+                            com.example.ui.motion.LocalAumsAnimatedVisibilityScope provides animVisScope
+                        ) {
+                            if (!expanded) {
+                                if (showMiniPlayer) {
+                                    val audioState by viewModel.audioPlaybackState.collectAsStateWithLifecycle()
+                                    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(bottom = navBottom + 74.dp),
+                                        contentAlignment = Alignment.BottomCenter
+                                    ) {
+                                        AudioMiniPlayerBar(
+                                            playbackState = audioState,
+                                            onExpand = { showFullAudioSheet = true },
+                                            onTogglePlayPause = { viewModel.audioController.togglePlayPause() },
+                                            onNext = {
+                                                jointMotionCoordinator.signalTrackAction(
+                                                    com.example.ui.motion.AumsTrackDirection.NEXT
+                                                )
+                                                viewModel.audioController.next()
+                                            },
+                                            onReturnToVideo = { viewModel.returnBackgroundVideoToPlayer() }
+                                        )
+                                    }
+                                }
+                            } else {
+                                val audioState by viewModel.audioPlaybackState.collectAsStateWithLifecycle()
+                                val sleepTimerState by viewModel.sleepTimerState.collectAsStateWithLifecycle()
+                                val currentTrack = audioState.currentTrack
+                                MusicPlayerSheet(
+                                    state = audioState,
+                                    isFavorite = currentTrack != null && favoriteUris.contains(currentTrack.uri),
+                                    sleepTimerState = sleepTimerState,
+                                    hasCustomAudioOutput = selectedAudioDeviceId != null,
+                                    equalizerState = equalizerState,
+                                    audioSessionId = audioSessionId,
+                                    coordinator = jointMotionCoordinator,
+                                    onDismiss = { showFullAudioSheet = false },
+                                    onTogglePlayPause = { viewModel.audioController.togglePlayPause() },
+                                    onNext = {
+                                        jointMotionCoordinator.signalTrackAction(
+                                            com.example.ui.motion.AumsTrackDirection.NEXT
+                                        )
+                                        viewModel.audioController.next()
+                                    },
+                                    onPrevious = {
+                                        jointMotionCoordinator.signalTrackAction(
+                                            com.example.ui.motion.AumsTrackDirection.PREVIOUS
+                                        )
+                                        viewModel.audioController.previous()
+                                    },
+                                    onSeekTo = { viewModel.audioController.seekTo(it) },
+                                    onToggleShuffle = { viewModel.audioController.toggleShuffle() },
+                                    onCycleRepeat = { viewModel.audioController.cycleRepeatMode() },
+                                    onToggleFavorite = { viewModel.toggleFavorite(it) },
+                                    onShareTrack = { track ->
+                                        ShareUtils.shareMedia(context, track.title, track.uri, track.mimeType)
+                                    },
+                                    onOpenAudioOutput = {
+                                        viewModel.refreshAudioDevices()
+                                        showAudioOutputDialog = true
+                                    },
+                                    onOpenSleepTimer = { showSleepTimerDialog = true },
+                                    onReturnToVideo = { viewModel.returnBackgroundVideoToPlayer() },
+                                    onChangeSpeed = { viewModel.setAudioPlaybackSpeed(it) },
+                                    onSelectQueueIndex = { viewModel.skipAudioQueueIndex(it) },
+                                    onSetEqualizerEnabled = { viewModel.setEqualizerEnabled(it) },
+                                    onSetEqualizerBand = { bandIdx, levelMb -> viewModel.setEqualizerBandLevel(bandIdx, levelMb) },
+                                    onSelectEqualizerPreset = { viewModel.selectEqualizerPreset(it) }
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             if (activeVideoRequest == null) {
@@ -1265,7 +1391,22 @@ private fun AbirPlayerRoot(
                         showAudioOutputDialog = true
                     },
                     onOpenSleepTimer = { showSleepTimerDialog = true },
-                    onClose = { viewModel.closeVideoPlayer() }
+                    onSaveStream = {
+                        val err = viewModel.saveStreamOnly(
+                            rawUrl = videoReq.uri,
+                            rawName = videoReq.title,
+                            engine = videoReq.preferredEngine
+                        )
+                        if (err != null) viewModel.showMessage(err)
+                    },
+                    onClose = {
+                        val shouldFinish = launchedExternallyForPlayback
+                        viewModel.clearExternalLaunchFlag()
+                        viewModel.closeVideoPlayer()
+                        if (shouldFinish) {
+                            (context as? Activity)?.finish()
+                        }
+                    }
                 )
             }
 
@@ -1398,11 +1539,96 @@ private fun AbirPlayerRoot(
                 )
             }
 
-            // Lyrically OLED Black Launch Splash with pulsing emblem & 0%->100% progress
+            pendingM3uImport?.let { pending ->
+                AlertDialog(
+                    onDismissRequest = { viewModel.dismissPendingM3uImport() },
+                    containerColor = palette.glassSurfaceElevated,
+                    titleContentColor = palette.textPrimary,
+                    textContentColor = palette.textSecondary,
+                    title = {
+                        Text(
+                            text = "Import this playlist to Network?",
+                            fontWeight = FontWeight.ExtraBold,
+                            color = palette.textPrimary
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = pending.suggestedName,
+                            color = palette.textSecondary
+                        )
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = { viewModel.confirmPendingM3uImport() },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.accent,
+                                contentColor = palette.onAccent
+                            ),
+                            modifier = Modifier.testTag("m3u_import_confirm_button")
+                        ) {
+                            Text("Import", fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = { viewModel.dismissPendingM3uImport() },
+                            modifier = Modifier.testTag("m3u_import_cancel_button")
+                        ) {
+                            Text("Cancel", fontWeight = FontWeight.Bold, color = palette.textSecondary)
+                        }
+                    }
+                )
+            }
+
+            pendingStreamChooserUrl?.let { chooserUrl ->
+                AlertDialog(
+                    onDismissRequest = { viewModel.dismissStreamChooser() },
+                    containerColor = palette.glassSurfaceElevated,
+                    titleContentColor = palette.textPrimary,
+                    textContentColor = palette.textSecondary,
+                    title = {
+                        Text(
+                            text = "Open media link",
+                            fontWeight = FontWeight.ExtraBold,
+                            color = palette.textPrimary
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = chooserUrl,
+                            maxLines = 3,
+                            color = palette.textSecondary
+                        )
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = { viewModel.choosePlayPendingStream() },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.accent,
+                                contentColor = palette.onAccent
+                            ),
+                            modifier = Modifier.testTag("stream_chooser_play_button")
+                        ) {
+                            Text("Play", fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = { viewModel.chooseDownloadPendingStream() },
+                            modifier = Modifier.testTag("stream_chooser_download_button")
+                        ) {
+                            Text("Download", fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                        }
+                    }
+                )
+            }
+
+            // Theme-adaptive launch splash with clean transparent logo & progress indicator
             AnimatedVisibility(
                 visible = showLaunchSplash,
                 enter = fadeIn(tween(120)),
-                exit = fadeOut(tween(340))
+                exit = fadeOut(tween(320))
             ) {
                 AbirYouTubeSplashOverlay(
                     onFinished = { showLaunchSplash = false }
@@ -1417,14 +1643,24 @@ private fun AbirYouTubeSplashOverlay(
     onFinished: () -> Unit
 ) {
     val palette = LocalAbirPalette.current
-    val logoScale = remember { Animatable(0.45f) }
-    val logoAlpha = remember { Animatable(0f) }
+    val reduceMotion = com.example.ui.components.rememberReduceMotionEnabled()
+    val logoScale = remember { Animatable(if (reduceMotion) 1f else 0.72f) }
+    val logoAlpha = remember { Animatable(if (reduceMotion) 1f else 0f) }
     val barProgress = remember { Animatable(0f) }
-    val titleAlpha = remember { Animatable(0f) }
+    val titleAlpha = remember { Animatable(if (reduceMotion) 1f else 0f) }
 
     LaunchedEffect(Unit) {
+        if (reduceMotion) {
+            logoAlpha.snapTo(1f)
+            logoScale.snapTo(1f)
+            titleAlpha.snapTo(1f)
+            barProgress.snapTo(1f)
+            delay(180)
+            onFinished()
+            return@LaunchedEffect
+        }
         launch {
-            logoAlpha.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+            logoAlpha.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
         }
         launch {
             logoScale.animateTo(
@@ -1435,20 +1671,16 @@ private fun AbirYouTubeSplashOverlay(
                 )
             )
         }
-        delay(160)
-        launch {
-            titleAlpha.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
-        }
-        barProgress.animateTo(1f, tween(760, easing = FastOutSlowInEasing))
         delay(140)
+        launch {
+            titleAlpha.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+        }
+        barProgress.animateTo(1f, tween(700, easing = FastOutSlowInEasing))
+        delay(120)
         onFinished()
     }
 
-    val splashBg = if (palette.isDark) {
-        Brush.verticalGradient(listOf(Color(0xFF000000), Color(0xFF050508), Color(0xFF000000)))
-    } else {
-        Brush.linearGradient(palette.backgroundGradient)
-    }
+    val splashBg = Brush.linearGradient(palette.backgroundGradient)
 
     Box(
         modifier = Modifier
@@ -1466,26 +1698,16 @@ private fun AbirYouTubeSplashOverlay(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = Color(0xFF000000),
+            Image(
+                painter = painterResource(id = R.drawable.ic_abir_app_logo),
+                contentDescription = "ABIR PLAYER",
+                contentScale = ContentScale.Fit,
                 modifier = Modifier
-                    .size(110.dp)
+                    .size(116.dp)
                     .scale(logoScale.value)
                     .alpha(logoAlpha.value)
-                    .border(
-                        1.1.dp,
-                        if (palette.isDark) Color.White.copy(alpha = 0.22f) else palette.glassBorder,
-                        RoundedCornerShape(28.dp)
-                    )
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.ic_abir_app_logo),
-                    contentDescription = "ABIR PLAYER",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
+                    .testTag("splash_logo_image")
+            )
 
             Spacer(modifier = Modifier.height(22.dp))
 

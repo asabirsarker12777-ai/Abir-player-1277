@@ -34,9 +34,13 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -79,6 +83,15 @@ class MediaDownloadManager(
 
     private val _completedAudioEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     val completedAudioEvents: SharedFlow<Unit> = _completedAudioEvents.asSharedFlow()
+
+    private val _downloadSpeeds = MutableStateFlow<Map<Long, Long>>(emptyMap())
+    val downloadSpeeds: StateFlow<Map<Long, Long>> = _downloadSpeeds.asStateFlow()
+
+    private fun clearDownloadSpeed(id: Long) {
+        if (_downloadSpeeds.value.containsKey(id)) {
+            _downloadSpeeds.update { current -> current - id }
+        }
+    }
 
     private val apiClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -744,6 +757,7 @@ class MediaDownloadManager(
             activeJobs.remove(id)
             pausedIds.remove(id)
             canceledIds.remove(id)
+            clearDownloadSpeed(id)
         }
     }
 
@@ -975,6 +989,8 @@ class MediaDownloadManager(
                 }
 
                 var bytesReadThisChunk = 0L
+                var lastSpeedBytes = downloaded
+                var lastSpeedTimestamp = System.currentTimeMillis()
                 body.byteStream().use { input ->
                     FileOutputStream(partFile, append).use { output ->
                         while (currentCoroutineContext().isActive) {
@@ -988,6 +1004,12 @@ class MediaDownloadManager(
                             bytesReadThisChunk += read
                             val now = System.currentTimeMillis()
                             if (now - lastDbUpdate >= 350L) {
+                                val elapsedMs = (now - lastSpeedTimestamp).coerceAtLeast(1L)
+                                val deltaBytes = (downloaded - lastSpeedBytes).coerceAtLeast(0L)
+                                val bps = (deltaBytes * 1000L) / elapsedMs
+                                lastSpeedBytes = downloaded
+                                lastSpeedTimestamp = now
+                                _downloadSpeeds.update { it + (id to bps) }
                                 lastDbUpdate = now
                                 onProgress(downloaded, knownTotalBytes, supportsResume)
                             }

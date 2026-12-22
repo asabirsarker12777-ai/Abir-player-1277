@@ -40,3 +40,18 @@ fun formatResolutionBadge(width: Int, height: Int): String? {
         else -> "${shortSide}p"
     }
 }
+
+fun formatSpeed(bytesPerSec: Long): String {
+    if (bytesPerSec <= 0L) return ""
+    val kb = bytesPerSec / 1024.0
+    val mb = kb / 1024.0
+    return when {
+        mb >= 1.0 -> String.format(Locale.US, "%.1f MB/s", mb)
+        kb >= 1.0 -> String.format(Locale.US, "%.0f KB/s", kb)
+        else -> "$bytesPerSec B/s"
+    }
+}
+
+fun formatCount(count: Int, singular: String, plural: String = "${singular}s"): String {
+    return if (count == 1) "1 $singular" else "$count $plural"
+}

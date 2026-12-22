@@ -147,7 +147,7 @@ private data class HomeShortcutItem(
     val title: String,
     val subtitle: String,
     val icon: ImageVector,
-    val tint: Color,
+    val useSecondaryAccent: Boolean,
     val testTag: String? = null,
     val onClick: () -> Unit
 )
@@ -279,8 +279,8 @@ fun HomeScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(46.dp)
-                                    .tvFocusOutline(cornerRadius = 23.dp)
+                                    .size(40.dp)
+                                    .tvFocusOutline(cornerRadius = 20.dp)
                                     .clip(CircleShape)
                                     .background(palette.glassSurface)
                                     .border(1.dp, palette.divider, CircleShape)
@@ -300,27 +300,30 @@ fun HomeScreen(
                                         .clip(CircleShape)
                                 )
                             }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = greeting,
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = palette.secondaryAccent,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = "ABIR PLAYER",
-                                    style = MaterialTheme.typography.titleLarge,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 19.sp),
                                     fontWeight = FontWeight.Black,
                                     color = palette.textPrimary,
                                     maxLines = 1,
+                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                             Box {
                                 FrostedCircleIconButton(
                                     icon = AbirIcons.Download,
@@ -402,7 +405,7 @@ fun HomeScreen(
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
-                                text = "Search songs, videos, streams & IPTV...",
+                                text = "Search songs, videos & streams...",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = palette.textSecondary,
                                 maxLines = 1,
@@ -504,7 +507,7 @@ fun HomeScreen(
                             title = "Music Library",
                             subtitle = "$musicCount songs",
                             icon = AbirIcons.MusicNote,
-                            tint = palette.accent,
+                            useSecondaryAccent = false,
                             testTag = "home_shortcut_music",
                             onClick = { onNavigateTab(MainTab.MUSIC) }
                         ),
@@ -512,7 +515,7 @@ fun HomeScreen(
                             title = "Video Library",
                             subtitle = "$videoCount videos",
                             icon = AbirIcons.VideoLibrary,
-                            tint = palette.secondaryAccent,
+                            useSecondaryAccent = true,
                             testTag = "home_shortcut_videos",
                             onClick = { onNavigateTab(MainTab.VIDEOS) }
                         ),
@@ -520,7 +523,7 @@ fun HomeScreen(
                             title = "Network Stream",
                             subtitle = "$streamCount saved",
                             icon = AbirIcons.Language,
-                            tint = palette.accent,
+                            useSecondaryAccent = false,
                             testTag = "home_shortcut_network",
                             onClick = { onNavigateNetworkSection(0) }
                         ),
@@ -528,7 +531,7 @@ fun HomeScreen(
                             title = "IPTV & M3U",
                             subtitle = "${streamPlaylists.size} playlists",
                             icon = AbirIcons.Tv,
-                            tint = palette.secondaryAccent,
+                            useSecondaryAccent = true,
                             testTag = "home_shortcut_iptv",
                             onClick = { onNavigateNetworkSection(1) }
                         ),
@@ -536,7 +539,7 @@ fun HomeScreen(
                             title = "Xtreme Server",
                             subtitle = "$xtreamServerCount servers",
                             icon = AbirIcons.Radio,
-                            tint = palette.accent,
+                            useSecondaryAccent = false,
                             testTag = "home_shortcut_xtreme",
                             onClick = { onNavigateNetworkSection(2) }
                         ),
@@ -544,7 +547,7 @@ fun HomeScreen(
                             title = "Open File",
                             subtitle = "Audio & Video",
                             icon = AbirIcons.FolderOpen,
-                            tint = palette.secondaryAccent,
+                            useSecondaryAccent = true,
                             testTag = "home_open_video_saf",
                             onClick = onPickVideoSaf
                         )
@@ -1329,6 +1332,7 @@ private fun QuickAccessShortcutCard(
     val interaction = remember { MutableInteractionSource() }
     val shape = remember { RoundedCornerShape(18.dp) }
 
+    val resolvedTint = if (item.useSecondaryAccent) palette.secondaryAccent else palette.accent
     Surface(
         onClick = {
             performTapVibration(context, haptics)
@@ -1339,6 +1343,7 @@ private fun QuickAccessShortcutCard(
         color = palette.glassSurface,
         border = BorderStroke(1.dp, palette.divider),
         modifier = modifier
+            .springPressScale(interaction, pressedScale = 0.965f)
             .tvFocusOutline(cornerRadius = 18.dp)
             .defaultMinSize(minHeight = 92.dp)
             .let { if (item.testTag != null) it.testTag(item.testTag) else it }
@@ -1358,13 +1363,13 @@ private fun QuickAccessShortcutCard(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(item.tint.copy(alpha = 0.14f)),
+                        .background(resolvedTint.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = item.icon,
                         contentDescription = item.title,
-                        tint = item.tint,
+                        tint = resolvedTint,
                         modifier = Modifier.size(18.dp)
                     )
                 }

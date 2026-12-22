@@ -51,6 +51,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import com.example.ui.motion.aumsSpringPress
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -523,8 +524,8 @@ fun LiquidGlassToggle(
                         } else {
                             Brush.verticalGradient(
                                 listOf(
-                                    if (palette.isDark) Color(0xD6FFFFFF) else Color(0xFFFFFFFF),
-                                    if (palette.isDark) Color(0x99CFCFD9) else Color(0xFFE6EAF2)
+                                    palette.textPrimary.copy(alpha = if (palette.isDark) 0.90f else 1.0f),
+                                    palette.textSecondary.copy(alpha = if (palette.isDark) 0.72f else 0.42f)
                                 )
                             )
                         }
@@ -591,12 +592,12 @@ fun <T> LiquidGlassSegmentedBar(
                 }
                 .clip(pillShape)
                 .background(
-                    if (palette.isDark) Color.White.copy(alpha = 0.16f)
-                    else Color.White.copy(alpha = 0.92f)
+                    if (palette.isDark) palette.accent.copy(alpha = 0.16f)
+                    else palette.glassSurfaceElevated
                 )
                 .border(
                     width = 1.dp,
-                    color = if (palette.isDark) Color.White.copy(alpha = 0.36f) else palette.divider,
+                    color = if (palette.isDark) palette.accent.copy(alpha = 0.44f) else palette.accent.copy(alpha = 0.34f),
                     shape = pillShape
                 )
         )
@@ -608,7 +609,11 @@ fun <T> LiquidGlassSegmentedBar(
             options.forEach { option ->
                 val isSelected = option == selectedOption
                 val interaction = remember { MutableInteractionSource() }
-                val labelTint = if (palette.isDark) Color.White else palette.textPrimary
+                val labelTint by animateColorAsState(
+                    targetValue = if (isSelected) palette.textPrimary else palette.textSecondary,
+                    animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+                    label = "segLabelTint"
+                )
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -800,7 +805,7 @@ fun ArtworkThumbnail(
 ) {
     val palette = LocalAbirPalette.current
     val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
-    val bgColor = if (palette.isDark) Color(0xFF0B0B0F) else palette.background
+    val bgColor = palette.secondaryBackground
 
     Box(
         modifier = modifier
@@ -896,11 +901,11 @@ fun GlassBottomNavBar(
     val capsuleBg = if (palette.isDark) {
         palette.glassSurfaceElevated.copy(alpha = 0.96f)
     } else {
-        Color(0xF2FFFFFF)
+        palette.navBarBottomTint
     }
     val capsuleBorder = palette.divider
-    val pillBg = palette.accent.copy(alpha = if (palette.isDark) 0.24f else 0.14f)
-    val pillBorder = palette.accent.copy(alpha = if (palette.isDark) 0.55f else 0.38f)
+    val pillBg = palette.accent.copy(alpha = if (palette.isDark) 0.18f else 0.12f)
+    val pillBorder = palette.accent.copy(alpha = if (palette.isDark) 0.56f else 0.40f)
 
     Box(
         modifier = modifier
@@ -1043,15 +1048,16 @@ fun GlassBottomNavBar(
                     } else {
                         tab == selectedTab
                     }
-                    val targetTint = if (highlighted) {
-                        if (palette.isDark) Color.White else palette.accent
-                    } else {
-                        palette.textSecondary
-                    }
+                    val targetTint = if (highlighted) palette.accent else palette.textSecondary
                     val contentTint by animateColorAsState(
                         targetValue = targetTint,
-                        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+                        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
                         label = "navTabTint"
+                    )
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (highlighted) 1.09f else 1f,
+                        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+                        label = "navIconScale"
                     )
 
                     Box(
@@ -1087,7 +1093,12 @@ fun GlassBottomNavBar(
                                 imageVector = tab.icon,
                                 contentDescription = tab.label,
                                 tint = contentTint,
-                                modifier = Modifier.size(21.dp)
+                                modifier = Modifier
+                                    .size(21.dp)
+                                    .graphicsLayer {
+                                        scaleX = iconScale
+                                        scaleY = iconScale
+                                    }
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
@@ -1109,6 +1120,7 @@ fun GlassBottomNavBar(
     }
 }
 
+@OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
 @Composable
 fun AudioMiniPlayerBar(
     playbackState: AudioPlaybackState,
@@ -1119,17 +1131,117 @@ fun AudioMiniPlayerBar(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalAbirPalette.current
+    val reduceMotion = rememberReduceMotionEnabled()
     val track = playbackState.currentTrack ?: return
-    val progress = remember(playbackState.positionMs, playbackState.durationMs) {
-        if (playbackState.durationMs > 0L) {
-            (playbackState.positionMs.toFloat() / playbackState.durationMs.toFloat()).coerceIn(0f, 1f)
-        } else 0f
+    val sharedScope = com.example.ui.motion.LocalAumsSharedScope.current
+    val animVisScope = com.example.ui.motion.LocalAumsAnimatedVisibilityScope.current
+    val timeline = remember(playbackState.positionMs, playbackState.durationMs, playbackState.bufferedPositionMs) {
+        com.example.ui.motion.PlaybackStateSynchronizer.fromAudioState(playbackState)
     }
-    val darkGradient = remember(palette.glassSurfaceElevated, palette.secondaryBackground) {
-        listOf(
-            palette.glassSurfaceElevated.copy(alpha = 0.96f),
-            palette.secondaryBackground.copy(alpha = 0.98f)
-        )
+    val smoothProgress by animateFloatAsState(
+        targetValue = timeline.progressFraction,
+        animationSpec = com.example.ui.motion.AumsMotionSpecs.progressTickSpec(
+            reduceMotion = reduceMotion,
+            isDragging = false
+        ),
+        label = "miniPlayerProgress"
+    )
+    val dynamicBg = com.example.ui.motion.rememberDynamicArtworkBackground(
+        artworkUri = track.artworkUri,
+        palette = palette,
+        reduceMotion = reduceMotion
+    )
+    val playInteraction = remember { MutableInteractionSource() }
+    val nextInteraction = remember { MutableInteractionSource() }
+    val boundsTransform = remember(reduceMotion) {
+        com.example.ui.motion.AumsMotionSpecs.sharedBoundsTransform(reduceMotion)
+    }
+
+    val surfaceSharedModifier = if (sharedScope != null && animVisScope != null) {
+        with(sharedScope) {
+            Modifier.sharedBounds(
+                sharedContentState = rememberSharedContentState(
+                    key = com.example.ui.motion.AumsTransitionKeys.surface()
+                ),
+                animatedVisibilityScope = animVisScope,
+                boundsTransform = boundsTransform,
+                resizeMode = androidx.compose.animation.SharedTransitionScope.ResizeMode.ScaleToBounds()
+            )
+        }
+    } else Modifier
+
+    val artworkSharedModifier = if (sharedScope != null && animVisScope != null) {
+        with(sharedScope) {
+            Modifier.sharedElement(
+                state = rememberSharedContentState(
+                    key = com.example.ui.motion.AumsTransitionKeys.artwork(track.uri)
+                ),
+                animatedVisibilityScope = animVisScope,
+                boundsTransform = boundsTransform
+            )
+        }
+    } else Modifier
+
+    val titleSharedModifier = if (sharedScope != null && animVisScope != null) {
+        with(sharedScope) {
+            Modifier.sharedBounds(
+                sharedContentState = rememberSharedContentState(
+                    key = com.example.ui.motion.AumsTransitionKeys.title(track.uri)
+                ),
+                animatedVisibilityScope = animVisScope,
+                boundsTransform = boundsTransform
+            )
+        }
+    } else Modifier
+
+    val artistSharedModifier = if (sharedScope != null && animVisScope != null) {
+        with(sharedScope) {
+            Modifier.sharedBounds(
+                sharedContentState = rememberSharedContentState(
+                    key = com.example.ui.motion.AumsTransitionKeys.artist(track.uri)
+                ),
+                animatedVisibilityScope = animVisScope,
+                boundsTransform = boundsTransform
+            )
+        }
+    } else Modifier
+
+    val playSharedModifier = if (sharedScope != null && animVisScope != null) {
+        with(sharedScope) {
+            Modifier.sharedBounds(
+                sharedContentState = rememberSharedContentState(
+                    key = com.example.ui.motion.AumsTransitionKeys.playPause()
+                ),
+                animatedVisibilityScope = animVisScope,
+                boundsTransform = boundsTransform
+            )
+        }
+    } else Modifier
+
+    val nextSharedModifier = if (sharedScope != null && animVisScope != null) {
+        with(sharedScope) {
+            Modifier.sharedBounds(
+                sharedContentState = rememberSharedContentState(
+                    key = com.example.ui.motion.AumsTransitionKeys.next()
+                ),
+                animatedVisibilityScope = animVisScope,
+                boundsTransform = boundsTransform
+            )
+        }
+    } else Modifier
+
+    val gradientColors = remember(dynamicBg.gradientColors, palette.isDark, palette.glassSurfaceElevated) {
+        if (palette.isDark) {
+            listOf(
+                dynamicBg.gradientColors.first().copy(alpha = 0.96f),
+                palette.glassSurfaceElevated.copy(alpha = 0.96f)
+            )
+        } else {
+            listOf(
+                dynamicBg.gradientColors.first().copy(alpha = 0.94f),
+                palette.glassSurfaceElevated.copy(alpha = 0.96f)
+            )
+        }
     }
 
     Box(
@@ -1142,9 +1254,10 @@ fun AudioMiniPlayerBar(
             modifier = Modifier
                 .widthIn(max = 720.dp)
                 .fillMaxWidth()
+                .then(surfaceSharedModifier)
                 .testTag("audio_mini_player"),
             cornerRadius = 18.dp,
-            gradientColors = if (palette.isDark) darkGradient else null,
+            gradientColors = gradientColors,
             onClick = onExpand
         ) {
             Column {
@@ -1157,7 +1270,9 @@ fun AudioMiniPlayerBar(
                     ArtworkThumbnail(
                         artworkUri = track.artworkUri,
                         contentDescription = track.title,
-                        modifier = Modifier.size(42.dp),
+                        modifier = Modifier
+                            .size(42.dp)
+                            .then(artworkSharedModifier),
                         cornerRadius = 10.dp
                     )
                     Spacer(modifier = Modifier.width(10.dp))
@@ -1168,14 +1283,16 @@ fun AudioMiniPlayerBar(
                             fontWeight = FontWeight.Bold,
                             color = palette.textPrimary,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = titleSharedModifier
                         )
                         Text(
                             text = track.artist,
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.textSecondary,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = artistSharedModifier
                         )
                     }
                     if (playbackState.isBackgroundVideo && onReturnToVideo != null) {
@@ -1193,28 +1310,35 @@ fun AudioMiniPlayerBar(
                     }
                     IconButton(
                         onClick = onTogglePlayPause,
+                        interactionSource = playInteraction,
                         modifier = Modifier
                             .size(48.dp)
+                            .aumsSpringPress(playInteraction, reduceMotion)
                             .testTag("mini_player_play_pause")
                     ) {
                         Box(
                             modifier = Modifier
                                 .size(36.dp)
+                                .then(playSharedModifier)
                                 .clip(CircleShape)
                                 .background(palette.accent),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = if (playbackState.isPlaying) AbirIcons.Pause else AbirIcons.PlayArrow,
-                                contentDescription = if (playbackState.isPlaying) "Pause" else "Play",
+                            MorphingPlayPauseIcon(
+                                isPlaying = playbackState.isPlaying,
                                 tint = palette.onAccent,
-                                modifier = Modifier.size(19.dp)
+                                size = 19.dp
                             )
                         }
                     }
                     IconButton(
                         onClick = onNext,
-                        modifier = Modifier.testTag("mini_player_next")
+                        interactionSource = nextInteraction,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .aumsSpringPress(nextInteraction, reduceMotion)
+                            .then(nextSharedModifier)
+                            .testTag("mini_player_next")
                     ) {
                         Icon(
                             imageVector = AbirIcons.SkipNext,
@@ -1225,7 +1349,7 @@ fun AudioMiniPlayerBar(
                     }
                 }
                 LinearProgressIndicator(
-                    progress = { progress },
+                    progress = { smoothProgress },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(2.5.dp),
@@ -1340,7 +1464,7 @@ fun EmptyStateGlassCard(
                 modifier = Modifier
                     .size(56.dp)
                     .clip(CircleShape)
-                    .background(if (palette.isDark) Color(0xFF1F1F26) else palette.accentContainer),
+                    .background(if (palette.isDark) palette.glassSurfaceElevated else palette.accentContainer),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(

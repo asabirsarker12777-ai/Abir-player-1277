@@ -440,6 +440,7 @@ class AudioControllerManager(private val context: Context) {
                 currentIndex = player.currentMediaItemIndex,
                 isPlaying = player.isPlaying,
                 positionMs = player.currentPosition.coerceAtLeast(0L),
+                bufferedPositionMs = player.bufferedPosition.coerceAtLeast(0L),
                 durationMs = duration,
                 shuffleEnabled = player.shuffleModeEnabled,
                 repeatMode = repeat,
@@ -459,6 +460,7 @@ class AudioControllerManager(private val context: Context) {
                     _state.update {
                         it.copy(
                             positionMs = player.currentPosition.coerceAtLeast(0L),
+                            bufferedPositionMs = player.bufferedPosition.coerceAtLeast(0L),
                             durationMs = player.duration.takeIf { d -> d > 0 } ?: it.durationMs
                         )
                     }

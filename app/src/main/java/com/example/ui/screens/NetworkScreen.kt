@@ -337,9 +337,9 @@ fun NetworkScreen(
                         text = if (selectedPlaylist != null) {
                             "${selectedPlaylist.items.size} channels · Hold for options"
                         } else {
-                            "Streams, M3U playlists & Xtreme IPTV"
+                            "Streams, M3U & Xtreme IPTV"
                         },
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelSmall,
                         color = palette.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -730,7 +730,7 @@ fun NetworkScreen(
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Surface(
                                                 shape = RoundedCornerShape(10.dp),
-                                                color = if (palette.isDark) Color(0xFF23232C) else palette.accentGlow
+                                                color = if (palette.isDark) palette.glassSurfaceElevated else palette.accentGlow
                                             ) {
                                                 Text(
                                                     text = proto.badge,
@@ -1097,7 +1097,10 @@ fun NetworkScreen(
                                             val detectedProto = remember(streamUrl) {
                                                 if (streamUrl.isBlank()) null else StreamProtocol.detect(streamUrl)
                                             }
-                                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            LazyRow(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                contentPadding = PaddingValues(end = 4.dp)
+                                            ) {
                                                 items(StreamProtocol.entries, key = { it.name }) { proto ->
                                                     val isMatched = detectedProto == proto
                                                     Surface(
@@ -2006,7 +2009,7 @@ private fun StreamRowCard(
                     Spacer(modifier = Modifier.width(8.dp))
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = if (palette.isDark) Color(0xFF23232C) else palette.accentGlow
+                        color = if (palette.isDark) palette.glassSurfaceElevated else palette.accentGlow
                     ) {
                         Text(
                             text = protocol.badge,

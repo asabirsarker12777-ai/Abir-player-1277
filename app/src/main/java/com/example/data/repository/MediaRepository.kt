@@ -36,6 +36,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
@@ -99,6 +100,7 @@ class MediaRepository(
         .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
     val downloads: Flow<List<DownloadItemEntity>> = dao.observeDownloads()
+    val downloadSpeeds: StateFlow<Map<Long, Long>> = downloadManager.downloadSpeeds
     val completedAudioEvents: SharedFlow<Unit> = downloadManager.completedAudioEvents
     val settings: Flow<PlayerSettings> = prefs.settingsFlow
 
@@ -134,6 +136,10 @@ class MediaRepository(
         }
         return video
     }
+
+    suspend fun resolveExternalAudio(uri: Uri): AudioTrack? = scanner.resolveAudioFromSafUri(uri)
+
+    suspend fun resolveExternalVideo(uri: Uri): VideoItem = scanner.resolveVideoFromSafUri(uri)
 
     suspend fun toggleFavorite(track: AudioTrack, currentlyFavorite: Boolean) {
         if (currentlyFavorite) {
@@ -653,6 +659,7 @@ class MediaRepository(
     suspend fun updatePrivateSecurityRecovery(question: String?, answerHash: String?) =
         prefs.setPrivateSecurityRecovery(question, answerHash)
     suspend fun updateMusicSort(field: SortField, ascending: Boolean) = prefs.setMusicSort(field, ascending)
+    suspend fun updateMusicGridView(enabled: Boolean) = prefs.setMusicGridView(enabled)
     suspend fun updateVideoSort(field: SortField, ascending: Boolean) = prefs.setVideoSort(field, ascending)
     suspend fun saveLastAudioPlayback(uri: String, positionMs: Long, artworkUri: String? = null) =
         prefs.saveLastAudioPlayback(uri, positionMs, artworkUri)

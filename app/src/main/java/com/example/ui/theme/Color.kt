@@ -5,22 +5,22 @@ import androidx.compose.ui.graphics.Color
 import com.example.model.AccentPreset
 import com.example.model.BackgroundPreset
 
-// UI 2.0 Core Dark Palette
+// Core Minimal Palette (Soft Lavender Light / Deep Dark / Subtle Teal)
 val AmoledBlack = Color(0xFF000000)
-val Ui2Background = Color(0xFF090B10)
-val Ui2SecondaryBg = Color(0xFF10141D)
-val Ui2CardBg = Color(0xFF171C27)
-val Ui2PrimaryAccent = Color(0xFF8B5CF6)
-val Ui2SecondaryAccent = Color(0xFF22D3EE)
+val Ui2Background = Color(0xFF0D0F14)
+val Ui2SecondaryBg = Color(0xFF13161E)
+val Ui2CardBg = Color(0xFF1A1E29)
+val Ui2PrimaryAccent = Color(0xFF14B8A6)
+val Ui2SecondaryAccent = Color(0xFF0D9488)
 val Ui2TextPrimary = Color(0xFFFFFFFF)
-val Ui2TextSecondary = Color(0xFF9299A8)
-val Ui2Divider = Color(0xFF252B38)
+val Ui2TextSecondary = Color(0xFF9AA3B5)
+val Ui2Divider = Color(0xFF262C3B)
 
 val ObsidianSurface = Ui2SecondaryBg
 val ObsidianElevated = Ui2CardBg
 
 val PureWhite = Color(0xFFFFFFFF)
-val LightSurface = Color(0xFFF3F6FC)
+val LightSurface = Color(0xFFF4F1FA)
 val LightElevated = Color(0xFFFFFFFF)
 
 // Semantic Accents
@@ -131,10 +131,11 @@ fun buildAbirGlassPalette(
         isAdaptiveGlow -> if (isDark) Color(0xFFD8DBE4) else Color(0xFF232634)
         else -> Color(accentPreset.dimHex)
     }
-    val secondaryAccent = if (accentPreset == AccentPreset.CYAN && customAccentHex == null) {
-        Ui2PrimaryAccent
-    } else {
-        Ui2SecondaryAccent
+    val secondaryAccent = when {
+        isAdaptiveGlow -> if (isDark) Color(0xFFD0D5E2) else Color(0xFF33384A)
+        accentPreset == AccentPreset.TEAL && customAccentHex == null -> Color(0xFF0D9488)
+        accentPreset == AccentPreset.CYAN && customAccentHex == null -> Ui2PrimaryAccent
+        else -> accentDim
     }
     val luminance = 0.299f * accent.red + 0.587f * accent.green + 0.114f * accent.blue
     val onAccent = if (luminance > 0.65f) Color.Black else Color.White
@@ -146,14 +147,14 @@ fun buildAbirGlassPalette(
         val isMidnightSlate = backgroundPreset == BackgroundPreset.MIDNIGHT_SLATE
         val isObsidian = backgroundPreset == BackgroundPreset.OBSIDIAN_BLACK
         val tintedGlass = when {
-            isMidnightSlate -> Color(if (hasCustomBackground) 0xA8171C27 else 0xF2171C27)
-            isObsidian -> Color(if (hasCustomBackground) 0x8C0E1015 else 0xE6101218)
-            else -> Color(if (hasCustomBackground) 0x99121B36 else 0xD9141E3B)
+            isMidnightSlate -> Color(if (hasCustomBackground) 0xAA1A1E29 else 0xF81A1E29)
+            isObsidian -> Color(if (hasCustomBackground) 0x9911141B else 0xF212151C)
+            else -> Color(if (hasCustomBackground) 0xA6141E3B else 0xE615203E)
         }
         val tintedGlassElevated = when {
-            isMidnightSlate -> Color(if (hasCustomBackground) 0xBA1E2433 else 0xFF1D2332)
-            isObsidian -> Color(if (hasCustomBackground) 0xA6161922 else 0xFF161922)
-            else -> Color(if (hasCustomBackground) 0xB21A264A else 0xEB1A264A)
+            isMidnightSlate -> Color(if (hasCustomBackground) 0xCC212635 else 0xFF222836)
+            isObsidian -> Color(if (hasCustomBackground) 0xB2181C26 else 0xFF191D27)
+            else -> Color(if (hasCustomBackground) 0xBF1C294D else 0xF21C294D)
         }
         val dividerColor = if (isMidnightSlate || isObsidian) Ui2Divider else Color(0x33FFFFFF)
 
@@ -166,18 +167,18 @@ fun buildAbirGlassPalette(
             accentDim = accentDim,
             secondaryAccent = secondaryAccent,
             onAccent = onAccent,
-            accentGlow = accent.copy(alpha = if (isAdaptiveGlow) 0.24f else 0.22f),
-            accentContainer = accent.copy(alpha = if (isAdaptiveGlow) 0.16f else 0.18f),
+            accentGlow = accent.copy(alpha = if (isAdaptiveGlow) 0.16f else 0.15f),
+            accentContainer = accent.copy(alpha = if (isAdaptiveGlow) 0.14f else 0.16f),
             glassSurface = tintedGlass,
             glassSurfaceElevated = tintedGlassElevated,
-            glassHighlight = Color(if (isMidnightSlate) 0x2EFFFFFF else if (isObsidian) 0x28FFFFFF else 0x38FFFFFF),
-            glassBorder = if (isMidnightSlate) Ui2Divider else if (isObsidian) Color(0xFF222733) else Color(0x2EFFFFFF),
-            glassBorderAccent = accent.copy(alpha = if (isAdaptiveGlow) 0.56f else 0.62f),
+            glassHighlight = Color(if (isMidnightSlate) 0x1EFFFFFF else if (isObsidian) 0x1AFFFFFF else 0x28FFFFFF),
+            glassBorder = if (isMidnightSlate) Ui2Divider else if (isObsidian) Color(0xFF232834) else Color(0x28FFFFFF),
+            glassBorderAccent = accent.copy(alpha = if (isAdaptiveGlow) 0.48f else 0.56f),
             divider = dividerColor,
             textPrimary = Ui2TextPrimary,
             textSecondary = if (isMidnightSlate) Ui2TextSecondary else if (isObsidian) Color(0xFFA0A7B5) else Color(0xFFB8C2DC),
-            textMuted = if (isMidnightSlate || isObsidian) Color(0xFF666E80) else Color(0xFF8390B2),
-            navBarBottomTint = bgStart.copy(alpha = if (hasCustomBackground) 0.72f else 0.88f)
+            textMuted = if (isMidnightSlate || isObsidian) Color(0xFF70798C) else Color(0xFF8390B2),
+            navBarBottomTint = bgStart.copy(alpha = if (hasCustomBackground) 0.80f else 0.94f)
         )
     } else {
         val bgStart = Color(backgroundPreset.lightStartHex)
@@ -191,20 +192,24 @@ fun buildAbirGlassPalette(
             backgroundGradient = listOf(bgStart, bgMid, bgEnd),
             accent = accent,
             accentDim = accentDim,
-            secondaryAccent = Color(0xFF0891B2),
+            secondaryAccent = when {
+                isAdaptiveGlow -> Color(0xFF33384A)
+                accentPreset == AccentPreset.TEAL && customAccentHex == null -> Color(0xFF0F766E)
+                else -> accentDim
+            },
             onAccent = onAccent,
-            accentGlow = accent.copy(alpha = 0.18f),
-            accentContainer = accent.copy(alpha = 0.13f),
-            glassSurface = Color(if (hasCustomBackground) 0xADFFFFFF else 0xEAFFFFFF),
-            glassSurfaceElevated = Color(if (hasCustomBackground) 0xD6FFFFFF else 0xFFFFFFFF),
+            accentGlow = accent.copy(alpha = 0.12f),
+            accentContainer = accent.copy(alpha = 0.12f),
+            glassSurface = Color(if (hasCustomBackground) 0xD8FFFFFF else 0xFFFFFFFF),
+            glassSurfaceElevated = Color(if (hasCustomBackground) 0xEBFFFFFF else 0xFFFFFFFF),
             glassHighlight = Color(0xFFFFFFFF),
-            glassBorder = Color(if (hasCustomBackground) 0x66FFFFFF else 0xFFD9DFEC),
-            glassBorderAccent = accent.copy(alpha = 0.55f),
-            divider = Color(0xFFE1E6F0),
-            textPrimary = Color(0xFF090B10),
-            textSecondary = Color(0xFF525A6B),
-            textMuted = Color(0xFF7B8394),
-            navBarBottomTint = bgMid.copy(alpha = if (hasCustomBackground) 0.84f else 0.94f)
+            glassBorder = Color(if (hasCustomBackground) 0x99FFFFFF else 0xFFE3DDF0),
+            glassBorderAccent = accent.copy(alpha = 0.50f),
+            divider = Color(0xFFE6E0F2),
+            textPrimary = Color(0xFF111319),
+            textSecondary = Color(0xFF525666),
+            textMuted = Color(0xFF777B8E),
+            navBarBottomTint = Color(0xFFFFFFFF).copy(alpha = if (hasCustomBackground) 0.88f else 0.96f)
         )
     }
 }

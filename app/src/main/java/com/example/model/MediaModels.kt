@@ -9,9 +9,10 @@ enum class AppThemeMode(val label: String) {
 }
 
 enum class AccentPreset(val label: String, val colorHex: Long, val dimHex: Long) {
-    VIOLET("UI 2.0 Violet", 0xFF8B5CF6, 0xFF6D28D9),
-    CYAN("Electric Cyan", 0xFF22D3EE, 0xFF0891B2),
     MONOCHROME_GLOW("Liquid Glow", 0xFFFFFFFF, 0xFF0A0B10),
+    TEAL("Minimal Teal", 0xFF14B8A6, 0xFF0D9488),
+    VIOLET("Soft Violet", 0xFF8B5CF6, 0xFF6D28D9),
+    CYAN("Electric Cyan", 0xFF22D3EE, 0xFF0891B2),
     RED("Crimson", 0xFFFF1E38, 0xFFD10F27),
     ROYAL_BLUE("Royal Indigo", 0xFF5B3DE8, 0xFF4228BA),
     EMERALD("Emerald", 0xFF00D69A, 0xFF00A375),
@@ -29,12 +30,12 @@ enum class BackgroundPreset(
     val lightEndHex: Long
 ) {
     MIDNIGHT_SLATE(
-        label = "Abir Midnight",
-        darkStartHex = 0xFF090B10,
-        darkMidHex = 0xFF10141D,
-        darkEndHex = 0xFF090B10,
-        lightStartHex = 0xFFF3F6FC,
-        lightMidHex = 0xFFE9EEF8,
+        label = "Lavender & Dark",
+        darkStartHex = 0xFF0D0F14,
+        darkMidHex = 0xFF13161E,
+        darkEndHex = 0xFF0D0F14,
+        lightStartHex = 0xFFF4F1FA,
+        lightMidHex = 0xFFEDE8F6,
         lightEndHex = 0xFFFFFFFF
     ),
     OBSIDIAN_BLACK(
@@ -121,12 +122,14 @@ enum class StreamProtocol(val badge: String) {
     DASH("MPEG-DASH"),
     RTSP("RTSP"),
     RTMP("RTMP"),
+    MMS("MMS"),
     OTHER("STREAM");
 
     companion object {
         fun detect(url: String): StreamProtocol {
             val lower = url.trim().lowercase()
             return when {
+                lower.startsWith("mms://") -> MMS
                 lower.startsWith("rtmp://") || lower.startsWith("rtmps://") -> RTMP
                 lower.startsWith("rtsp://") || lower.startsWith("rtsps://") -> RTSP
                 lower.contains(".mpd") || lower.contains("format=mpd") -> DASH
@@ -227,6 +230,7 @@ data class AudioPlaybackState(
     val currentIndex: Int = -1,
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
+    val bufferedPositionMs: Long = 0L,
     val durationMs: Long = 0L,
     val playbackSpeed: Float = 1.0f,
     val shuffleEnabled: Boolean = false,

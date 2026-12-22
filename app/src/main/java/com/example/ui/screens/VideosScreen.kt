@@ -91,6 +91,7 @@ import com.example.ui.components.SortSelectorBar
 import com.example.ui.components.performTapVibration
 import com.example.ui.components.rememberBoundaryGridVibrationState
 import com.example.ui.theme.LocalAbirPalette
+import com.example.ui.util.formatCount
 import com.example.ui.util.formatDuration
 import com.example.ui.util.formatResolutionBadge
 
@@ -212,7 +213,7 @@ fun VideosScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${visibleVideos.size} videos • ${folders.size} folders",
+                        text = "${formatCount(visibleVideos.size, "video")} • ${formatCount(folders.size, "folder")}",
                         style = MaterialTheme.typography.labelMedium,
                         color = palette.textSecondary,
                         maxLines = 1,

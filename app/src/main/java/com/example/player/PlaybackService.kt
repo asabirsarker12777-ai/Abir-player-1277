@@ -184,6 +184,7 @@ class PlaybackService : MediaSessionService() {
         runCatching { equalizer?.release() }
         equalizer = null
         attachedAudioSessionId = audioSessionId
+        _audioSessionIdFlow.value = audioSessionId
 
         val created = runCatching {
             Equalizer(0, audioSessionId).apply {
@@ -260,6 +261,7 @@ class PlaybackService : MediaSessionService() {
         runCatching { equalizer?.release() }
         equalizer = null
         _equalizerState.value = EqualizerUiState(isSupported = false)
+        _audioSessionIdFlow.value = 0
         mediaSession?.run {
             player.release()
             release()
@@ -282,6 +284,9 @@ class PlaybackService : MediaSessionService() {
 
         private val _equalizerState = MutableStateFlow(EqualizerUiState())
         val equalizerState: StateFlow<EqualizerUiState> = _equalizerState.asStateFlow()
+
+        private val _audioSessionIdFlow = MutableStateFlow(0)
+        val audioSessionIdFlow: StateFlow<Int> = _audioSessionIdFlow.asStateFlow()
     }
 
     @OptIn(UnstableApi::class)

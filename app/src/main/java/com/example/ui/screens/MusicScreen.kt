@@ -109,6 +109,7 @@ import com.example.ui.components.performMenuVibration
 import com.example.ui.components.performTapVibration
 import com.example.ui.components.rememberBoundaryVibrationState
 import com.example.ui.theme.LocalAbirPalette
+import com.example.ui.util.formatCount
 import com.example.ui.util.formatDuration
 
 private val TrackRowShape = RoundedCornerShape(14.dp)
@@ -166,7 +167,9 @@ fun MusicScreen(
     onAddTracksToPlaylist: (Long, List<AudioTrack>) -> Unit,
     onRemoveTrackFromPlaylist: (Long, String) -> Unit,
     onRemoveTracksFromPlaylist: (Long, List<String>) -> Unit,
-    contentBottomPadding: Dp
+    contentBottomPadding: Dp,
+    isGridView: Boolean? = null,
+    onToggleGridView: (() -> Unit)? = null
 ) {
     val palette = LocalAbirPalette.current
     val context = LocalContext.current
@@ -175,7 +178,8 @@ fun MusicScreen(
     var selectedSubTab by remember { mutableStateOf(MusicSubTab.TRACKS) }
     var searchQuery by remember { mutableStateOf("") }
     var selectedFormatFilter by remember { mutableStateOf<String?>(null) }
-    var isGridView by remember { mutableStateOf(false) }
+    var localGridView by remember { mutableStateOf(false) }
+    val resolvedGridView = isGridView ?: localGridView
 
     var selectedAlbum by remember { mutableStateOf<AlbumSummary?>(null) }
     var selectedArtist by remember { mutableStateOf<ArtistSummary?>(null) }
@@ -615,7 +619,7 @@ fun MusicScreen(
                                                 .fillMaxSize()
                                                 .background(
                                                     Brush.linearGradient(
-                                                        listOf(Color(0xFF0E4D64), Color(0xFF091826))
+                                                        listOf(palette.accentContainer, palette.secondaryBackground)
                                                     )
                                                 )
                                         )
@@ -642,8 +646,8 @@ fun MusicScreen(
                                             )
                                     )
 
-                                    val heroBtnBg = if (palette.isDark) Color(0x8A121218) else Color(0xE0FFFFFF)
-                                    val heroBtnTint = if (palette.isDark) Color.White else palette.textPrimary
+                                    val heroBtnBg = palette.glassSurfaceElevated.copy(alpha = 0.88f)
+                                    val heroBtnTint = palette.textPrimary
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -860,15 +864,13 @@ fun MusicScreen(
                                                 else -> "${albums.size}"
                                             }
                                             val pageSubText = when (statsPage) {
-                                                0 -> "${playlists.size} playlists • ${favorites.size} liked • ${albums.size} albums"
-                                                1 -> "${favorites.size} liked songs • ${playlists.size} playlists"
-                                                else -> "${albums.size} albums • ${artists.size} artists on device"
+                                                0 -> "${formatCount(playlists.size, "playlist")} • ${favorites.size} liked • ${formatCount(albums.size, "album")}"
+                                                1 -> "${favorites.size} liked • ${formatCount(playlists.size, "playlist")}"
+                                                else -> "${formatCount(albums.size, "album")} • ${formatCount(artists.size, "artist")} on device"
                                             }
                                             LiquidGlassCard(
                                                 cornerRadius = 20.dp,
-                                                gradientColors = if (palette.isDark) {
-                                                    listOf(Color(0xBA14151C), Color(0xCC07070A))
-                                                } else null,
+                                                gradientColors = null,
                                                 onClick = {
                                                     when (statsPage) {
                                                         0 -> if (tracks.isNotEmpty()) onPlayQueue(tracks, 0)
@@ -964,7 +966,7 @@ fun MusicScreen(
                                     ) {
                                         MusicSummaryCard(
                                             title = "Favorites",
-                                            subtitle = "${favorites.size} songs",
+                                            subtitle = formatCount(favorites.size, "song"),
                                             icon = AbirIcons.Favorite,
                                             accentTint = palette.accent,
                                             selected = selectedSubTab == MusicSubTab.FAVORITES,
@@ -978,7 +980,7 @@ fun MusicScreen(
                                         )
                                         MusicSummaryCard(
                                             title = "Playlists",
-                                            subtitle = "${playlists.size} lists",
+                                            subtitle = formatCount(playlists.size, "list"),
                                             icon = AbirIcons.QueueMusic,
                                             accentTint = palette.secondaryAccent,
                                             selected = selectedSubTab == MusicSubTab.PLAYLISTS,
@@ -999,7 +1001,7 @@ fun MusicScreen(
                                     ) {
                                         MusicSummaryCard(
                                             title = "Folders",
-                                            subtitle = "${folders.size} folders",
+                                            subtitle = formatCount(folders.size, "folder"),
                                             icon = AbirIcons.Folder,
                                             accentTint = palette.accent,
                                             selected = selectedSubTab == MusicSubTab.FOLDERS,
@@ -1013,7 +1015,7 @@ fun MusicScreen(
                                         )
                                         MusicSummaryCard(
                                             title = "Albums",
-                                            subtitle = "${albums.size} albums",
+                                            subtitle = formatCount(albums.size, "album"),
                                             icon = AbirIcons.Album,
                                             accentTint = palette.secondaryAccent,
                                             selected = selectedSubTab == MusicSubTab.ALBUMS,
@@ -1034,9 +1036,12 @@ fun MusicScreen(
                                             .clip(RoundedCornerShape(16.dp))
                                             .background(palette.glassSurface)
                                             .border(1.dp, palette.divider, RoundedCornerShape(16.dp))
-                                            .padding(3.dp)
+                                            .padding(4.dp)
                                     ) {
-                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        LazyRow(
+                                            contentPadding = PaddingValues(horizontal = 2.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
                                             items(MusicSubTab.entries, key = { it.name }) { tab ->
                                                 LiquidGlassChip(
                                                     label = tab.label,
@@ -1075,9 +1080,15 @@ fun MusicScreen(
                                                 )
                                                 if (currentSelectableUris.isNotEmpty()) {
                                                     FrostedCircleIconButton(
-                                                        icon = if (isGridView) AbirIcons.ListView else AbirIcons.GridView,
-                                                        contentDescription = if (isGridView) "List View" else "Grid View",
-                                                        onClick = { isGridView = !isGridView },
+                                                        icon = if (resolvedGridView) AbirIcons.ListView else AbirIcons.GridView,
+                                                        contentDescription = if (resolvedGridView) "List View" else "Grid View",
+                                                        onClick = {
+                                                            if (onToggleGridView != null) {
+                                                                onToggleGridView()
+                                                            } else {
+                                                                localGridView = !localGridView
+                                                            }
+                                                        },
                                                         modifier = Modifier.testTag("music_grid_toggle")
                                                     )
                                                     FrostedCircleIconButton(
@@ -1141,7 +1152,7 @@ fun MusicScreen(
                                                 modifier = Modifier.padding(horizontal = 16.dp)
                                             )
                                         }
-                                    } else if (isGridView) {
+                                    } else if (resolvedGridView) {
                                         itemsIndexed(
                                             items = gridRows,
                                             key = { _, row -> "mrow_${row.first().value.uri}" },
@@ -1287,7 +1298,7 @@ fun MusicScreen(
                                                             .clip(CircleShape)
                                                             .background(
                                                                 Brush.linearGradient(
-                                                                    listOf(Color(0xFF7C3AED), Color(0xFF4C1D95))
+                                                                    listOf(palette.accentContainer, palette.glassSurfaceElevated)
                                                                 )
                                                             ),
                                                         contentAlignment = Alignment.Center
@@ -1295,7 +1306,7 @@ fun MusicScreen(
                                                         Icon(
                                                             imageVector = AbirIcons.Person,
                                                             contentDescription = null,
-                                                            tint = Color.White
+                                                            tint = palette.accent
                                                         )
                                                     }
                                                     Spacer(modifier = Modifier.width(14.dp))
@@ -1309,7 +1320,7 @@ fun MusicScreen(
                                                             overflow = TextOverflow.Ellipsis
                                                         )
                                                         Text(
-                                                            text = "${artist.trackCount} tracks • ${artist.albumCount} albums",
+                                                            text = "${formatCount(artist.trackCount, "track")} • ${formatCount(artist.albumCount, "album")}",
                                                             style = MaterialTheme.typography.bodySmall,
                                                             color = palette.textSecondary
                                                         )
@@ -1440,7 +1451,7 @@ fun MusicScreen(
                                                                 .clip(RoundedCornerShape(12.dp))
                                                                 .background(
                                                                     Brush.linearGradient(
-                                                                        listOf(Color(0xFF0E7490), Color(0xFF164E63))
+                                                                        listOf(palette.accentContainer, palette.glassSurfaceElevated)
                                                                     )
                                                                 ),
                                                             contentAlignment = Alignment.Center
@@ -1448,7 +1459,7 @@ fun MusicScreen(
                                                             Icon(
                                                                 imageVector = AbirIcons.QueueMusic,
                                                                 contentDescription = null,
-                                                                tint = Color.White
+                                                                tint = palette.accent
                                                             )
                                                         }
                                                     }
@@ -1989,11 +2000,11 @@ private fun AudioTrackRow(
                 onClick = onToggleFavorite,
                 modifier = Modifier.size(48.dp)
             ) {
-                Icon(
-                    imageVector = if (isFavorite) AbirIcons.Favorite else AbirIcons.FavoriteBorder,
-                    contentDescription = "Favorite",
-                    tint = if (isFavorite) palette.accent else palette.textSecondary,
-                    modifier = Modifier.size(19.dp)
+                com.example.ui.components.MorphingFavoriteIcon(
+                    isFavorite = isFavorite,
+                    activeTint = palette.accent,
+                    inactiveTint = palette.textSecondary,
+                    size = 19.dp
                 )
             }
             IconButton(

@@ -74,6 +74,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -164,11 +165,11 @@ fun SettingsScreen(
     var aboutOverflowExpanded by remember { mutableStateOf(false) }
     val isAboutPage = currentPage == SettingsPage.ABOUT
     val screenBg by animateColorAsState(
-        targetValue = if (isAboutPage) Color(0xFF000000) else Color.Transparent,
-        animationSpec = tween(220),
+        targetValue = Color.Transparent,
+        animationSpec = tween(180),
         label = "settingsScreenBg"
     )
-    val headerTint = if (isAboutPage) Color.White else palette.textPrimary
+    val headerTint = palette.textPrimary
 
     val handleBack: () -> Unit = {
         aboutOverflowExpanded = false
@@ -234,22 +235,22 @@ fun SettingsScreen(
                         Icon(
                             imageVector = AbirIcons.MoreVert,
                             contentDescription = "More options",
-                            tint = Color.White,
+                            tint = palette.textPrimary,
                             modifier = Modifier.size(22.dp)
                         )
                     }
                     DropdownMenu(
                         expanded = aboutOverflowExpanded,
                         onDismissRequest = { aboutOverflowExpanded = false },
-                        containerColor = Color(0xFF141418)
+                        containerColor = palette.glassSurfaceElevated
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Check for updates", color = Color.White) },
+                            text = { Text("Check for updates", color = palette.textPrimary) },
                             leadingIcon = {
                                 Icon(
                                     imageVector = AbirIcons.SystemUpdate,
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = palette.accent,
                                     modifier = Modifier.size(18.dp)
                                 )
                             },
@@ -259,12 +260,12 @@ fun SettingsScreen(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Developer Profile", color = Color.White) },
+                            text = { Text("Developer Profile", color = palette.textPrimary) },
                             leadingIcon = {
                                 Icon(
                                     imageVector = AbirIcons.Facebook,
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = palette.accent,
                                     modifier = Modifier.size(18.dp)
                                 )
                             },
@@ -274,12 +275,12 @@ fun SettingsScreen(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Contact Developer", color = Color.White) },
+                            text = { Text("Contact Developer", color = palette.textPrimary) },
                             leadingIcon = {
                                 Icon(
                                     imageVector = AbirIcons.Gmail,
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = palette.accent,
                                     modifier = Modifier.size(18.dp)
                                 )
                             },
@@ -667,10 +668,19 @@ private fun SettingsAppearancePage(
                                     }
                                     .testTag("settings_bg_preset_${preset.name.lowercase()}")
                             ) {
+                                val swatchScale by animateFloatAsState(
+                                    targetValue = if (selected) 1.04f else 1f,
+                                    animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+                                    label = "bgPresetScale"
+                                )
                                 Box(
                                     modifier = Modifier
                                         .width(74.dp)
                                         .height(52.dp)
+                                        .graphicsLayer {
+                                            scaleX = swatchScale
+                                            scaleY = swatchScale
+                                        }
                                         .clip(RoundedCornerShape(16.dp))
                                         .background(Brush.linearGradient(previewColors))
                                         .border(
@@ -775,9 +785,18 @@ private fun SettingsAppearancePage(
                                     }
                                     .testTag("settings_accent_${preset.name.lowercase()}")
                             ) {
+                                val accentScale by animateFloatAsState(
+                                    targetValue = if (selected) 1.08f else 1f,
+                                    animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
+                                    label = "accentPresetScale"
+                                )
                                 Box(
                                     modifier = Modifier
                                         .size(42.dp)
+                                        .graphicsLayer {
+                                            scaleX = accentScale
+                                            scaleY = accentScale
+                                        }
                                         .clip(CircleShape)
                                         .background(swatchBrush)
                                         .border(

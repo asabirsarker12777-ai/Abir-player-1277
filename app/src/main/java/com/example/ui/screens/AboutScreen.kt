@@ -45,6 +45,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
@@ -66,19 +68,23 @@ import com.example.ui.components.AbirIcons
 import com.example.ui.components.performTapVibration
 import com.example.ui.components.rememberBoundaryVibrationState
 import com.example.ui.components.springPressScale
-
-private val ObsidianBlack = Color(0xFF000000)
-private val CharcoalCard = Color(0xFF101010)
-private val CharcoalElevated = Color(0xFF161619)
-private val CharcoalBorder = Color(0xFF222227)
-private val CharcoalDivider = Color(0xFF1C1C21)
-private val TextPrimaryWhite = Color(0xFFFFFFFF)
-private val TextSecondaryGray = Color(0xFFB8B8C2)
-private val TextMutedGray = Color(0xFF8E8E99)
+import com.example.ui.theme.LocalAbirPalette
 
 private const val CREATOR_FACEBOOK_URL = "https://www.facebook.com/abir.sarker.276104"
 private const val CREATOR_EMAIL_ADDRESS = "asabirsarker12777@gmail.com"
 private const val SIGNATURE_ASPECT_RATIO = 1672f / 941f
+
+// Pure RGB invert so the white-on-black handwritten signature renders as crisp dark ink on white in Light Mode
+private val SignatureLightInvertFilter = ColorFilter.colorMatrix(
+    ColorMatrix(
+        floatArrayOf(
+            -1f, 0f, 0f, 0f, 255f,
+            0f, -1f, 0f, 0f, 255f,
+            0f, 0f, -1f, 0f, 255f,
+            0f, 0f, 0f, 1f, 0f
+        )
+    )
+)
 
 private data class AboutFeatureSpec(
     val title: String,
@@ -126,6 +132,7 @@ internal fun AboutScreenContent(
     settings: PlayerSettings,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalAbirPalette.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
@@ -137,7 +144,7 @@ internal fun AboutScreenContent(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(ObsidianBlack),
+            .background(Color.Transparent),
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
@@ -150,10 +157,10 @@ internal fun AboutScreenContent(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // 2. Application Identity Card
+            // Application Identity Card
             item {
                 AnimatedRevealSection(visible = visible, delayMillis = 0) {
-                    ObsidianCard {
+                    AdaptiveAboutCard {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -163,28 +170,19 @@ internal fun AboutScreenContent(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(70.dp)
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .background(Color(0xFF050507))
-                                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Image(
-                                        painter = painterResource(id = R.drawable.ic_abir_app_logo),
-                                        contentDescription = "$appName logo",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                }
+                                Image(
+                                    painter = painterResource(id = R.drawable.ic_abir_app_logo),
+                                    contentDescription = "$appName logo",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.size(68.dp)
+                                )
                                 Spacer(modifier = Modifier.width(16.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = appName,
                                         style = MaterialTheme.typography.headlineSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = TextPrimaryWhite,
+                                        color = palette.textPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -192,15 +190,17 @@ internal fun AboutScreenContent(
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(8.dp))
-                                            .background(CharcoalElevated)
-                                            .border(0.8.dp, CharcoalBorder, RoundedCornerShape(8.dp))
+                                            .background(palette.accentContainer)
+                                            .border(0.8.dp, palette.accent.copy(alpha = 0.28f), RoundedCornerShape(8.dp))
                                             .padding(horizontal = 10.dp, vertical = 4.dp)
                                     ) {
                                         Text(
                                             text = "v${BuildConfig.VERSION_NAME} • Build ${BuildConfig.VERSION_CODE}",
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = TextSecondaryGray,
+                                            color = palette.accent,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.testTag("about_version_badge")
                                         )
                                     }
@@ -210,7 +210,7 @@ internal fun AboutScreenContent(
                             Text(
                                 text = "High-precision Android multimedia suite engineered for local libraries, live streams, and offline playback.",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = TextSecondaryGray,
+                                color = palette.textSecondary,
                                 lineHeight = 20.sp
                             )
                         }
@@ -218,10 +218,10 @@ internal fun AboutScreenContent(
                 }
             }
 
-            // 3. About The Application + Supported Features Grid
+            // About The Application + Supported Features Grid
             item {
-                AnimatedRevealSection(visible = visible, delayMillis = 40) {
-                    ObsidianCard {
+                AnimatedRevealSection(visible = visible, delayMillis = 30) {
+                    AdaptiveAboutCard {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -232,7 +232,7 @@ internal fun AboutScreenContent(
                             Text(
                                 text = "ABIR PLAYER brings your local music collection, HD video library, IPTV channels, and live network streams together inside one fast, distraction-free player with Media3 ExoPlayer and FFmpeg decoding.",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = TextSecondaryGray,
+                                color = palette.textSecondary,
                                 lineHeight = 20.sp
                             )
 
@@ -262,10 +262,10 @@ internal fun AboutScreenContent(
                 }
             }
 
-            // 4. Developer & Owner Profile + 5. Personal Signature + 6. Owner Info + 8. Social Connections
+            // Founder & Owner Profile + Social Connections + Personal Signature
             item {
-                AnimatedRevealSection(visible = visible, delayMillis = 80) {
-                    ObsidianCard {
+                AnimatedRevealSection(visible = visible, delayMillis = 60) {
+                    AdaptiveAboutCard {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -285,7 +285,7 @@ internal fun AboutScreenContent(
                                     modifier = Modifier
                                         .size(64.dp)
                                         .clip(CircleShape)
-                                        .border(1.2.dp, Color.White.copy(alpha = 0.24f), CircleShape)
+                                        .border(1.4.dp, palette.accent.copy(alpha = 0.45f), CircleShape)
                                 )
                                 Spacer(modifier = Modifier.width(14.dp))
                                 Column(modifier = Modifier.weight(1f)) {
@@ -293,7 +293,7 @@ internal fun AboutScreenContent(
                                         text = "Abir Sarker",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = TextPrimaryWhite,
+                                        color = palette.textPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -302,7 +302,7 @@ internal fun AboutScreenContent(
                                         text = "Founder, Owner & Developer",
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = TextPrimaryWhite.copy(alpha = 0.9f),
+                                        color = palette.accent,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -310,14 +310,14 @@ internal fun AboutScreenContent(
                                     Text(
                                         text = "Creator of ABIR PLAYER.",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = TextSecondaryGray,
+                                        color = palette.textSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
 
-                            ObsidianDivider()
+                            AdaptiveDivider()
 
                             // Social Connections (preserved Facebook & Gmail contact actions)
                             Row(
@@ -331,7 +331,7 @@ internal fun AboutScreenContent(
                                     Text(
                                         text = "Facebook & Gmail",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = TextSecondaryGray,
+                                        color = palette.textSecondary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -361,9 +361,9 @@ internal fun AboutScreenContent(
                                 }
                             }
 
-                            ObsidianDivider()
+                            AdaptiveDivider()
 
-                            // Personal Signature (exact original asset, aspect-ratio preserved)
+                            // Personal Signature (exact original asset, aspect-ratio preserved & crisp in Light/Dark Mode)
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -373,15 +373,16 @@ internal fun AboutScreenContent(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(14.dp))
-                                        .background(ObsidianBlack)
-                                        .border(0.8.dp, CharcoalBorder, RoundedCornerShape(14.dp))
-                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                        .background(if (palette.isDark) Color(0xFF000000) else Color(0xFFFFFFFF))
+                                        .border(0.9.dp, palette.glassBorder, RoundedCornerShape(14.dp))
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Image(
                                         painter = painterResource(id = R.drawable.creator_abir_signature),
                                         contentDescription = "Handwritten personal signature of Abir Sarker",
                                         contentScale = ContentScale.Fit,
+                                        colorFilter = if (palette.isDark) null else SignatureLightInvertFilter,
                                         modifier = Modifier
                                             .fillMaxWidth(0.62f)
                                             .aspectRatio(SIGNATURE_ASPECT_RATIO)
@@ -394,10 +395,10 @@ internal fun AboutScreenContent(
                 }
             }
 
-            // 7. Technical Information Card
+            // Technical Information Card
             item {
-                AnimatedRevealSection(visible = visible, delayMillis = 120) {
-                    ObsidianCard {
+                AnimatedRevealSection(visible = visible, delayMillis = 90) {
+                    AdaptiveAboutCard {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -412,27 +413,27 @@ internal fun AboutScreenContent(
                                 label = "Application Name",
                                 value = appName
                             )
-                            ObsidianRowDivider()
+                            AdaptiveRowDivider()
                             TechnicalInfoRow(
                                 label = "Installed Version",
                                 value = "v${BuildConfig.VERSION_NAME}"
                             )
-                            ObsidianRowDivider()
+                            AdaptiveRowDivider()
                             TechnicalInfoRow(
                                 label = "Build Number",
                                 value = BuildConfig.VERSION_CODE.toString()
                             )
-                            ObsidianRowDivider()
+                            AdaptiveRowDivider()
                             TechnicalInfoRow(
                                 label = "UI Theme",
                                 value = "${settings.themeMode.label} • ${settings.backgroundPreset.label}"
                             )
-                            ObsidianRowDivider()
+                            AdaptiveRowDivider()
                             TechnicalInfoRow(
                                 label = "Media Engine",
                                 value = "Media3 ExoPlayer & FFmpeg (${settings.defaultNetworkEngine.label})"
                             )
-                            ObsidianRowDivider()
+                            AdaptiveRowDivider()
                             TechnicalInfoRow(
                                 label = "Supported Media Features",
                                 value = "Music, Video, IPTV, M3U, Xtream, Streams, Offline"
@@ -442,13 +443,13 @@ internal fun AboutScreenContent(
                 }
             }
 
-            // 9. Copyright Footer
+            // Copyright Footer
             item {
-                AnimatedRevealSection(visible = visible, delayMillis = 140) {
+                AnimatedRevealSection(visible = visible, delayMillis = 110) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 4.dp, bottom = 16.dp),
+                            .padding(top = 4.dp, bottom = 20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
@@ -456,20 +457,20 @@ internal fun AboutScreenContent(
                             text = "ABIR PLAYER",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
-                            color = TextPrimaryWhite,
+                            color = palette.textPrimary,
                             letterSpacing = 1.2.sp,
                             textAlign = TextAlign.Center
                         )
                         Text(
                             text = "Designed & Developed by Abir Sarker",
                             style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondaryGray,
+                            color = palette.textSecondary,
                             textAlign = TextAlign.Center
                         )
                         Text(
                             text = "© 2026 All Rights Reserved.",
                             style = MaterialTheme.typography.labelSmall,
-                            color = TextMutedGray,
+                            color = palette.textMuted,
                             textAlign = TextAlign.Center
                         )
                     }
@@ -489,17 +490,17 @@ private fun AnimatedRevealSection(
         visible = visible,
         enter = fadeIn(
             animationSpec = tween(
-                durationMillis = 180,
+                durationMillis = 160,
                 delayMillis = delayMillis,
                 easing = FastOutSlowInEasing
             )
         ) + slideInVertically(
             animationSpec = tween(
-                durationMillis = 200,
+                durationMillis = 180,
                 delayMillis = delayMillis,
                 easing = FastOutSlowInEasing
             ),
-            initialOffsetY = { it / 18 }
+            initialOffsetY = { it / 22 }
         )
     ) {
         content()
@@ -507,29 +508,31 @@ private fun AnimatedRevealSection(
 }
 
 @Composable
-private fun ObsidianCard(
+private fun AdaptiveAboutCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(22.dp)
+    val palette = LocalAbirPalette.current
+    val shape = RoundedCornerShape(20.dp)
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(CharcoalCard)
-            .border(0.85.dp, CharcoalBorder, shape),
+            .background(palette.glassSurface)
+            .border(1.dp, palette.glassBorder, shape),
         content = content
     )
 }
 
 @Composable
 private fun SectionHeaderLabel(text: String) {
+    val palette = LocalAbirPalette.current
     Text(
         text = text,
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 1.2.sp,
-        color = TextMutedGray
+        color = palette.textMuted
     )
 }
 
@@ -538,19 +541,20 @@ private fun FeatureGridTile(
     feature: AboutFeatureSpec,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalAbirPalette.current
     val shape = RoundedCornerShape(14.dp)
     Row(
         modifier = modifier
             .clip(shape)
-            .background(CharcoalElevated)
-            .border(0.75.dp, CharcoalBorder, shape)
+            .background(if (palette.isDark) palette.glassSurfaceElevated else palette.secondaryBackground.copy(alpha = 0.72f))
+            .border(0.85.dp, palette.glassBorder, shape)
             .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = feature.icon,
             contentDescription = null,
-            tint = TextPrimaryWhite,
+            tint = palette.accent,
             modifier = Modifier.size(18.dp)
         )
         Spacer(modifier = Modifier.width(9.dp))
@@ -558,7 +562,7 @@ private fun FeatureGridTile(
             text = feature.title,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Medium,
-            color = TextPrimaryWhite,
+            color = palette.textPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -572,14 +576,15 @@ private fun CircularSocialIconButton(
     testTag: String,
     onClick: () -> Unit
 ) {
+    val palette = LocalAbirPalette.current
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
             .size(48.dp)
             .springPressScale(interaction, pressedScale = 0.92f)
             .clip(CircleShape)
-            .background(CharcoalElevated)
-            .border(0.9.dp, CharcoalBorder, CircleShape)
+            .background(if (palette.isDark) palette.glassSurfaceElevated else palette.secondaryBackground)
+            .border(0.95.dp, palette.glassBorder, CircleShape)
             .clickable(
                 interactionSource = interaction,
                 indication = androidx.compose.material3.ripple(),
@@ -592,7 +597,7 @@ private fun CircularSocialIconButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = TextPrimaryWhite,
+            tint = palette.accent,
             modifier = Modifier.size(21.dp)
         )
     }
@@ -603,6 +608,7 @@ private fun TechnicalInfoRow(
     label: String,
     value: String
 ) {
+    val palette = LocalAbirPalette.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -613,7 +619,7 @@ private fun TechnicalInfoRow(
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
-            color = TextSecondaryGray,
+            color = palette.textSecondary,
             modifier = Modifier.weight(0.44f)
         )
         Spacer(modifier = Modifier.width(12.dp))
@@ -621,7 +627,7 @@ private fun TechnicalInfoRow(
             text = value,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
-            color = TextPrimaryWhite,
+            color = palette.textPrimary,
             textAlign = TextAlign.End,
             modifier = Modifier.weight(0.56f)
         )
@@ -629,18 +635,20 @@ private fun TechnicalInfoRow(
 }
 
 @Composable
-private fun ObsidianDivider() {
+private fun AdaptiveDivider() {
+    val palette = LocalAbirPalette.current
     HorizontalDivider(
-        thickness = 0.65.dp,
-        color = CharcoalDivider
+        thickness = 0.7.dp,
+        color = palette.divider
     )
 }
 
 @Composable
-private fun ObsidianRowDivider() {
+private fun AdaptiveRowDivider() {
+    val palette = LocalAbirPalette.current
     HorizontalDivider(
         modifier = Modifier.padding(horizontal = 16.dp),
-        thickness = 0.6.dp,
-        color = CharcoalDivider
+        thickness = 0.65.dp,
+        color = palette.divider
     )
 }

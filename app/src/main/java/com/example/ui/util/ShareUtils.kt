@@ -34,7 +34,18 @@ object ShareUtils {
             parsed
         }
 
-        val resolvedMime = mimeType.ifBlank { "*/*" }
+        val resolvedMime = when {
+            mimeType.isNotBlank() && mimeType != "*/*" -> mimeType
+            lower.endsWith(".mp3") -> "audio/mpeg"
+            lower.endsWith(".m4a") || lower.endsWith(".aac") -> "audio/mp4"
+            lower.endsWith(".flac") -> "audio/flac"
+            lower.endsWith(".wav") -> "audio/wav"
+            lower.endsWith(".ogg") || lower.endsWith(".opus") -> "audio/ogg"
+            lower.endsWith(".mp4") || lower.endsWith(".m4v") -> "video/mp4"
+            lower.endsWith(".mkv") -> "video/x-matroska"
+            lower.endsWith(".webm") -> "video/webm"
+            else -> "*/*"
+        }
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = resolvedMime
             putExtra(Intent.EXTRA_STREAM, shareUri)
@@ -42,8 +53,13 @@ object ShareUtils {
             putExtra(Intent.EXTRA_TEXT, title)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        val chooser = Intent.createChooser(sendIntent, "Share $title")
-        context.startActivity(chooser)
+        val chooser = Intent.createChooser(sendIntent, "Share $title").apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (context !is android.app.Activity) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+        runCatching { context.startActivity(chooser) }
     }
 
     fun shareStream(
@@ -57,7 +73,11 @@ object ShareUtils {
             putExtra(Intent.EXTRA_SUBJECT, title.ifBlank { "ABIR PLAYER Stream" })
             putExtra(Intent.EXTRA_TEXT, text)
         }
-        val chooser = Intent.createChooser(sendIntent, "Share Stream")
-        context.startActivity(chooser)
+        val chooser = Intent.createChooser(sendIntent, "Share Stream").apply {
+            if (context !is android.app.Activity) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+        runCatching { context.startActivity(chooser) }
     }
 }

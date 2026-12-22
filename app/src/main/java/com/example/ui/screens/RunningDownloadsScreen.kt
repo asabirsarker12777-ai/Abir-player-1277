@@ -41,15 +41,18 @@ import com.example.data.local.DownloadItemEntity
 import com.example.model.DownloadStatus
 import com.example.ui.components.AbirIcons
 import com.example.ui.components.ArtworkThumbnail
+import com.example.ui.components.DownloadStatusMorphBadge
 import com.example.ui.components.EmptyStateGlassCard
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.rememberBoundaryVibrationState
 import com.example.ui.theme.LocalAbirPalette
 import com.example.ui.util.formatFileSize
+import com.example.ui.util.formatSpeed
 
 @Composable
 fun RunningDownloadsScreen(
     downloads: List<DownloadItemEntity>,
+    downloadSpeeds: Map<Long, Long> = emptyMap(),
     onBack: () -> Unit,
     onPauseDownload: (Long) -> Unit,
     onResumeDownload: (Long) -> Unit,
@@ -142,6 +145,7 @@ fun RunningDownloadsScreen(
                 ) { item ->
                     RunningDownloadRowCard(
                         item = item,
+                        speedBytesPerSec = downloadSpeeds[item.id] ?: 0L,
                         onPause = onPauseDownload,
                         onResume = onResumeDownload,
                         onCancel = onCancelDownload
@@ -155,6 +159,7 @@ fun RunningDownloadsScreen(
 @Composable
 private fun RunningDownloadRowCard(
     item: DownloadItemEntity,
+    speedBytesPerSec: Long,
     onPause: (Long) -> Unit,
     onResume: (Long) -> Unit,
     onCancel: (Long) -> Unit
@@ -231,6 +236,14 @@ private fun RunningDownloadRowCard(
                         )
                     }
                 }
+                Spacer(modifier = Modifier.width(6.dp))
+                DownloadStatusMorphBadge(
+                    status = status,
+                    progressFraction = progressFraction,
+                    accentColor = palette.accent,
+                    mutedColor = palette.textSecondary,
+                    size = 24.dp
+                )
                 if (status == DownloadStatus.PAUSED) {
                     IconButton(
                         onClick = { onResume(item.id) },
@@ -298,17 +311,25 @@ private fun RunningDownloadRowCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val speedLabel = if (status == DownloadStatus.DOWNLOADING && speedBytesPerSec > 0L) {
+                    formatSpeed(speedBytesPerSec)
+                } else ""
                 Text(
-                    text = sizeLabel,
+                    text = if (speedLabel.isNotBlank()) "$sizeLabel • $speedLabel" else sizeLabel,
                     style = MaterialTheme.typography.labelSmall,
                     color = palette.textSecondary,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = if (pct != null) "$pct%" else status.label,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    color = palette.textPrimary
+                    color = palette.accent,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }

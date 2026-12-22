@@ -622,7 +622,7 @@ fun LazyListScope.xtreamServerItems(
                             Spacer(modifier = Modifier.width(8.dp))
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = if (palette.isDark) Color(0xFF23232C) else palette.accentGlow
+                                color = if (palette.isDark) palette.glassSurfaceElevated else palette.accentGlow
                             ) {
                                 Text(
                                     text = if (item.contentType == XtreamContentType.SERIES) {

@@ -7,7 +7,7 @@
   const LATEST_API = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases/latest`;
   const RAW_MAIN_APK = `https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/main/app-release.apk`;
   const RAW_MASTER_APK = `https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/master/app-release.apk`;
-  const CACHE_KEY = "abir_latest_release_1277_amoled_v3";
+  const CACHE_KEY = "abir_latest_release_1277_v4";
 
   const DEFAULT_NOTES = [
     "Share-to-ABIR: send any YouTube or web link straight into the Media Downloader",
@@ -163,23 +163,16 @@
     return 0;
   }
 
-  function withRawCacheBust(url, versionName, versionCode) {
-    if (!url || !url.includes("raw.githubusercontent.com")) return url;
-    const tag = [versionName, versionCode].filter(Boolean).join("-");
-    if (!tag) return url;
-    const sep = url.includes("?") ? "&" : "?";
-    return `${url}${sep}v=${encodeURIComponent(tag)}`;
+  function withRawCacheBust(url) {
+    return url;
   }
 
   function applyReleaseData(info, hintText) {
     if (!info || !info.apkUrl) return;
     currentApkUrl = info.apkUrl;
-    const vLabel = info.versionName ? `v${String(info.versionName).replace(/^v/i, "")}` : "";
 
     if (releaseBadge) {
-      releaseBadge.textContent = vLabel
-        ? `LATEST OFFICIAL RELEASE · ${vLabel} · ANDROID`
-        : "LATEST OFFICIAL RELEASE · ANDROID";
+      releaseBadge.textContent = "LATEST OFFICIAL RELEASE · ANDROID";
     }
     if (downloadBtn) {
       downloadBtn.href = info.apkUrl;
@@ -189,7 +182,7 @@
       navDownloadBtn.href = info.apkUrl;
     }
     if (downloadLabel) {
-      downloadLabel.textContent = vLabel ? `Download APK ${vLabel}` : "Download Latest APK";
+      downloadLabel.textContent = "Download Latest APK";
     }
     if (mirrorBtn) {
       mirrorBtn.href = info.mirrorUrl || RELEASES_PAGE;
@@ -200,14 +193,10 @@
 
     const pubDate = formatDate(info.publishedAt);
     if (dateMeta) {
-      if (pubDate) {
-        dateMeta.textContent = `Updated ${pubDate}`;
-      } else if (vLabel) {
-        dateMeta.textContent = `${vLabel} · Android APK`;
-      }
+      dateMeta.textContent = pubDate ? `Updated ${pubDate}` : "Direct APK · Auto-Update Ready";
     }
     if (changelogTitle) {
-      changelogTitle.textContent = vLabel ? `What's New in ${vLabel}` : "Latest Release Highlights";
+      changelogTitle.textContent = "Latest Release Highlights";
     }
     renderNotesList(info.notes);
   }
@@ -346,7 +335,7 @@
       writeCachedRelease(targetInfo);
       applyReleaseData(
         targetInfo,
-        `Direct latest release APK ready (${targetInfo.versionName ? `v${targetInfo.versionName}` : targetInfo.apkName}).`
+        `Direct latest release APK ready (${targetInfo.apkName}).`
       );
       return;
     }
@@ -355,7 +344,7 @@
       writeCachedRelease(manifestInfo);
       applyReleaseData(
         manifestInfo,
-        `Direct latest release APK ready (${manifestInfo.versionName ? `v${manifestInfo.versionName}` : manifestInfo.apkName}).`
+        `Direct latest release APK ready (${manifestInfo.apkName}).`
       );
       return;
     }

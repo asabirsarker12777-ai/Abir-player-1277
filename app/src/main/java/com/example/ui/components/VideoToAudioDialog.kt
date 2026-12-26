@@ -71,8 +71,10 @@ fun VideoToAudioDialog(
 
     AlertDialog(
         onDismissRequest = { if (canDismiss) onDismiss() },
+        shape = RoundedCornerShape(28.dp),
         containerColor = palette.glassSurfaceElevated,
         title = {
+            EnableNativeDialogBlur(blurRadiusDp = 12.dp)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier

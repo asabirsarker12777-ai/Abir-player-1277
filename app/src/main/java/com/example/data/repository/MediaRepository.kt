@@ -672,6 +672,16 @@ class MediaRepository(
     suspend fun updateManageMediaPromptShown(shown: Boolean) = prefs.setManageMediaPromptShown(shown)
     suspend fun updateLastNotifiedUpdateKey(key: String?) = prefs.setLastNotifiedUpdateKey(key)
     suspend fun updateNotificationPrompted(prompted: Boolean) = prefs.setUpdateNotificationPrompted(prompted)
+    suspend fun updateDynamicIslandEnabled(enabled: Boolean, userInitiated: Boolean = true) =
+        prefs.setDynamicIslandEnabled(enabled, userInitiated)
+    suspend fun updateDynamicIslandDontAskAgain(dontAsk: Boolean) = prefs.setDynamicIslandDontAskAgain(dontAsk)
+    suspend fun updateDynamicIslandSnoozeUntilMs(untilMs: Long) = prefs.setDynamicIslandSnoozeUntilMs(untilMs)
+    suspend fun updateDynamicIslandLastNotifMs(atMs: Long) = prefs.setDynamicIslandLastNotifMs(atMs)
+    suspend fun resetDynamicIslandPrompts() = prefs.resetDynamicIslandPrompts()
+    suspend fun updateDynamicIslandMode(mode: com.example.model.DynamicIslandMode) = prefs.setDynamicIslandMode(mode)
+    suspend fun updateDynamicIslandSizePercent(percent: Int) = prefs.setDynamicIslandSizePercent(percent)
+    suspend fun updateDynamicIslandTopOffsetDp(offsetDp: Int) = prefs.setDynamicIslandTopOffsetDp(offsetDp)
+    suspend fun updateDynamicIslandHideInLandscape(hide: Boolean) = prefs.setDynamicIslandHideInLandscape(hide)
 
     companion object {
         private val ATTR_LOGO_REGEX = Regex("""tvg-logo\s*=\s*"([^"]*)"""", RegexOption.IGNORE_CASE)

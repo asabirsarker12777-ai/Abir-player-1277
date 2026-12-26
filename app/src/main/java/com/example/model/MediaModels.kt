@@ -240,6 +240,11 @@ data class AudioPlaybackState(
     val playbackError: String? = null
 )
 
+enum class DynamicIslandMode(val label: String) {
+    SHOW_WHILE_PLAYING("Show while playing"),
+    TRACK_CHANGE_ONLY("Only when the track changes")
+}
+
 enum class DownloadMediaType(val label: String) {
     MP4("MP4 Video"),
     AUDIO("Audio")

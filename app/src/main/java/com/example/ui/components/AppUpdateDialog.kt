@@ -743,10 +743,12 @@ fun UpdateGuideDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(28.dp),
         containerColor = palette.glassSurfaceElevated,
         titleContentColor = palette.textPrimary,
         textContentColor = palette.textSecondary,
         title = {
+            EnableNativeDialogBlur(blurRadiusDp = 12.dp)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = AbirIcons.HelpOutline,

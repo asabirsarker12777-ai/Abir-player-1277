@@ -10,4 +10,7 @@
     <string name="downloads_channel_description">Progress and controls for background media downloads</string>
     <string name="updates_channel_name">App Updates</string>
     <string name="updates_channel_description">Notifications when a new version of ABIR PLAYER is available</string>
+    <string name="island_accessibility_description">Used only to draw the music pill above the status bar. It does not read your screen.</string>
+    <string name="island_setup_channel_name">Dynamic Island Setup</string>
+    <string name="island_setup_channel_description">Reminds you to finish setting up Dynamic Island</string>
 </resources>

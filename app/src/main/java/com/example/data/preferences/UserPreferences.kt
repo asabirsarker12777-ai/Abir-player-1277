@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -14,6 +15,7 @@ import com.example.data.update.AppUpdateManager
 import com.example.model.AccentPreset
 import com.example.model.AppThemeMode
 import com.example.model.BackgroundPreset
+import com.example.model.DynamicIslandMode
 import com.example.model.PlaybackEngine
 import com.example.model.PrivateLockType
 import com.example.model.SortField
@@ -61,7 +63,16 @@ data class PlayerSettings(
     val updateNotificationPrompted: Boolean = false,
     val snowfallOnRefresh: Boolean = true,
     val downloaderServerUrl: String = MediaDownloadManager.API_BASE_URL,
-    val manageMediaPromptShown: Boolean = false
+    val manageMediaPromptShown: Boolean = false,
+    val dynamicIslandEnabled: Boolean = true,
+    val dynamicIslandUserChoice: Boolean = false,
+    val dynamicIslandDontAskAgain: Boolean = false,
+    val dynamicIslandSnoozeUntilMs: Long = 0L,
+    val dynamicIslandLastNotifMs: Long = 0L,
+    val dynamicIslandMode: DynamicIslandMode = DynamicIslandMode.SHOW_WHILE_PLAYING,
+    val dynamicIslandSizePercent: Int = 100,
+    val dynamicIslandTopOffsetDp: Int = 8,
+    val dynamicIslandHideInLandscape: Boolean = true
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -110,6 +121,15 @@ class UserPreferencesRepository(private val context: Context) {
         val SNOWFALL_ON_REFRESH = booleanPreferencesKey("snowfall_on_refresh")
         val DOWNLOADER_SERVER_URL = stringPreferencesKey("downloader_server_url")
         val MANAGE_MEDIA_PROMPT_SHOWN = booleanPreferencesKey("manage_media_prompt_shown")
+        val DYNAMIC_ISLAND_ENABLED = booleanPreferencesKey("dynamic_island_enabled")
+        val DYNAMIC_ISLAND_USER_CHOICE = booleanPreferencesKey("dynamic_island_user_choice")
+        val DYNAMIC_ISLAND_DONT_ASK_AGAIN = booleanPreferencesKey("dynamic_island_dont_ask_again")
+        val DYNAMIC_ISLAND_SNOOZE_UNTIL_MS = longPreferencesKey("dynamic_island_snooze_until_ms")
+        val DYNAMIC_ISLAND_LAST_NOTIF_MS = longPreferencesKey("dynamic_island_last_notif_ms")
+        val DYNAMIC_ISLAND_MODE = stringPreferencesKey("dynamic_island_mode")
+        val DYNAMIC_ISLAND_SIZE_PERCENT = intPreferencesKey("dynamic_island_size_percent")
+        val DYNAMIC_ISLAND_TOP_OFFSET_DP = intPreferencesKey("dynamic_island_top_offset_dp")
+        val DYNAMIC_ISLAND_HIDE_IN_LANDSCAPE = booleanPreferencesKey("dynamic_island_hide_in_landscape")
     }
 
     val settingsFlow: Flow<PlayerSettings> = context.dataStore.data.map { prefs ->
@@ -195,7 +215,24 @@ class UserPreferencesRepository(private val context: Context) {
             snowfallOnRefresh = prefs[Keys.SNOWFALL_ON_REFRESH] ?: true,
             downloaderServerUrl = prefs[Keys.DOWNLOADER_SERVER_URL]?.takeIf { it.isNotBlank() }
                 ?: MediaDownloadManager.API_BASE_URL,
-            manageMediaPromptShown = prefs[Keys.MANAGE_MEDIA_PROMPT_SHOWN] ?: false
+            manageMediaPromptShown = prefs[Keys.MANAGE_MEDIA_PROMPT_SHOWN] ?: false,
+            dynamicIslandUserChoice = prefs[Keys.DYNAMIC_ISLAND_USER_CHOICE] ?: false,
+            dynamicIslandEnabled = if (prefs[Keys.DYNAMIC_ISLAND_USER_CHOICE] == true) {
+                prefs[Keys.DYNAMIC_ISLAND_ENABLED] ?: true
+            } else {
+                true
+            },
+            dynamicIslandDontAskAgain = prefs[Keys.DYNAMIC_ISLAND_DONT_ASK_AGAIN] ?: false,
+            dynamicIslandSnoozeUntilMs = prefs[Keys.DYNAMIC_ISLAND_SNOOZE_UNTIL_MS] ?: 0L,
+            dynamicIslandLastNotifMs = prefs[Keys.DYNAMIC_ISLAND_LAST_NOTIF_MS] ?: 0L,
+            dynamicIslandMode = runCatching {
+                DynamicIslandMode.valueOf(
+                    prefs[Keys.DYNAMIC_ISLAND_MODE] ?: DynamicIslandMode.SHOW_WHILE_PLAYING.name
+                )
+            }.getOrDefault(DynamicIslandMode.SHOW_WHILE_PLAYING),
+            dynamicIslandSizePercent = (prefs[Keys.DYNAMIC_ISLAND_SIZE_PERCENT] ?: 100).coerceIn(80, 140),
+            dynamicIslandTopOffsetDp = (prefs[Keys.DYNAMIC_ISLAND_TOP_OFFSET_DP] ?: 8).coerceIn(-10, 40),
+            dynamicIslandHideInLandscape = prefs[Keys.DYNAMIC_ISLAND_HIDE_IN_LANDSCAPE] ?: true
         )
     }
 
@@ -397,5 +434,50 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setUpdateNotificationPrompted(prompted: Boolean) {
         context.dataStore.edit { it[Keys.UPDATE_NOTIFICATION_PROMPTED] = prompted }
+    }
+
+    suspend fun setDynamicIslandEnabled(enabled: Boolean, userInitiated: Boolean = true) {
+        context.dataStore.edit {
+            it[Keys.DYNAMIC_ISLAND_ENABLED] = enabled
+            if (userInitiated) {
+                it[Keys.DYNAMIC_ISLAND_USER_CHOICE] = true
+            }
+        }
+    }
+
+    suspend fun setDynamicIslandDontAskAgain(dontAsk: Boolean) {
+        context.dataStore.edit { it[Keys.DYNAMIC_ISLAND_DONT_ASK_AGAIN] = dontAsk }
+    }
+
+    suspend fun setDynamicIslandSnoozeUntilMs(untilMs: Long) {
+        context.dataStore.edit { it[Keys.DYNAMIC_ISLAND_SNOOZE_UNTIL_MS] = untilMs }
+    }
+
+    suspend fun setDynamicIslandLastNotifMs(atMs: Long) {
+        context.dataStore.edit { it[Keys.DYNAMIC_ISLAND_LAST_NOTIF_MS] = atMs }
+    }
+
+    suspend fun resetDynamicIslandPrompts() {
+        context.dataStore.edit {
+            it[Keys.DYNAMIC_ISLAND_DONT_ASK_AGAIN] = false
+            it[Keys.DYNAMIC_ISLAND_SNOOZE_UNTIL_MS] = 0L
+            it[Keys.DYNAMIC_ISLAND_LAST_NOTIF_MS] = 0L
+        }
+    }
+
+    suspend fun setDynamicIslandMode(mode: DynamicIslandMode) {
+        context.dataStore.edit { it[Keys.DYNAMIC_ISLAND_MODE] = mode.name }
+    }
+
+    suspend fun setDynamicIslandSizePercent(percent: Int) {
+        context.dataStore.edit { it[Keys.DYNAMIC_ISLAND_SIZE_PERCENT] = percent.coerceIn(80, 140) }
+    }
+
+    suspend fun setDynamicIslandTopOffsetDp(offsetDp: Int) {
+        context.dataStore.edit { it[Keys.DYNAMIC_ISLAND_TOP_OFFSET_DP] = offsetDp.coerceIn(-10, 40) }
+    }
+
+    suspend fun setDynamicIslandHideInLandscape(hide: Boolean) {
+        context.dataStore.edit { it[Keys.DYNAMIC_ISLAND_HIDE_IN_LANDSCAPE] = hide }
     }
 }

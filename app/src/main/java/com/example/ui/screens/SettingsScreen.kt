@@ -63,10 +63,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -99,16 +102,22 @@ import com.example.BuildConfig
 import com.example.R
 import com.example.data.preferences.PlayerSettings
 import com.example.data.update.AppUpdateUiState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import com.example.model.AccentPreset
 import com.example.model.AppThemeMode
 import com.example.model.BackgroundPreset
+import com.example.model.DynamicIslandMode
 import com.example.model.PlaybackEngine
+import com.example.player.AbirIslandAccessibilityService
 import com.example.ui.components.AbirIcons
+import com.example.ui.components.AboutLogoIntro
 import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.LiquidGlassSegmentedBar
 import com.example.ui.components.accentGlowHalo
 import com.example.ui.components.performTapVibration
 import com.example.ui.components.rememberBoundaryVibrationState
+import com.example.ui.components.rememberReduceMotionEnabled
 import com.example.ui.components.springPressScale
 import com.example.ui.components.tvFocusOutline
 import com.example.ui.theme.LocalAbirPalette
@@ -155,25 +164,58 @@ fun SettingsScreen(
     onSaveUpdateUrl: (String) -> Unit = {},
     onToggleAutoCheckUpdates: (Boolean) -> Unit = {},
     onToggleSnowfallOnRefresh: (Boolean) -> Unit = {},
+    onToggleDynamicIsland: (Boolean) -> Unit = {},
+    onChangeDynamicIslandMode: (DynamicIslandMode) -> Unit = {},
+    onChangeDynamicIslandSizePercent: (Int) -> Unit = {},
+    onChangeDynamicIslandTopOffsetDp: (Int) -> Unit = {},
+    onToggleDynamicIslandHideInLandscape: (Boolean) -> Unit = {},
+    onOpenIslandGuide: () -> Unit = {},
+    onResetIslandPrompts: () -> Unit = {},
     onCheckForUpdates: (String) -> Unit = {},
     onCopiedUpdateTemplate: () -> Unit = {}
 ) {
     val palette = LocalAbirPalette.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
+    val reduceMotion = rememberReduceMotionEnabled()
     var currentPage by remember { mutableStateOf(SettingsPage.ROOT) }
     var aboutOverflowExpanded by remember { mutableStateOf(false) }
+    var aboutIntroSessionId by remember { mutableIntStateOf(0) }
+    var aboutIntroActive by remember { mutableStateOf(false) }
+    var aboutContentRevealed by remember { mutableStateOf(false) }
     val isAboutPage = currentPage == SettingsPage.ABOUT
     val screenBg by animateColorAsState(
-        targetValue = Color.Transparent,
+        targetValue = if (isAboutPage) Color.Black else Color.Transparent,
         animationSpec = tween(180),
         label = "settingsScreenBg"
     )
-    val headerTint = palette.textPrimary
+    val headerTint by animateColorAsState(
+        targetValue = if (isAboutPage) Color.White else palette.textPrimary,
+        animationSpec = tween(180),
+        label = "settingsHeaderTint"
+    )
+
+    val handleOpenPage: (SettingsPage) -> Unit = { target ->
+        if (target == SettingsPage.ABOUT && currentPage != SettingsPage.ABOUT) {
+            if (!reduceMotion) {
+                aboutIntroSessionId += 1
+                aboutIntroActive = true
+                aboutContentRevealed = false
+            } else {
+                aboutIntroActive = false
+                aboutContentRevealed = true
+            }
+        }
+        currentPage = target
+    }
 
     val handleBack: () -> Unit = {
         aboutOverflowExpanded = false
-        if (currentPage != SettingsPage.ROOT) {
+        if (aboutIntroActive) {
+            aboutIntroActive = false
+            aboutContentRevealed = false
+            currentPage = SettingsPage.ROOT
+        } else if (currentPage != SettingsPage.ROOT) {
             currentPage = SettingsPage.ROOT
         } else {
             onBack()
@@ -182,6 +224,7 @@ fun SettingsScreen(
 
     BackHandler(onBack = handleBack)
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -235,22 +278,22 @@ fun SettingsScreen(
                         Icon(
                             imageVector = AbirIcons.MoreVert,
                             contentDescription = "More options",
-                            tint = palette.textPrimary,
+                            tint = Color.White,
                             modifier = Modifier.size(22.dp)
                         )
                     }
                     DropdownMenu(
                         expanded = aboutOverflowExpanded,
                         onDismissRequest = { aboutOverflowExpanded = false },
-                        containerColor = palette.glassSurfaceElevated
+                        containerColor = Color(0xFF14141A)
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Check for updates", color = palette.textPrimary) },
+                            text = { Text("Check for updates", color = Color.White) },
                             leadingIcon = {
                                 Icon(
                                     imageVector = AbirIcons.SystemUpdate,
                                     contentDescription = null,
-                                    tint = palette.accent,
+                                    tint = Color(0xFF00E5FF),
                                     modifier = Modifier.size(18.dp)
                                 )
                             },
@@ -260,12 +303,12 @@ fun SettingsScreen(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Developer Profile", color = palette.textPrimary) },
+                            text = { Text("Developer Profile", color = Color.White) },
                             leadingIcon = {
                                 Icon(
                                     imageVector = AbirIcons.Facebook,
                                     contentDescription = null,
-                                    tint = palette.accent,
+                                    tint = Color(0xFF00E5FF),
                                     modifier = Modifier.size(18.dp)
                                 )
                             },
@@ -275,12 +318,12 @@ fun SettingsScreen(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Contact Developer", color = palette.textPrimary) },
+                            text = { Text("Contact Developer", color = Color.White) },
                             leadingIcon = {
                                 Icon(
                                     imageVector = AbirIcons.Gmail,
                                     contentDescription = null,
-                                    tint = palette.accent,
+                                    tint = Color(0xFF00E5FF),
                                     modifier = Modifier.size(18.dp)
                                 )
                             },
@@ -297,13 +340,17 @@ fun SettingsScreen(
         AnimatedContent(
             targetState = currentPage,
             transitionSpec = {
-                val forward = targetState != SettingsPage.ROOT
-                if (forward) {
-                    (slideInHorizontally(tween(240)) { it / 3 } + fadeIn(tween(200)))
-                        .togetherWith(slideOutHorizontally(tween(220)) { -it / 4 } + fadeOut(tween(160)))
+                if (targetState == SettingsPage.ABOUT && aboutIntroActive) {
+                    fadeIn(tween(0)).togetherWith(fadeOut(tween(0)))
                 } else {
-                    (slideInHorizontally(tween(240)) { -it / 3 } + fadeIn(tween(200)))
-                        .togetherWith(slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(160)))
+                    val forward = targetState != SettingsPage.ROOT
+                    if (forward) {
+                        (slideInHorizontally(tween(240)) { it / 3 } + fadeIn(tween(200)))
+                            .togetherWith(slideOutHorizontally(tween(220)) { -it / 4 } + fadeOut(tween(160)))
+                    } else {
+                        (slideInHorizontally(tween(240)) { -it / 3 } + fadeIn(tween(200)))
+                            .togetherWith(slideOutHorizontally(tween(220)) { it / 3 } + fadeOut(tween(160)))
+                    }
                 }
             },
             label = "settingsPageTransition",
@@ -313,13 +360,20 @@ fun SettingsScreen(
                 SettingsPage.ROOT -> SettingsRootContent(
                     settings = settings,
                     appUpdateState = appUpdateState,
-                    onOpenPage = { currentPage = it },
+                    onOpenPage = handleOpenPage,
                     onOpenAudioOutput = onOpenAudioOutput,
                     onOpenSleepTimer = onOpenSleepTimer,
                     onRescanLibraries = onRescanLibraries,
                     onOpenPrivateFolder = onOpenPrivateFolder,
                     onCheckForUpdates = { onCheckForUpdates(settings.updateManifestUrl) },
-                    onToggleAutoCheckUpdates = onToggleAutoCheckUpdates
+                    onToggleAutoCheckUpdates = onToggleAutoCheckUpdates,
+                    onToggleDynamicIsland = onToggleDynamicIsland,
+                    onChangeDynamicIslandMode = onChangeDynamicIslandMode,
+                    onChangeDynamicIslandSizePercent = onChangeDynamicIslandSizePercent,
+                    onChangeDynamicIslandTopOffsetDp = onChangeDynamicIslandTopOffsetDp,
+                    onToggleDynamicIslandHideInLandscape = onToggleDynamicIslandHideInLandscape,
+                    onOpenIslandGuide = onOpenIslandGuide,
+                    onResetIslandPrompts = onResetIslandPrompts
                 )
 
                 SettingsPage.APPEARANCE -> SettingsAppearancePage(
@@ -353,9 +407,26 @@ fun SettingsScreen(
                     onToggleVlcHwAccel = onToggleVlcHwAccel
                 )
 
-                SettingsPage.ABOUT -> AboutScreenContent(settings = settings)
+                SettingsPage.ABOUT -> AboutScreenContent(
+                    settings = settings,
+                    externalIntroManaged = true,
+                    contentRevealedExternal = aboutContentRevealed || !aboutIntroActive || reduceMotion
+                )
             }
         }
+    }
+
+    if (isAboutPage && aboutIntroActive && !reduceMotion) {
+        key(aboutIntroSessionId) {
+            AboutLogoIntro(
+                onRevealContent = { aboutContentRevealed = true },
+                onFinished = {
+                    aboutContentRevealed = true
+                    aboutIntroActive = false
+                }
+            )
+        }
+    }
     }
 }
 
@@ -369,12 +440,41 @@ private fun SettingsRootContent(
     onRescanLibraries: () -> Unit,
     onOpenPrivateFolder: () -> Unit,
     onCheckForUpdates: () -> Unit,
-    onToggleAutoCheckUpdates: (Boolean) -> Unit
+    onToggleAutoCheckUpdates: (Boolean) -> Unit,
+    onToggleDynamicIsland: (Boolean) -> Unit,
+    onChangeDynamicIslandMode: (DynamicIslandMode) -> Unit,
+    onChangeDynamicIslandSizePercent: (Int) -> Unit,
+    onChangeDynamicIslandTopOffsetDp: (Int) -> Unit,
+    onToggleDynamicIslandHideInLandscape: (Boolean) -> Unit,
+    onOpenIslandGuide: () -> Unit,
+    onResetIslandPrompts: () -> Unit
 ) {
     val palette = LocalAbirPalette.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
+    var showOverlayPermissionDialog by remember { mutableStateOf(false) }
+    var awaitingOverlayGrant by remember { mutableStateOf(false) }
+    val isA11yConnected by AbirIslandAccessibilityService.isConnectedFlow.collectAsStateWithLifecycle()
+    var isA11yEnabledInSettings by remember {
+        mutableStateOf(AbirIslandAccessibilityService.isEnabledInSettings(context))
+    }
+    val isA11yActive = isA11yConnected || isA11yEnabledInSettings
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner, awaitingOverlayGrant) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                isA11yEnabledInSettings = AbirIslandAccessibilityService.isEnabledInSettings(context)
+                if (awaitingOverlayGrant) {
+                    awaitingOverlayGrant = false
+                    val granted = AbirIslandAccessibilityService.canHostDynamicIsland(context)
+                    onToggleDynamicIsland(granted)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -385,7 +485,8 @@ private fun SettingsRootContent(
             modifier = Modifier
                 .widthIn(max = 640.dp)
                 .fillMaxSize()
-                .nestedScroll(boundaryNestedScroll),
+                .nestedScroll(boundaryNestedScroll)
+                .testTag("settings_root_list"),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -459,6 +560,193 @@ private fun SettingsRootContent(
                         title = "Private folder",
                         subtitle = "PIN & biometric protected vault",
                         onClick = onOpenPrivateFolder
+                    )
+                }
+            }
+
+            item {
+                SettingsSectionHeader("DYNAMIC ISLAND")
+                Spacer(modifier = Modifier.height(6.dp))
+                SettingsGroupCard {
+                    SettingsVideoSwitchRow(
+                        icon = AbirIcons.GraphicEq,
+                        title = "Dynamic Island",
+                        subtitle = "Show floating music pill over other apps",
+                        checked = settings.dynamicIslandEnabled,
+                        onCheckedChange = { enabled ->
+                            if (enabled) {
+                                val canHost = AbirIslandAccessibilityService.canHostDynamicIsland(context)
+                                if (canHost) {
+                                    onToggleDynamicIsland(true)
+                                } else {
+                                    showOverlayPermissionDialog = true
+                                }
+                            } else {
+                                awaitingOverlayGrant = false
+                                onToggleDynamicIsland(false)
+                            }
+                        }
+                    )
+                    SettingsRowDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 56.dp)
+                            .clickable {
+                                performTapVibration(context, haptics)
+                                onOpenIslandGuide()
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .testTag("dynamic_island_above_status_bar_row"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Show above status bar (recommended)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.textPrimary
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = if (isA11yActive) "Active" else "Not enabled",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = if (isA11yActive) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (isA11yActive) palette.accent else palette.textSecondary
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(
+                            imageVector = AbirIcons.ChevronRight,
+                            contentDescription = null,
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    SettingsRowDivider()
+                    SettingsMenuRow(
+                        icon = AbirIcons.InfoOutline,
+                        title = "Setup guide",
+                        subtitle = "Step-by-step guide to enable Dynamic Island",
+                        onClick = onOpenIslandGuide
+                    )
+                    SettingsRowDivider()
+                    SettingsMenuRow(
+                        icon = AbirIcons.Refresh,
+                        title = "Ask me again",
+                        subtitle = "Clear snooze and setup reminder preference",
+                        onClick = onResetIslandPrompts
+                    )
+                    SettingsRowDivider()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Display mode",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.textPrimary
+                        )
+                        LiquidGlassSegmentedBar(
+                            options = DynamicIslandMode.entries,
+                            selectedOption = settings.dynamicIslandMode,
+                            labelFor = {
+                                when (it) {
+                                    DynamicIslandMode.SHOW_WHILE_PLAYING -> "While playing"
+                                    DynamicIslandMode.TRACK_CHANGE_ONLY -> "Track change"
+                                }
+                            },
+                            onSelectOption = onChangeDynamicIslandMode
+                        )
+                        Text(
+                            text = settings.dynamicIslandMode.label,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.textSecondary
+                        )
+                    }
+                    SettingsRowDivider()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Size",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.textPrimary
+                            )
+                            Text(
+                                text = "${settings.dynamicIslandSizePercent}%",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.accent
+                            )
+                        }
+                        Slider(
+                            value = settings.dynamicIslandSizePercent.toFloat(),
+                            onValueChange = { onChangeDynamicIslandSizePercent(it.roundToInt().coerceIn(80, 140)) },
+                            valueRange = 80f..140f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = palette.accent,
+                                activeTrackColor = palette.accent,
+                                inactiveTrackColor = palette.glassBorder
+                            )
+                        )
+                    }
+                    SettingsRowDivider()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Top offset",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.textPrimary
+                            )
+                            Text(
+                                text = "${settings.dynamicIslandTopOffsetDp} dp",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.accent
+                            )
+                        }
+                        Slider(
+                            value = settings.dynamicIslandTopOffsetDp.toFloat(),
+                            onValueChange = { onChangeDynamicIslandTopOffsetDp(it.roundToInt().coerceIn(-10, 40)) },
+                            valueRange = -10f..40f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = palette.accent,
+                                activeTrackColor = palette.accent,
+                                inactiveTrackColor = palette.glassBorder
+                            )
+                        )
+                    }
+                    SettingsRowDivider()
+                    SettingsVideoSwitchRow(
+                        icon = AbirIcons.VisibilityOff,
+                        title = "Hide in landscape",
+                        subtitle = "Automatically hide when rotating to landscape",
+                        checked = settings.dynamicIslandHideInLandscape,
+                        onCheckedChange = onToggleDynamicIslandHideInLandscape
                     )
                 }
             }
@@ -578,6 +866,63 @@ private fun SettingsRootContent(
 
             item { Spacer(modifier = Modifier.height(18.dp)) }
         }
+    }
+
+    if (showOverlayPermissionDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showOverlayPermissionDialog = false
+                onToggleDynamicIsland(false)
+            },
+            containerColor = palette.glassSurfaceElevated,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
+            title = {
+                Text(
+                    text = "Display over other apps",
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary
+                )
+            },
+            text = {
+                Text(
+                    text = "To show the Dynamic Island music pill while using other apps, please allow Abir Player to display over other apps.",
+                    color = palette.textSecondary
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showOverlayPermissionDialog = false
+                        awaitingOverlayGrant = true
+                        val intent = android.content.Intent(
+                            android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            android.net.Uri.parse("package:${context.packageName}")
+                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        val opened = runCatching { context.startActivity(intent) }.isSuccess
+                        if (!opened) {
+                            awaitingOverlayGrant = false
+                            onToggleDynamicIsland(false)
+                        }
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text("Allow", fontWeight = FontWeight.Bold, color = palette.accent)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showOverlayPermissionDialog = false
+                        awaitingOverlayGrant = false
+                        onToggleDynamicIsland(false)
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text("Cancel", color = palette.textSecondary)
+                }
+            }
+        )
     }
 }
 

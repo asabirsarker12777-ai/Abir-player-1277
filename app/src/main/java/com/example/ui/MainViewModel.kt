@@ -100,6 +100,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val settings: StateFlow<PlayerSettings> = repository.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PlayerSettings())
 
+    private val _islandSettingsLoaded = MutableStateFlow(false)
+    val islandSettingsLoaded: StateFlow<Boolean> = _islandSettingsLoaded.asStateFlow()
+
+    private val _islandPlaybackPromptSeq = MutableStateFlow(0)
+    val islandPlaybackPromptSeq: StateFlow<Int> = _islandPlaybackPromptSeq.asStateFlow()
+
     private val musicSortSpec = settings
         .map { it.musicSortField to it.musicSortAscending }
         .distinctUntilChanged()
@@ -424,6 +430,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var videoToAudioJob: Job? = null
 
     init {
+        viewModelScope.launch {
+            runCatching { repository.settings.first() }
+            _islandSettingsLoaded.value = true
+        }
         audioController.onTrackFinishedListener = { finishedUri, finishedTitle ->
             if (!finishedUri.isNullOrBlank()) {
                 viewModelScope.launch {
@@ -619,6 +629,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } else 0L
         } else 0L
         audioController.playQueue(tracks, safeIdx, startPositionMs = savedPos, autoPlay = true)
+        _islandPlaybackPromptSeq.value += 1
     }
 
     fun playPlaylist(playlist: PlaylistWithTracks, startIndex: Int = 0) {
@@ -2153,6 +2164,70 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSnowfallOnRefresh(enabled: Boolean) {
         viewModelScope.launch { repository.updateSnowfallOnRefresh(enabled) }
+    }
+
+    fun markIslandSettingsLoaded() {
+        _islandSettingsLoaded.value = true
+    }
+
+    fun setDynamicIslandEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateDynamicIslandEnabled(enabled, userInitiated = true)
+            if (enabled) {
+                if (com.example.player.AbirIslandAccessibilityService.canHostDynamicIsland(app)) {
+                    com.example.player.DynamicIslandService.startOrSync(app)
+                }
+            } else {
+                com.example.player.DynamicIslandService.stop(app)
+                com.example.player.IslandSetupPrompter.cancelNotification(app)
+            }
+        }
+    }
+
+    fun snoozeDynamicIslandPrompt() {
+        val untilMs = System.currentTimeMillis() + com.example.player.IslandSetupPrompter.SNOOZE_DURATION_MS
+        com.example.player.IslandSetupPrompter.cancelNotification(app)
+        viewModelScope.launch { repository.updateDynamicIslandSnoozeUntilMs(untilMs) }
+    }
+
+    fun setDynamicIslandDontAskAgain() {
+        com.example.player.IslandSetupPrompter.cancelNotification(app)
+        viewModelScope.launch { repository.updateDynamicIslandDontAskAgain(true) }
+    }
+
+    fun resetDynamicIslandPrompts() {
+        com.example.player.IslandSetupPrompter.resetSessionFlag()
+        viewModelScope.launch {
+            repository.resetDynamicIslandPrompts()
+            showMessage("Dynamic Island setup reminder reset")
+        }
+    }
+
+    fun setDynamicIslandMode(mode: com.example.model.DynamicIslandMode) {
+        viewModelScope.launch { repository.updateDynamicIslandMode(mode) }
+    }
+
+    fun setDynamicIslandSizePercent(percent: Int) {
+        viewModelScope.launch { repository.updateDynamicIslandSizePercent(percent) }
+    }
+
+    fun setDynamicIslandTopOffsetDp(offsetDp: Int) {
+        viewModelScope.launch { repository.updateDynamicIslandTopOffsetDp(offsetDp) }
+    }
+
+    fun setDynamicIslandHideInLandscape(hide: Boolean) {
+        viewModelScope.launch { repository.updateDynamicIslandHideInLandscape(hide) }
+    }
+
+    fun refreshOverlayPermissionOnResume() {
+        if (!com.example.player.AbirIslandAccessibilityService.canHostDynamicIsland(app)) {
+            com.example.player.DynamicIslandService.stop(app)
+        } else if (settings.value.dynamicIslandEnabled) {
+            com.example.player.DynamicIslandService.startOrSync(app)
+        }
+        if (com.example.player.AbirIslandAccessibilityService.isConnectedOrEnabled(app)) {
+            com.example.player.IslandSetupPrompter.cancelNotification(app)
+        }
     }
 
     fun showMessage(msg: String) {

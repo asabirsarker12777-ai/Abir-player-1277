@@ -1,6 +1,11 @@
 package com.example.ui.screens
 
 import android.net.Uri
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -51,6 +56,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -59,8 +65,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
@@ -95,6 +103,7 @@ import com.example.ui.components.CompactGlassSearchBar
 import com.example.ui.components.ConfirmDeleteGlassDialog
 import com.example.ui.components.EditNetworkStreamDialog
 import com.example.ui.components.EmptyStateGlassCard
+import com.example.ui.components.EnableNativeDialogBlur
 import com.example.ui.components.FrostedCircleIconButton
 import com.example.ui.components.GlassMenuOption
 import com.example.ui.components.LiquidGlassActionDialog
@@ -111,6 +120,7 @@ import com.example.ui.theme.LocalAbirPalette
 import com.example.ui.util.formatDuration
 import com.example.ui.util.formatResolutionBadge
 import java.util.Calendar
+import kotlinx.coroutines.launch
 
 private sealed interface HomeMenuTarget {
     data class RecentVideo(val progress: PlaybackProgressEntity) : HomeMenuTarget
@@ -1515,17 +1525,64 @@ private fun HomeUnifiedSearchDialog(
         }.take(10)
     }
 
+    val reduceMotion = rememberReduceMotionEnabled()
+    val alphaAnim = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    val scaleAnim = remember { Animatable(if (reduceMotion) 1f else 0.92f) }
+
+    LaunchedEffect(reduceMotion) {
+        if (reduceMotion) {
+            alphaAnim.snapTo(1f)
+            scaleAnim.snapTo(1f)
+        } else {
+            launch { alphaAnim.animateTo(1f, tween(170, easing = FastOutSlowInEasing)) }
+            launch {
+                scaleAnim.animateTo(
+                    1f,
+                    spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMedium)
+                )
+            }
+        }
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        EnableNativeDialogBlur(blurRadiusDp = 14.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = (if (palette.isDark) 0.40f else 0.24f) * alphaAnim.value))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                )
+                .padding(horizontal = 20.dp, vertical = 24.dp),
+            contentAlignment = Alignment.Center
+        ) {
         LiquidGlassCard(
-            cornerRadius = 26.dp,
+            cornerRadius = 28.dp,
             highlighted = false,
             modifier = Modifier
-                .padding(horizontal = 20.dp)
                 .widthIn(max = 520.dp)
                 .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = scaleAnim.value
+                    scaleY = scaleAnim.value
+                    alpha = alphaAnim.value
+                }
+                .shadow(
+                    elevation = if (palette.isDark) 22.dp else 16.dp,
+                    shape = RoundedCornerShape(28.dp),
+                    ambientColor = Color.Black.copy(alpha = if (palette.isDark) 0.55f else 0.18f),
+                    spotColor = Color.Black.copy(alpha = if (palette.isDark) 0.50f else 0.14f)
+                )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
         ) {
             Column(
                 modifier = Modifier
@@ -1746,6 +1803,7 @@ private fun HomeUnifiedSearchDialog(
                     }
                 }
             }
+        }
         }
     }
 }

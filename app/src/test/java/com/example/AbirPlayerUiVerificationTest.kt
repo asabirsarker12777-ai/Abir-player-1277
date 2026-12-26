@@ -14,6 +14,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import com.example.data.local.DownloadItemEntity
@@ -477,8 +479,13 @@ class AbirPlayerUiVerificationTest {
         composeRule.onNodeWithText("Hardware decoding").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_back_button").performClick()
 
-        composeRule.onNodeWithText("About ABIR PLAYER").performScrollTo().performClick()
-        composeRule.mainClock.advanceTimeBy(2600L)
+        composeRule.onNodeWithTag("settings_root_list")
+            .performScrollToNode(hasText("DYNAMIC ISLAND"))
+        composeRule.onNodeWithText("DYNAMIC ISLAND").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_root_list")
+            .performScrollToNode(hasText("About ABIR PLAYER"))
+        composeRule.onNodeWithText("About ABIR PLAYER").performClick()
+        composeRule.mainClock.advanceTimeBy(4800L)
         composeRule.onNodeWithTag("about_logo_intro").assertDoesNotExist()
         composeRule.onNodeWithTag("about_overflow_button").assertIsDisplayed()
         composeRule.onNodeWithTag("about_hero_tagline").assertIsDisplayed()
@@ -486,6 +493,12 @@ class AbirPlayerUiVerificationTest {
         composeRule.onNodeWithTag("about_creator_facebook").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("about_creator_gmail").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("about_personal_signature").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("about_scroll_list").performScrollToKey("about_card_links")
+        composeRule.mainClock.advanceTimeBy(500L)
+        composeRule.onNodeWithTag("about_link_privacy").assertIsDisplayed()
+        composeRule.onNodeWithTag("about_link_terms").assertIsDisplayed()
+        composeRule.onNodeWithTag("about_link_licenses").assertIsDisplayed()
+        composeRule.onNodeWithTag("about_link_contact").assertIsDisplayed()
     }
 
     @Test
@@ -643,7 +656,7 @@ class AbirPlayerUiVerificationTest {
                 AboutScreenContent(settings = PlayerSettings(themeMode = AppThemeMode.WHITE))
             }
         }
-        composeRule.mainClock.advanceTimeBy(2600L)
+        composeRule.mainClock.advanceTimeBy(4800L)
         composeRule.onNodeWithTag("about_logo_intro").assertDoesNotExist()
         composeRule.onNodeWithTag("about_hero_tagline").assertIsDisplayed()
         composeRule.onNodeWithTag("about_version_badge").assertIsDisplayed()
@@ -651,6 +664,15 @@ class AbirPlayerUiVerificationTest {
         composeRule.onNodeWithTag("about_creator_facebook").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("about_creator_gmail").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("about_personal_signature").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("about_scroll_list").performScrollToKey("about_card_links")
+        composeRule.mainClock.advanceTimeBy(500L)
+        composeRule.onNodeWithTag("about_link_privacy").performClick()
+        composeRule.onNodeWithTag("about_dialog_privacy").assertIsDisplayed()
+        composeRule.onNodeWithTag("about_legal_dialog_close").performClick()
+        composeRule.onNodeWithTag("about_dialog_privacy").assertDoesNotExist()
+        composeRule.onNodeWithTag("about_link_licenses").performClick()
+        composeRule.onNodeWithTag("about_dialog_licenses").assertIsDisplayed()
+        composeRule.onNodeWithTag("about_legal_dialog_close").performClick()
     }
 
     @Test
@@ -666,8 +688,9 @@ class AbirPlayerUiVerificationTest {
             }
         }
         composeRule.mainClock.advanceTimeBy(300L)
-        composeRule.onNodeWithTag("about_logo_intro").assertIsDisplayed().performClick()
-        composeRule.mainClock.advanceTimeBy(600L)
+        composeRule.onNodeWithTag("about_logo_intro").assertIsDisplayed()
+        composeRule.onNodeWithTag("about_intro_skip").assertIsDisplayed().performClick()
+        composeRule.mainClock.advanceTimeBy(700L)
         composeRule.onNodeWithTag("about_logo_intro").assertDoesNotExist()
         composeRule.onNodeWithTag("about_hero_tagline").assertIsDisplayed()
         composeRule.onNodeWithTag("about_version_badge").assertIsDisplayed()

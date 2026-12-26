@@ -41,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -73,42 +74,50 @@ fun LiquidGlassActionDialog(
     subtitle: String? = null,
     artworkUri: String? = null,
     headerIcon: ImageVector? = null,
+    message: String? = null,
     options: List<GlassMenuOption>,
     onDismiss: () -> Unit
 ) {
     val palette = LocalAbirPalette.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
+    val reduceMotion = rememberReduceMotionEnabled()
 
     TrackGlassOverlayBackdrop()
 
-    val scaleAnim = remember { Animatable(0.86f) }
-    val alphaAnim = remember { Animatable(0f) }
-    val shiftYAnim = remember { Animatable(32f) }
+    val scaleAnim = remember { Animatable(if (reduceMotion) 1f else 0.88f) }
+    val alphaAnim = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    val shiftYAnim = remember { Animatable(if (reduceMotion) 0f else 28f) }
 
     // Crisp tactile vibration + spring pop animation when translucent Liquid Glass menu opens
-    LaunchedEffect(title, options.size) {
+    LaunchedEffect(title, options.size, reduceMotion) {
         performMenuVibration(context, haptics)
-        launch {
-            alphaAnim.animateTo(1f, tween(170, easing = FastOutSlowInEasing))
-        }
-        launch {
-            scaleAnim.animateTo(
-                targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = 0.72f,
-                    stiffness = Spring.StiffnessMedium
+        if (reduceMotion) {
+            alphaAnim.snapTo(1f)
+            scaleAnim.snapTo(1f)
+            shiftYAnim.snapTo(0f)
+        } else {
+            launch {
+                alphaAnim.animateTo(1f, tween(170, easing = FastOutSlowInEasing))
+            }
+            launch {
+                scaleAnim.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = 0.74f,
+                        stiffness = Spring.StiffnessMedium
+                    )
                 )
-            )
-        }
-        launch {
-            shiftYAnim.animateTo(
-                targetValue = 0f,
-                animationSpec = spring(
-                    dampingRatio = 0.80f,
-                    stiffness = Spring.StiffnessMediumLow
+            }
+            launch {
+                shiftYAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(
+                        dampingRatio = 0.80f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
                 )
-            )
+            }
         }
     }
 
@@ -116,10 +125,11 @@ fun LiquidGlassActionDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        EnableNativeDialogBlur(blurRadiusDp = 16.dp)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = (if (palette.isDark) 0.36f else 0.22f) * alphaAnim.value))
+                .background(Color.Black.copy(alpha = (if (palette.isDark) 0.40f else 0.24f) * alphaAnim.value))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -132,23 +142,23 @@ fun LiquidGlassActionDialog(
             val glassGradient = Brush.verticalGradient(
                 colors = if (palette.isDark) {
                     listOf(
-                        Color(0xBA16161D),
-                        Color(0xB00B0B10),
-                        Color(0xC2040407)
+                        Color(0xC2202430),
+                        Color(0xB811131A),
+                        Color(0xCC0A0B10)
                     )
                 } else {
                     listOf(
-                        Color.White.copy(alpha = 0.88f),
-                        palette.glassSurfaceElevated.copy(alpha = 0.82f),
+                        Color.White.copy(alpha = 0.92f),
+                        palette.glassSurfaceElevated.copy(alpha = 0.84f),
                         palette.glassSurface.copy(alpha = 0.78f)
                     )
                 }
             )
             val borderGradient = Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = if (palette.isDark) 0.44f else 0.90f),
-                    palette.accent.copy(alpha = 0.34f),
-                    Color.White.copy(alpha = if (palette.isDark) 0.14f else 0.45f)
+                    Color.White.copy(alpha = if (palette.isDark) 0.48f else 0.96f),
+                    palette.accent.copy(alpha = if (palette.isDark) 0.34f else 0.28f),
+                    Color.White.copy(alpha = if (palette.isDark) 0.14f else 0.50f)
                 )
             )
 
@@ -162,8 +172,15 @@ fun LiquidGlassActionDialog(
                         alpha = alphaAnim.value
                         translationY = shiftYAnim.value
                     }
+                    .shadow(
+                        elevation = if (palette.isDark) 24.dp else 18.dp,
+                        shape = containerShape,
+                        ambientColor = Color.Black.copy(alpha = if (palette.isDark) 0.55f else 0.20f),
+                        spotColor = Color.Black.copy(alpha = if (palette.isDark) 0.50f else 0.16f)
+                    )
                     .clip(containerShape)
                     .background(glassGradient)
+                    .liquidGlassTopSheen(cornerRadius = 30.dp, alpha = if (palette.isDark) 0.36f else 0.95f, strokeWidth = 1.dp)
                     .border(1.1.dp, borderGradient, containerShape)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -242,6 +259,15 @@ fun LiquidGlassActionDialog(
                             tint = palette.textSecondary
                         )
                     }
+                }
+
+                if (!message.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.textSecondary
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
@@ -568,20 +594,26 @@ fun ConfirmDeleteGlassDialog(
     val palette = LocalAbirPalette.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
+    val reduceMotion = rememberReduceMotionEnabled()
 
     TrackGlassOverlayBackdrop()
 
-    val scaleAnim = remember { Animatable(0.88f) }
-    val alphaAnim = remember { Animatable(0f) }
+    val scaleAnim = remember { Animatable(if (reduceMotion) 1f else 0.90f) }
+    val alphaAnim = remember { Animatable(if (reduceMotion) 1f else 0f) }
 
-    LaunchedEffect(title) {
+    LaunchedEffect(title, reduceMotion) {
         performMenuVibration(context, haptics)
-        launch { alphaAnim.animateTo(1f, tween(160)) }
-        launch {
-            scaleAnim.animateTo(
-                1f,
-                spring(dampingRatio = 0.74f, stiffness = Spring.StiffnessMedium)
-            )
+        if (reduceMotion) {
+            alphaAnim.snapTo(1f)
+            scaleAnim.snapTo(1f)
+        } else {
+            launch { alphaAnim.animateTo(1f, tween(160, easing = FastOutSlowInEasing)) }
+            launch {
+                scaleAnim.animateTo(
+                    1f,
+                    spring(dampingRatio = 0.74f, stiffness = Spring.StiffnessMedium)
+                )
+            }
         }
     }
 
@@ -589,10 +621,11 @@ fun ConfirmDeleteGlassDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        EnableNativeDialogBlur(blurRadiusDp = 14.dp)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = (if (palette.isDark) 0.36f else 0.22f) * alphaAnim.value))
+                .background(Color.Black.copy(alpha = (if (palette.isDark) 0.40f else 0.24f) * alphaAnim.value))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -611,20 +644,37 @@ fun ConfirmDeleteGlassDialog(
                         scaleY = scaleAnim.value
                         alpha = alphaAnim.value
                     }
+                    .shadow(
+                        elevation = if (palette.isDark) 22.dp else 16.dp,
+                        shape = shape,
+                        ambientColor = Color.Black.copy(alpha = if (palette.isDark) 0.55f else 0.18f),
+                        spotColor = Color.Black.copy(alpha = if (palette.isDark) 0.50f else 0.14f)
+                    )
                     .clip(shape)
                     .background(
                         Brush.verticalGradient(
                             if (palette.isDark) {
-                                listOf(Color(0xC922222B), Color(0xBD131319))
+                                listOf(Color(0xD2252530), Color(0xC614141B))
                             } else {
                                 listOf(
-                                    palette.glassSurfaceElevated.copy(alpha = 0.94f),
-                                    palette.glassSurface.copy(alpha = 0.90f)
+                                    Color.White.copy(alpha = 0.94f),
+                                    palette.glassSurface.copy(alpha = 0.88f)
                                 )
                             }
                         )
                     )
-                    .border(1.1.dp, ErrorCoral.copy(alpha = 0.50f), shape)
+                    .liquidGlassTopSheen(cornerRadius = 28.dp, alpha = if (palette.isDark) 0.32f else 0.95f, strokeWidth = 1.dp)
+                    .border(
+                        1.1.dp,
+                        Brush.linearGradient(
+                            listOf(
+                                Color.White.copy(alpha = if (palette.isDark) 0.42f else 0.95f),
+                                ErrorCoral.copy(alpha = 0.54f),
+                                ErrorCoral.copy(alpha = 0.24f)
+                            )
+                        ),
+                        shape
+                    )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,

@@ -1,8 +1,8 @@
 {
-  "versionCode": 13,
-  "versionName": "1.7.4",
+  "versionCode": 14,
+  "versionName": "1.7.5",
   "apkUrl": "https://raw.githubusercontent.com/asabirsarker12777-ai/Abir-player-1277/main/app-release.apk",
   "fallbackApkUrl": "https://github.com/asabirsarker12777-ai/Abir-player-1277/releases/latest/download/Abir-player.apk",
-  "sizeBytes": 12444523,
-  "changelog": "- External Open With / Share playback for local files, live streams (HLS/DASH/RTSP/RTMP/MMS), and M3U playlists\n- Fixed video seekbar contrast in White theme and improved scrubbing smoothness\n- Updated About section with shifting gradient background, shimmer title, typing effect, and version count-up\n- Refined UI polish, press feedback, and reduced-motion support"
+  "sizeBytes": 12495655,
+  "changelog": "- Added Dynamic Island floating music pill with compact, track-change, and expanded views\n- Added optional Accessibility overlay mode to display the pill cleanly above the status bar\n- Added guided Dynamic Island setup flow (default ON) with step-by-step instructions and basic mode option\n- Liquid Glass 2.0 enhancement, Android 12+ dialog blur, and animated About logo intro"
 }

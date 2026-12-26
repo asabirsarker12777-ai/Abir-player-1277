@@ -20,8 +20,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +30,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -51,8 +50,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,17 +63,11 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -84,13 +75,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -100,32 +88,47 @@ import com.example.BuildConfig
 import com.example.R
 import com.example.data.preferences.PlayerSettings
 import com.example.ui.components.AbirIcons
+import com.example.ui.components.AboutLegalDialog
+import com.example.ui.components.AboutLegalTopic
 import com.example.ui.components.AboutLogoIntro
 import com.example.ui.components.performTapVibration
 import com.example.ui.components.rememberBoundaryVibrationState
 import com.example.ui.components.rememberReduceMotionEnabled
-import com.example.ui.theme.LocalAbirPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 private const val CREATOR_FACEBOOK_URL = "https://www.facebook.com/abir.sarker.276104"
 private const val CREATOR_EMAIL_ADDRESS = "asabirsarker12777@gmail.com"
 private const val SIGNATURE_ASPECT_RATIO = 1672f / 941f
 private const val ABOUT_HERO_TAGLINE = "THE ULTIMATE EDITION OF ABIR PLAYER"
 private const val ABOUT_HERO_DESCRIPTION =
-    "High-precision Android multimedia suite engineered for local libraries, live streams, and offline playback."
+    "Engineered for smooth local libraries, live network streams, IPTV playlists, and background playback."
 
-// Pure RGB invert so the white-on-black handwritten signature renders as crisp dark ink on white in Light Mode
-private val SignatureLightInvertFilter = ColorFilter.colorMatrix(
-    ColorMatrix(
-        floatArrayOf(
-            -1f, 0f, 0f, 0f, 255f,
-            0f, -1f, 0f, 0f, 255f,
-            0f, 0f, -1f, 0f, 255f,
-            0f, 0f, 0f, 1f, 0f
-        )
-    )
+// Restrained pure-black dark palette dedicated to the premium About experience
+private val AboutBgBlack = Color(0xFF000000)
+private val AboutCardSurface = Color(0xFF0C0C10)
+private val AboutTileSurface = Color(0xFF14141A)
+private val AboutBorderSubtle = Color(0x18FFFFFF)
+private val AboutDividerSubtle = Color(0x14FFFFFF)
+private val AboutTextPrimary = Color(0xFFFFFFFF)
+private val AboutTextSecondary = Color(0xB8FFFFFF)
+private val AboutTextMuted = Color(0x78FFFFFF)
+private val AboutAccentCyan = Color(0xFF00E5FF)
+private val AboutAccentPurple = Color(0xFF9C6BFF)
+private val AboutAccentMagenta = Color(0xFFFF4DD2)
+
+private val AboutHeroGradient = listOf(
+    AboutAccentCyan,
+    AboutAccentPurple,
+    AboutAccentMagenta
+)
+
+private val AboutRingGradient = listOf(
+    AboutAccentCyan.copy(alpha = 0.85f),
+    AboutAccentPurple.copy(alpha = 0.72f),
+    Color.Transparent,
+    AboutAccentMagenta.copy(alpha = 0.35f),
+    AboutAccentCyan.copy(alpha = 0.85f)
 )
 
 private data class AboutFeatureSpec(
@@ -133,13 +136,14 @@ private data class AboutFeatureSpec(
     val icon: ImageVector
 )
 
+// Only features that genuinely exist in ABIR PLAYER
 private val IMPLEMENTED_FEATURES = listOf(
     AboutFeatureSpec("Music Player", AbirIcons.MusicNote),
     AboutFeatureSpec("Video Player", AbirIcons.VideoLibrary),
-    AboutFeatureSpec("IPTV Player", AbirIcons.Language),
-    AboutFeatureSpec("M3U Playlist Support", AbirIcons.QueueMusic),
-    AboutFeatureSpec("Xtream Codes Support", AbirIcons.Tune),
     AboutFeatureSpec("Network Streaming", AbirIcons.Link),
+    AboutFeatureSpec("IPTV Support", AbirIcons.Language),
+    AboutFeatureSpec("M3U Playlist Support", AbirIcons.QueueMusic),
+    AboutFeatureSpec("Xtream Server Support", AbirIcons.Tune),
     AboutFeatureSpec("Offline Downloads", AbirIcons.Download)
 )
 
@@ -169,33 +173,30 @@ internal fun openCreatorEmailCompose(context: Context) {
     }
 }
 
-private fun formatCountUpVersionName(targetVersion: String, progress: Float): String {
-    if (progress >= 0.999f) return targetVersion
-    val clamped = progress.coerceIn(0f, 1f)
-    val regex = Regex("\\d+")
-    return regex.replace(targetVersion) { match ->
-        val target = match.value.toIntOrNull() ?: return@replace match.value
-        (target * clamped).roundToInt().coerceIn(0, target).toString()
-    }
-}
-
 @Composable
 internal fun AboutScreenContent(
     settings: PlayerSettings,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    externalIntroManaged: Boolean = false,
+    contentRevealedExternal: Boolean = true
 ) {
-    val palette = LocalAbirPalette.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     val reduceMotion = rememberReduceMotionEnabled()
-    var introFinished by remember { mutableStateOf(reduceMotion) }
-    var contentRevealed by remember { mutableStateOf(reduceMotion) }
     val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
     val appName = stringResource(id = R.string.app_name)
 
-    // Stop all continuous animations whenever the About page is not visible/resumed
+    // Standalone intro state (used only when NOT hosted inside SettingsScreen's full-screen overlay)
+    var localIntroFinished by remember { mutableStateOf(reduceMotion || externalIntroManaged) }
+    var localContentRevealed by remember { mutableStateOf(reduceMotion || externalIntroManaged) }
+    val contentRevealed = if (externalIntroManaged) contentRevealedExternal || reduceMotion else localContentRevealed
+    val showStandaloneIntro = !externalIntroManaged && !localIntroFinished && !reduceMotion
+
+    var activeLegalTopic by remember { mutableStateOf<AboutLegalTopic?>(null) }
+
+    // Pause subtle background/ring motion when screen is not active
     var isLifecycleActive by remember {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
     }
@@ -210,123 +211,49 @@ internal fun AboutScreenContent(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    val animateContinuously = isLifecycleActive && !reduceMotion
+    val animateAmbient = isLifecycleActive && !reduceMotion && contentRevealed
 
-    // 1. Opening slide-up & fade-in (400 ms) + logo zoom-in with small pop
     val density = LocalDensity.current
-    val openingSlideDistancePx = with(density) { 28.dp.toPx() }
+    val entryLiftPx = with(density) { 20.dp.toPx() }
     val pageAlpha = remember { Animatable(if (reduceMotion) 1f else 0f) }
-    val pageOffsetY = remember { Animatable(if (reduceMotion) 0f else openingSlideDistancePx) }
-    val logoPopScale = remember { Animatable(if (reduceMotion) 1f else 0.65f) }
+    val pageOffsetY = remember { Animatable(if (reduceMotion) 0f else entryLiftPx) }
     val logoTapBounce = remember { Animatable(1f) }
-    val versionCountProgress = remember { Animatable(if (reduceMotion) 1f else 0f) }
 
     LaunchedEffect(contentRevealed, reduceMotion) {
         if (reduceMotion) {
-            introFinished = true
-            contentRevealed = true
+            localIntroFinished = true
+            localContentRevealed = true
             pageAlpha.snapTo(1f)
             pageOffsetY.snapTo(0f)
-            logoPopScale.snapTo(1f)
             logoTapBounce.snapTo(1f)
-            versionCountProgress.snapTo(1f)
         } else if (contentRevealed) {
             launch {
-                pageAlpha.animateTo(1f, tween(durationMillis = 400, easing = FastOutSlowInEasing))
+                pageAlpha.animateTo(1f, tween(durationMillis = 480, easing = FastOutSlowInEasing))
             }
             launch {
-                pageOffsetY.animateTo(0f, tween(durationMillis = 400, easing = FastOutSlowInEasing))
-            }
-            launch {
-                delay(80L)
-                logoPopScale.animateTo(
-                    targetValue = 1f,
-                    animationSpec = spring(
-                        dampingRatio = 0.56f,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
-                )
-            }
-            launch {
-                delay(180L)
-                versionCountProgress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing)
-                )
+                pageOffsetY.animateTo(0f, tween(durationMillis = 480, easing = FastOutSlowInEasing))
             }
         }
     }
 
-    // 6. Description typing effect, played once per visit
-    var typedCharCount by remember {
-        mutableIntStateOf(if (reduceMotion) ABOUT_HERO_DESCRIPTION.length else 0)
-    }
-    var typingFinished by remember { mutableStateOf(reduceMotion) }
-    LaunchedEffect(isLifecycleActive, contentRevealed, reduceMotion) {
-        if (reduceMotion) {
-            typedCharCount = ABOUT_HERO_DESCRIPTION.length
-            typingFinished = true
-        } else if (contentRevealed && !typingFinished && isLifecycleActive) {
-            if (typedCharCount == 0) delay(240L)
-            while (typedCharCount < ABOUT_HERO_DESCRIPTION.length) {
-                typedCharCount += 1
-                delay(18L)
-            }
-            typingFinished = true
-        }
-    }
-
-    // 2, 3, 4, 5. Single lightweight infinite transition ONLY while page is visible & motion enabled
-    val bgShift: Float
-    val logoFloatDp: Float
+    // Restrained ambient ring rotation (single lightweight infinite transition, GPU-only)
     val ringRotationDeg: Float
-    val shimmerProgress: Float
-    if (animateContinuously) {
-        val infinite = rememberInfiniteTransition(label = "aboutLoop")
-        bgShift = infinite.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 8500, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "aboutBgShift"
-        ).value
-        logoFloatDp = infinite.animateFloat(
-            initialValue = -4f,
-            targetValue = 4f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2600, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "aboutLogoFloat"
-        ).value
+    if (animateAmbient) {
+        val infinite = rememberInfiniteTransition(label = "aboutAmbient")
         ringRotationDeg = infinite.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 6500, easing = LinearEasing),
+                animation = tween(durationMillis = 12000, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart
             ),
             label = "aboutLogoRing"
         ).value
-        shimmerProgress = infinite.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2400, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "aboutShimmer"
-        ).value
     } else {
-        bgShift = 0.5f
-        logoFloatDp = 0f
         ringRotationDeg = 0f
-        shimmerProgress = -1f
     }
 
-    // 7. Track which lower cards have been scrolled into view so they fade in smoothly when seen
+    // Track sections once seen so scrolling reveals them once and never replays
     val revealedCards = remember { mutableStateMapOf<String, Boolean>() }
     val visibleKeys by remember {
         derivedStateOf {
@@ -337,97 +264,68 @@ internal fun AboutScreenContent(
         visibleKeys.forEach { key -> revealedCards[key] = true }
     }
 
-    val isDark = palette.isDark
-    val glowPrimary = remember(palette.accent, isDark) {
-        if (isDark) Color(0xFF42D3FF) else Color(0xFF5B6BFF)
-    }
-    val glowSecondary = remember(palette.secondaryAccent, isDark) {
-        if (isDark) Color(0xFFA970FF) else Color(0xFF00B8A9)
-    }
-
-    Box(modifier = modifier.fillMaxSize()) {
-    // Subtle slowly shifting gradient background (no blur, no particles, pure drawBehind)
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
-            .drawBehind {
-                val shiftX = size.width * (0.12f + 0.76f * bgShift)
-                val shiftY = size.height * (0.10f + 0.42f * bgShift)
-                val shiftX2 = size.width * (0.88f - 0.72f * bgShift)
-                val shiftY2 = size.height * (0.85f - 0.48f * bgShift)
-                val alpha1 = if (isDark) 0.16f else 0.12f
-                val alpha2 = if (isDark) 0.13f else 0.10f
-                drawRect(
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            glowPrimary.copy(alpha = alpha1),
-                            Color.Transparent,
-                            glowSecondary.copy(alpha = alpha2)
-                        ),
-                        start = Offset(shiftX, 0f),
-                        end = Offset(shiftX2, size.height)
-                    )
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(glowPrimary.copy(alpha = alpha1 * 0.85f), Color.Transparent),
-                        center = Offset(shiftX, shiftY),
-                        radius = size.minDimension * 0.78f
-                    ),
-                    center = Offset(shiftX, shiftY),
-                    radius = size.minDimension * 0.78f
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(glowSecondary.copy(alpha = alpha2 * 0.85f), Color.Transparent),
-                        center = Offset(shiftX2, shiftY2),
-                        radius = size.minDimension * 0.72f
-                    ),
-                    center = Offset(shiftX2, shiftY2),
-                    radius = size.minDimension * 0.72f
-                )
-            }
-            .graphicsLayer {
-                alpha = pageAlpha.value
-                translationY = pageOffsetY.value
-            },
-        contentAlignment = Alignment.TopCenter
+            .background(AboutBgBlack)
     ) {
-        LazyColumn(
-            state = listState,
+        Box(
             modifier = Modifier
-                .widthIn(max = 640.dp)
                 .fillMaxSize()
-                .nestedScroll(boundaryNestedScroll),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .drawBehind {
+                    // Extremely restrained radial glow anchored at the top behind the logo header
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                AboutAccentCyan.copy(alpha = 0.08f),
+                                AboutAccentPurple.copy(alpha = 0.05f),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.5f, size.height * 0.14f),
+                            radius = size.minDimension * 0.72f
+                        ),
+                        radius = size.minDimension * 0.72f,
+                        center = Offset(size.width * 0.5f, size.height * 0.14f)
+                    )
+                }
+                .graphicsLayer {
+                    alpha = pageAlpha.value
+                    translationY = pageOffsetY.value
+                },
+            contentAlignment = Alignment.TopCenter
         ) {
-            // Application Identity Card
-            item(key = "about_card_identity") {
-                ScrollRevealAboutItem(
-                    revealed = contentRevealed,
-                    delayMillis = 0,
-                    slideUp = true,
-                    reduceMotion = reduceMotion
-                ) {
-                    AdaptiveAboutCard(reduceMotion = reduceMotion) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxSize()
+                    .nestedScroll(boundaryNestedScroll)
+                    .testTag("about_scroll_list"),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                // 1. Brand Header
+                item(key = "about_card_identity") {
+                    AboutSectionReveal(
+                        revealed = contentRevealed,
+                        delayMillis = 0,
+                        reduceMotion = reduceMotion
+                    ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 18.dp),
+                                .padding(horizontal = 12.dp, vertical = 18.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            // 3. Floating Logo with rotating glow ring & tap bounce
                             val logoInteraction = remember { MutableInteractionSource() }
                             Box(
                                 modifier = Modifier
-                                    .size(98.dp)
+                                    .size(104.dp)
                                     .graphicsLayer {
-                                        val s = logoPopScale.value * logoTapBounce.value
+                                        val s = logoTapBounce.value
                                         scaleX = s
                                         scaleY = s
-                                        translationY = with(density) { logoFloatDp.dp.toPx() }
                                     }
                                     .clip(CircleShape)
                                     .clickable(
@@ -438,11 +336,11 @@ internal fun AboutScreenContent(
                                         performTapVibration(context, haptics)
                                         if (!reduceMotion) {
                                             scope.launch {
-                                                logoTapBounce.snapTo(0.84f)
+                                                logoTapBounce.snapTo(0.88f)
                                                 logoTapBounce.animateTo(
                                                     targetValue = 1f,
                                                     animationSpec = spring(
-                                                        dampingRatio = 0.40f,
+                                                        dampingRatio = 0.45f,
                                                         stiffness = Spring.StiffnessMedium
                                                     )
                                                 )
@@ -452,106 +350,77 @@ internal fun AboutScreenContent(
                                     .testTag("about_logo_interactive"),
                                 contentAlignment = Alignment.Center
                             ) {
-                                val ringColors = remember(glowPrimary, glowSecondary, isDark) {
-                                    listOf(
-                                        glowPrimary.copy(alpha = 0.92f),
-                                        glowSecondary.copy(alpha = 0.85f),
-                                        Color.Transparent,
-                                        glowPrimary.copy(alpha = 0.25f),
-                                        glowPrimary.copy(alpha = 0.92f)
-                                    )
-                                }
                                 Canvas(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .graphicsLayer {
                                             rotationZ = ringRotationDeg
-                                            alpha = if (animateContinuously) 0.92f else 0.55f
+                                            alpha = if (animateAmbient) 0.80f else 0.42f
                                         }
                                 ) {
-                                    val strokeWidth = 2.6.dp.toPx()
+                                    val strokeWidth = 1.8.dp.toPx()
                                     drawCircle(
-                                        brush = Brush.sweepGradient(colors = ringColors),
+                                        brush = Brush.sweepGradient(colors = AboutRingGradient),
                                         radius = (size.minDimension / 2f) - strokeWidth,
                                         style = Stroke(width = strokeWidth)
-                                    )
-                                    // Crisp subtle inner glow track without blur
-                                    drawCircle(
-                                        color = glowPrimary.copy(alpha = if (isDark) 0.22f else 0.16f),
-                                        radius = (size.minDimension / 2f) - strokeWidth * 2.2f,
-                                        style = Stroke(width = 1.dp.toPx())
                                     )
                                 }
                                 Image(
                                     painter = painterResource(id = R.drawable.ic_abir_app_logo),
                                     contentDescription = "$appName logo",
                                     contentScale = ContentScale.Fit,
-                                    modifier = Modifier.size(68.dp)
+                                    modifier = Modifier.size(74.dp)
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(14.dp))
 
-                            // 4. App name with sweeping shimmer
-                            ShimmerText(
-                                text = appName,
-                                shimmerProgress = shimmerProgress,
-                                baseColor = palette.textPrimary,
-                                highlightColor = if (isDark) glowPrimary else Color.White,
+                            Text(
+                                text = appName.uppercase(),
                                 style = MaterialTheme.typography.headlineSmall.copy(
                                     fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 0.6.sp
+                                    letterSpacing = 2.0.sp
                                 ),
+                                color = AboutTextPrimary,
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("about_app_name")
+                                modifier = Modifier.testTag("about_app_name")
                             )
 
                             Spacer(modifier = Modifier.height(6.dp))
 
-                            // 5. Directly below the app name: bold gradient tagline with shimmer (wraps cleanly)
-                            GradientShimmerTagline(
+                            Text(
                                 text = ABOUT_HERO_TAGLINE,
-                                shimmerProgress = shimmerProgress,
-                                isDark = isDark,
-                                accentColor = palette.accent,
-                                glowPrimary = glowPrimary,
-                                glowSecondary = glowSecondary,
+                                style = TextStyle(
+                                    brush = Brush.linearGradient(colors = AboutHeroGradient),
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.1.sp
+                                ),
+                                textAlign = TextAlign.Center,
+                                softWrap = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 4.dp)
+                                    .padding(horizontal = 8.dp)
                                     .testTag("about_hero_tagline")
                             )
 
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            // 9. Version number count-up ending on real BuildConfig values
-                            val displayVersion = formatCountUpVersionName(
-                                BuildConfig.VERSION_NAME,
-                                versionCountProgress.value
-                            )
-                            val displayBuildCode = if (versionCountProgress.value >= 0.999f) {
-                                BuildConfig.VERSION_CODE
-                            } else {
-                                (BuildConfig.VERSION_CODE * versionCountProgress.value)
-                                    .roundToInt()
-                                    .coerceIn(0, BuildConfig.VERSION_CODE)
-                            }
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(palette.accentContainer)
-                                    .border(0.8.dp, palette.accent.copy(alpha = 0.28f), RoundedCornerShape(8.dp))
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color.White.copy(alpha = 0.07f))
+                                    .border(0.8.dp, AboutBorderSubtle, RoundedCornerShape(999.dp))
+                                    .padding(horizontal = 12.dp, vertical = 5.dp)
                             ) {
                                 Text(
-                                    text = "v$displayVersion • Build $displayBuildCode",
+                                    text = "v${BuildConfig.VERSION_NAME} • Build ${BuildConfig.VERSION_CODE}",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = palette.accent,
+                                    color = AboutTextSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.testTag("about_version_badge")
@@ -560,74 +429,60 @@ internal fun AboutScreenContent(
 
                             Spacer(modifier = Modifier.height(12.dp))
 
-                            // 6. Description typing effect (invisible remainder reserves layout height to prevent jumping)
-                            val typedText = remember(typedCharCount, palette.textSecondary) {
-                                buildAnnotatedString {
-                                    val safeEnd = typedCharCount.coerceIn(0, ABOUT_HERO_DESCRIPTION.length)
-                                    withStyle(SpanStyle(color = palette.textSecondary)) {
-                                        append(ABOUT_HERO_DESCRIPTION.substring(0, safeEnd))
-                                    }
-                                    if (safeEnd < ABOUT_HERO_DESCRIPTION.length) {
-                                        withStyle(SpanStyle(color = Color.Transparent)) {
-                                            append(ABOUT_HERO_DESCRIPTION.substring(safeEnd))
-                                        }
-                                    }
-                                }
-                            }
                             Text(
-                                text = typedText,
+                                text = ABOUT_HERO_DESCRIPTION,
                                 style = MaterialTheme.typography.bodyMedium,
+                                color = AboutTextSecondary,
                                 textAlign = TextAlign.Center,
-                                lineHeight = 20.sp,
+                                lineHeight = 21.sp,
                                 modifier = Modifier
-                                    .fillMaxWidth()
+                                    .widthIn(max = 420.dp)
                                     .testTag("about_hero_description")
                             )
                         }
                     }
                 }
-            }
 
-            // About The Application + Supported Features Grid
-            item(key = "about_card_features") {
-                ScrollRevealAboutItem(
-                    revealed = contentRevealed,
-                    delayMillis = 110,
-                    slideUp = true,
-                    reduceMotion = reduceMotion
-                ) {
-                    AdaptiveAboutCard(reduceMotion = reduceMotion) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            SectionHeaderLabel("ABOUT THE APPLICATION")
-                            Text(
-                                text = "ABIR PLAYER brings your local music collection, HD video library, IPTV channels, and live network streams together inside one fast, distraction-free player with Media3 ExoPlayer and FFmpeg decoding.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = palette.textSecondary,
-                                lineHeight = 20.sp
-                            )
+                // 2. About Application & Implemented Features
+                item(key = "about_card_features") {
+                    AboutSectionReveal(
+                        revealed = contentRevealed,
+                        delayMillis = 90,
+                        reduceMotion = reduceMotion
+                    ) {
+                        AboutDarkCard {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                AboutSectionLabel("ABOUT APPLICATION")
+                                Text(
+                                    text = "ABIR PLAYER unites your local music library, HD videos, network streams, IPTV channels, and M3U playlists inside one fast, dark-first media player powered by Media3 ExoPlayer and FFmpeg decoding.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = AboutTextSecondary,
+                                    lineHeight = 21.sp
+                                )
 
-                            Spacer(modifier = Modifier.height(2.dp))
-                            SectionHeaderLabel("SUPPORTED FEATURES")
+                                Spacer(modifier = Modifier.height(2.dp))
+                                AboutSectionLabel("IMPLEMENTED FEATURES")
 
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                IMPLEMENTED_FEATURES.chunked(2).forEach { pair ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        pair.forEach { feature ->
-                                            FeatureGridTile(
-                                                feature = feature,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                        }
-                                        if (pair.size == 1) {
-                                            Spacer(modifier = Modifier.weight(1f))
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    IMPLEMENTED_FEATURES.chunked(2).forEach { pair ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            pair.forEach { feature ->
+                                                AboutFeatureTile(
+                                                    feature = feature,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                            if (pair.size == 1) {
+                                                Spacer(modifier = Modifier.weight(1f))
+                                            }
                                         }
                                     }
                                 }
@@ -635,343 +490,310 @@ internal fun AboutScreenContent(
                         }
                     }
                 }
-            }
 
-            // Founder & Owner Profile + Social Connections + Personal Signature
-            item(key = "about_card_founder") {
-                ScrollRevealAboutItem(
-                    revealed = contentRevealed,
-                    delayMillis = 200,
-                    slideUp = true,
-                    reduceMotion = reduceMotion
-                ) {
-                    AdaptiveAboutCard(reduceMotion = reduceMotion) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            SectionHeaderLabel("FOUNDER & OWNER")
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
+                // 3. Developer Section (existing photo, name, role, bio, signature, links)
+                item(key = "about_card_founder") {
+                    AboutSectionReveal(
+                        revealed = reduceMotion || (contentRevealed && revealedCards["about_card_founder"] == true),
+                        delayMillis = 120,
+                        reduceMotion = reduceMotion
+                    ) {
+                        AboutDarkCard {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.creator_abir_avatar),
-                                    contentDescription = "Profile photo of Abir Sarker",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(64.dp)
-                                        .clip(CircleShape)
-                                        .border(1.4.dp, palette.accent.copy(alpha = 0.45f), CircleShape)
-                                )
-                                Spacer(modifier = Modifier.width(14.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Abir Sarker",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = palette.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = "Founder, Owner & Developer",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = palette.accent,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = "Creator of ABIR PLAYER.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = palette.textSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
+                                AboutSectionLabel("DEVELOPER")
 
-                            AdaptiveDivider()
-
-                            // Social Connections (preserved Facebook & Gmail contact actions)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    SectionHeaderLabel("CONNECT")
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = "Facebook & Gmail",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = palette.textSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    CircularSocialIconButton(
-                                        icon = AbirIcons.Facebook,
-                                        contentDescription = "Open creator Facebook profile",
-                                        testTag = "about_creator_facebook",
-                                        reduceMotion = reduceMotion,
-                                        onClick = {
-                                            performTapVibration(context, haptics)
-                                            openCreatorFacebookProfile(context)
-                                        }
-                                    )
-                                    CircularSocialIconButton(
-                                        icon = AbirIcons.Gmail,
-                                        contentDescription = "Send email to creator",
-                                        testTag = "about_creator_gmail",
-                                        reduceMotion = reduceMotion,
-                                        onClick = {
-                                            performTapVibration(context, haptics)
-                                            openCreatorEmailCompose(context)
-                                        }
-                                    )
-                                }
-                            }
-
-                            AdaptiveDivider()
-
-                            // Personal Signature (exact original asset, aspect-ratio preserved & crisp in Light/Dark Mode)
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                SectionHeaderLabel("PERSONAL SIGNATURE")
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(if (palette.isDark) Color(0xFF000000) else Color(0xFFFFFFFF))
-                                        .border(0.9.dp, palette.glassBorder, RoundedCornerShape(14.dp))
-                                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
                                     Image(
-                                        painter = painterResource(id = R.drawable.creator_abir_signature),
-                                        contentDescription = "Handwritten personal signature of Abir Sarker",
-                                        contentScale = ContentScale.Fit,
-                                        colorFilter = if (palette.isDark) null else SignatureLightInvertFilter,
+                                        painter = painterResource(id = R.drawable.creator_abir_avatar),
+                                        contentDescription = "Profile photo of Abir Sarker",
+                                        contentScale = ContentScale.Crop,
                                         modifier = Modifier
-                                            .fillMaxWidth(0.62f)
-                                            .aspectRatio(SIGNATURE_ASPECT_RATIO)
-                                            .testTag("about_personal_signature")
+                                            .size(64.dp)
+                                            .clip(CircleShape)
+                                            .border(
+                                                width = 1.4.dp,
+                                                brush = Brush.linearGradient(colors = AboutHeroGradient),
+                                                shape = CircleShape
+                                            )
                                     )
+                                    Spacer(modifier = Modifier.width(14.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Abir Sarker",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = AboutTextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = "Founder, Owner & Developer",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = AboutAccentCyan.copy(alpha = 0.90f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = "Creator of ABIR PLAYER.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = AboutTextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                AboutFullDivider()
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        AboutSectionLabel("CONNECT")
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = "Facebook & Gmail",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = AboutTextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        AboutSocialButton(
+                                            icon = AbirIcons.Facebook,
+                                            contentDescription = "Open creator Facebook profile",
+                                            testTag = "about_creator_facebook",
+                                            reduceMotion = reduceMotion,
+                                            onClick = {
+                                                performTapVibration(context, haptics)
+                                                openCreatorFacebookProfile(context)
+                                            }
+                                        )
+                                        AboutSocialButton(
+                                            icon = AbirIcons.Gmail,
+                                            contentDescription = "Send email to creator",
+                                            testTag = "about_creator_gmail",
+                                            reduceMotion = reduceMotion,
+                                            onClick = {
+                                                performTapVibration(context, haptics)
+                                                openCreatorEmailCompose(context)
+                                            }
+                                        )
+                                    }
+                                }
+
+                                AboutFullDivider()
+
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    AboutSectionLabel("SIGNATURE")
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(AboutBgBlack)
+                                            .border(0.8.dp, AboutBorderSubtle, RoundedCornerShape(14.dp))
+                                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Image(
+                                            painter = painterResource(id = R.drawable.creator_abir_signature),
+                                            contentDescription = "Handwritten personal signature of Abir Sarker",
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier
+                                                .fillMaxWidth(0.60f)
+                                                .aspectRatio(SIGNATURE_ASPECT_RATIO)
+                                                .testTag("about_personal_signature")
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            // Technical Information Card (fades in when scrolled into view)
-            item(key = "about_card_technical") {
-                ScrollRevealAboutItem(
-                    revealed = reduceMotion || (contentRevealed && revealedCards["about_card_technical"] == true),
-                    delayMillis = 0,
-                    slideUp = false,
-                    reduceMotion = reduceMotion
-                ) {
-                    AdaptiveAboutCard(reduceMotion = reduceMotion) {
+                // 4. Application Details
+                item(key = "about_card_technical") {
+                    AboutSectionReveal(
+                        revealed = reduceMotion || (contentRevealed && revealedCards["about_card_technical"] == true),
+                        delayMillis = 0,
+                        reduceMotion = reduceMotion
+                    ) {
+                        AboutDarkCard {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 14.dp)
+                            ) {
+                                Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                                    AboutSectionLabel("APPLICATION DETAILS")
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                AboutInfoRow(label = "App Version", value = "v${BuildConfig.VERSION_NAME}")
+                                AboutInsetDivider()
+                                AboutInfoRow(label = "Build Number", value = BuildConfig.VERSION_CODE.toString())
+                                AboutInsetDivider()
+                                AboutInfoRow(label = "Package Name", value = BuildConfig.APPLICATION_ID)
+                                AboutInsetDivider()
+                                AboutInfoRow(
+                                    label = "Media Engine",
+                                    value = "Media3 ExoPlayer & FFmpeg (${settings.defaultNetworkEngine.label})"
+                                )
+                                AboutInsetDivider()
+                                AboutInfoRow(label = "Copyright", value = "© 2026 Abir Sarker")
+                            }
+                        }
+                    }
+                }
+
+                // 5. Additional Information (all functional)
+                item(key = "about_card_links") {
+                    AboutSectionReveal(
+                        revealed = reduceMotion || (contentRevealed && revealedCards["about_card_links"] == true),
+                        delayMillis = 0,
+                        reduceMotion = reduceMotion
+                    ) {
+                        AboutDarkCard {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)
+                                ) {
+                                    AboutSectionLabel("ADDITIONAL INFORMATION")
+                                }
+                                AboutActionRow(
+                                    icon = AbirIcons.Security,
+                                    title = "Privacy Policy",
+                                    testTag = "about_link_privacy",
+                                    onClick = {
+                                        performTapVibration(context, haptics)
+                                        activeLegalTopic = AboutLegalTopic.PRIVACY_POLICY
+                                    }
+                                )
+                                AboutInsetDivider()
+                                AboutActionRow(
+                                    icon = AbirIcons.InfoOutline,
+                                    title = "Terms & Conditions",
+                                    testTag = "about_link_terms",
+                                    onClick = {
+                                        performTapVibration(context, haptics)
+                                        activeLegalTopic = AboutLegalTopic.TERMS
+                                    }
+                                )
+                                AboutInsetDivider()
+                                AboutActionRow(
+                                    icon = AbirIcons.Info,
+                                    title = "Open Source Licenses",
+                                    testTag = "about_link_licenses",
+                                    onClick = {
+                                        performTapVibration(context, haptics)
+                                        activeLegalTopic = AboutLegalTopic.OPEN_SOURCE
+                                    }
+                                )
+                                AboutInsetDivider()
+                                AboutActionRow(
+                                    icon = AbirIcons.Gmail,
+                                    title = "Contact Developer",
+                                    subtitle = CREATOR_EMAIL_ADDRESS,
+                                    testTag = "about_link_contact",
+                                    onClick = {
+                                        performTapVibration(context, haptics)
+                                        openCreatorEmailCompose(context)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Footer
+                item(key = "about_card_footer") {
+                    AboutSectionReveal(
+                        revealed = reduceMotion || (contentRevealed && revealedCards["about_card_footer"] == true),
+                        delayMillis = 0,
+                        reduceMotion = reduceMotion
+                    ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 14.dp)
+                                .padding(top = 6.dp, bottom = 26.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                                SectionHeaderLabel("TECHNICAL INFORMATION")
-                            }
-                            Spacer(modifier = Modifier.height(6.dp))
-
-                            TechnicalInfoRow(
-                                label = "Application Name",
-                                value = appName
+                            Text(
+                                text = "ABIR PLAYER",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = AboutTextPrimary,
+                                letterSpacing = 1.6.sp,
+                                textAlign = TextAlign.Center
                             )
-                            AdaptiveRowDivider()
-                            TechnicalInfoRow(
-                                label = "Installed Version",
-                                value = "v${BuildConfig.VERSION_NAME}"
+                            Text(
+                                text = "Designed & Developed by Abir Sarker",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AboutTextSecondary,
+                                textAlign = TextAlign.Center
                             )
-                            AdaptiveRowDivider()
-                            TechnicalInfoRow(
-                                label = "Build Number",
-                                value = BuildConfig.VERSION_CODE.toString()
-                            )
-                            AdaptiveRowDivider()
-                            TechnicalInfoRow(
-                                label = "UI Theme",
-                                value = "${settings.themeMode.label} • ${settings.backgroundPreset.label}"
-                            )
-                            AdaptiveRowDivider()
-                            TechnicalInfoRow(
-                                label = "Media Engine",
-                                value = "Media3 ExoPlayer & FFmpeg (${settings.defaultNetworkEngine.label})"
-                            )
-                            AdaptiveRowDivider()
-                            TechnicalInfoRow(
-                                label = "Supported Media Features",
-                                value = "Music, Video, IPTV, M3U, Xtream, Streams, Offline"
+                            Text(
+                                text = "© 2026 All Rights Reserved.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AboutTextMuted,
+                                textAlign = TextAlign.Center
                             )
                         }
-                    }
-                }
-            }
-
-            // Copyright Footer (fades in when scrolled into view)
-            item(key = "about_card_footer") {
-                ScrollRevealAboutItem(
-                    revealed = reduceMotion || (contentRevealed && revealedCards["about_card_footer"] == true),
-                    delayMillis = 40,
-                    slideUp = false,
-                    reduceMotion = reduceMotion
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp, bottom = 20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Text(
-                            text = "ABIR PLAYER",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.textPrimary,
-                            letterSpacing = 1.2.sp,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            text = "Designed & Developed by Abir Sarker",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = palette.textSecondary,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            text = "© 2026 All Rights Reserved.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = palette.textMuted,
-                            textAlign = TextAlign.Center
-                        )
                     }
                 }
             }
         }
-    }
 
-    if (!introFinished) {
-        AboutLogoIntro(
-            isDark = isDark,
-            onRevealContent = { contentRevealed = true },
-            onFinished = { introFinished = true }
-        )
-    }
-    }
-}
-
-@Composable
-private fun ShimmerText(
-    text: String,
-    shimmerProgress: Float,
-    baseColor: Color,
-    highlightColor: Color,
-    style: TextStyle,
-    textAlign: TextAlign,
-    modifier: Modifier = Modifier,
-    maxLines: Int = Int.MAX_VALUE,
-    overflow: TextOverflow = TextOverflow.Clip
-) {
-    var widthPx by remember { mutableFloatStateOf(1f) }
-    val resolvedStyle = if (shimmerProgress >= 0f && widthPx > 1f) {
-        val band = (widthPx * 0.42f).coerceAtLeast(80f)
-        val startX = -band + shimmerProgress * (widthPx + band * 2f)
-        style.copy(
-            brush = Brush.linearGradient(
-                colors = listOf(baseColor, baseColor, highlightColor, baseColor, baseColor),
-                start = Offset(startX, 0f),
-                end = Offset(startX + band, 0f)
+        // Standalone fallback intro (used when AboutScreenContent is invoked directly without SettingsScreen)
+        if (showStandaloneIntro) {
+            AboutLogoIntro(
+                onRevealContent = { localContentRevealed = true },
+                onFinished = { localIntroFinished = true }
             )
-        )
-    } else {
-        style.copy(color = baseColor)
+        }
+
+        activeLegalTopic?.let { topic ->
+            AboutLegalDialog(
+                topic = topic,
+                onDismiss = { activeLegalTopic = null },
+                onContactDeveloper = { openCreatorEmailCompose(context) }
+            )
+        }
     }
-    Text(
-        text = text,
-        style = resolvedStyle,
-        textAlign = textAlign,
-        maxLines = maxLines,
-        overflow = overflow,
-        modifier = modifier.onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
-    )
 }
 
 @Composable
-private fun GradientShimmerTagline(
-    text: String,
-    shimmerProgress: Float,
-    isDark: Boolean,
-    accentColor: Color,
-    glowPrimary: Color,
-    glowSecondary: Color,
-    modifier: Modifier = Modifier
-) {
-    var widthPx by remember { mutableFloatStateOf(1f) }
-    val startColor = if (isDark) glowPrimary else Color(0xFF283593)
-    val midColor = if (isDark) glowSecondary else accentColor.takeIf {
-        0.299f * it.red + 0.587f * it.green + 0.114f * it.blue < 0.72f
-    } ?: Color(0xFF00897B)
-    val endColor = if (isDark) Color(0xFFFF7BD5) else Color(0xFF6A1B9A)
-    val shimmerHighlight = if (isDark) Color.White else Color(0xFF80DEEA)
-
-    val gradientBrush = if (shimmerProgress >= 0f && widthPx > 1f) {
-        val sweepOffset = -widthPx * 0.4f + shimmerProgress * (widthPx * 1.8f)
-        Brush.linearGradient(
-            colors = listOf(startColor, midColor, shimmerHighlight, endColor, startColor),
-            start = Offset(sweepOffset, 0f),
-            end = Offset(sweepOffset + widthPx * 0.9f, 40f)
-        )
-    } else {
-        Brush.linearGradient(
-            colors = listOf(startColor, midColor, endColor)
-        )
-    }
-
-    Text(
-        text = text,
-        style = TextStyle(
-            brush = gradientBrush,
-            fontSize = 18.sp,
-            lineHeight = 23.sp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 0.8.sp
-        ),
-        textAlign = TextAlign.Center,
-        softWrap = true,
-        modifier = modifier.onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
-    )
-}
-
-@Composable
-private fun ScrollRevealAboutItem(
+private fun AboutSectionReveal(
     revealed: Boolean,
     delayMillis: Int,
-    slideUp: Boolean,
     reduceMotion: Boolean,
     content: @Composable () -> Unit
 ) {
-    val startOffsetPx = with(LocalDensity.current) { if (slideUp) 22.dp.toPx() else 0f }
+    val startOffsetPx = with(LocalDensity.current) { 16.dp.toPx() }
     val alphaAnim = remember { Animatable(if (reduceMotion) 1f else 0f) }
     val offsetAnim = remember { Animatable(if (reduceMotion) 0f else startOffsetPx) }
 
@@ -979,17 +801,15 @@ private fun ScrollRevealAboutItem(
         if (reduceMotion) {
             alphaAnim.snapTo(1f)
             offsetAnim.snapTo(0f)
-        } else if (revealed) {
+        } else if (revealed && alphaAnim.value < 0.99f) {
             if (delayMillis > 0 && alphaAnim.value < 0.05f) {
                 delay(delayMillis.toLong())
             }
             launch {
-                alphaAnim.animateTo(1f, tween(durationMillis = 340, easing = FastOutSlowInEasing))
+                alphaAnim.animateTo(1f, tween(durationMillis = 360, easing = FastOutSlowInEasing))
             }
-            if (slideUp) {
-                launch {
-                    offsetAnim.animateTo(0f, tween(durationMillis = 360, easing = FastOutSlowInEasing))
-                }
+            launch {
+                offsetAnim.animateTo(0f, tween(durationMillis = 380, easing = FastOutSlowInEasing))
             }
         }
     }
@@ -1026,90 +846,60 @@ private fun Modifier.aboutPressScale(
     }
 }
 
-private fun Modifier.aboutCardPressEffect(
-    reduceMotion: Boolean,
-    pressedScale: Float = 0.975f
-): Modifier = composed {
-    var isPressed by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed && !reduceMotion) pressedScale else 1f,
-        animationSpec = if (reduceMotion) snap() else spring(
-            dampingRatio = 0.62f,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "aboutCardPressScale"
-    )
-    pointerInput(reduceMotion) {
-        if (reduceMotion) return@pointerInput
-        awaitEachGesture {
-            awaitFirstDown(requireUnconsumed = true)
-            isPressed = true
-            try {
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Final)
-                    if (event.changes.all { !it.pressed }) break
-                    if (event.changes.any { it.isConsumed && it.positionChanged() }) break
-                }
-            } finally {
-                isPressed = false
-            }
-        }
-    }.graphicsLayer {
-        scaleX = scale
-        scaleY = scale
-    }
-}
-
 @Composable
-private fun AdaptiveAboutCard(
-    reduceMotion: Boolean,
+private fun AboutDarkCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val palette = LocalAbirPalette.current
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(22.dp)
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .aboutCardPressEffect(reduceMotion = reduceMotion, pressedScale = 0.975f)
             .clip(shape)
-            .background(palette.glassSurface)
-            .border(1.dp, palette.glassBorder, shape),
+            .background(AboutCardSurface)
+            .border(
+                width = 0.9.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.12f),
+                        Color.White.copy(alpha = 0.04f)
+                    )
+                ),
+                shape = shape
+            ),
         content = content
     )
 }
 
 @Composable
-private fun SectionHeaderLabel(text: String) {
-    val palette = LocalAbirPalette.current
+private fun AboutSectionLabel(text: String) {
     Text(
         text = text,
-        style = MaterialTheme.typography.labelMedium,
+        style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.SemiBold,
-        letterSpacing = 1.2.sp,
-        color = palette.textMuted
+        letterSpacing = 1.4.sp,
+        color = AboutTextMuted
     )
 }
 
 @Composable
-private fun FeatureGridTile(
+private fun AboutFeatureTile(
     feature: AboutFeatureSpec,
     modifier: Modifier = Modifier
 ) {
-    val palette = LocalAbirPalette.current
     val shape = RoundedCornerShape(14.dp)
     Row(
         modifier = modifier
             .clip(shape)
-            .background(if (palette.isDark) palette.glassSurfaceElevated else palette.secondaryBackground.copy(alpha = 0.72f))
-            .border(0.85.dp, palette.glassBorder, shape)
+            .background(AboutTileSurface)
+            .border(0.8.dp, AboutBorderSubtle, shape)
             .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = feature.icon,
             contentDescription = null,
-            tint = palette.accent,
+            tint = AboutAccentCyan.copy(alpha = 0.90f),
             modifier = Modifier.size(18.dp)
         )
         Spacer(modifier = Modifier.width(9.dp))
@@ -1117,7 +907,7 @@ private fun FeatureGridTile(
             text = feature.title,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Medium,
-            color = palette.textPrimary,
+            color = AboutTextPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -1125,25 +915,24 @@ private fun FeatureGridTile(
 }
 
 @Composable
-private fun CircularSocialIconButton(
+private fun AboutSocialButton(
     icon: ImageVector,
     contentDescription: String,
     testTag: String,
     reduceMotion: Boolean,
     onClick: () -> Unit
 ) {
-    val palette = LocalAbirPalette.current
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
             .size(48.dp)
             .aboutPressScale(interaction, reduceMotion = reduceMotion, pressedScale = 0.90f)
             .clip(CircleShape)
-            .background(if (palette.isDark) palette.glassSurfaceElevated else palette.secondaryBackground)
-            .border(0.95.dp, palette.glassBorder, CircleShape)
+            .background(AboutTileSurface)
+            .border(0.9.dp, AboutBorderSubtle, CircleShape)
             .clickable(
                 interactionSource = interaction,
-                indication = androidx.compose.material3.ripple(),
+                indication = androidx.compose.material3.ripple(color = Color.White),
                 role = Role.Button,
                 onClick = onClick
             )
@@ -1153,58 +942,111 @@ private fun CircularSocialIconButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = palette.accent,
-            modifier = Modifier.size(21.dp)
+            tint = AboutTextPrimary,
+            modifier = Modifier.size(20.dp)
         )
     }
 }
 
 @Composable
-private fun TechnicalInfoRow(
+private fun AboutInfoRow(
     label: String,
     value: String
 ) {
-    val palette = LocalAbirPalette.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 18.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.Top
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
-            color = palette.textSecondary,
-            modifier = Modifier.weight(0.44f)
+            color = AboutTextSecondary,
+            modifier = Modifier.weight(0.42f)
         )
         Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
-            color = palette.textPrimary,
+            color = AboutTextPrimary,
             textAlign = TextAlign.End,
-            modifier = Modifier.weight(0.56f)
+            modifier = Modifier.weight(0.58f)
         )
     }
 }
 
 @Composable
-private fun AdaptiveDivider() {
-    val palette = LocalAbirPalette.current
-    HorizontalDivider(
-        thickness = 0.7.dp,
-        color = palette.divider
-    )
+private fun AboutActionRow(
+    icon: ImageVector,
+    title: String,
+    testTag: String,
+    onClick: () -> Unit,
+    subtitle: String? = null
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 54.dp)
+            .clickable(
+                interactionSource = interaction,
+                indication = androidx.compose.material3.ripple(color = Color.White),
+                role = Role.Button,
+                onClick = onClick
+            )
+            .padding(horizontal = 18.dp, vertical = 12.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = AboutAccentCyan.copy(alpha = 0.85f),
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = AboutTextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(1.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AboutTextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Icon(
+            imageVector = AbirIcons.ChevronRight,
+            contentDescription = null,
+            tint = AboutTextMuted,
+            modifier = Modifier.size(18.dp)
+        )
+    }
 }
 
 @Composable
-private fun AdaptiveRowDivider() {
-    val palette = LocalAbirPalette.current
+private fun AboutFullDivider() {
+    HorizontalDivider(thickness = 0.7.dp, color = AboutDividerSubtle)
+}
+
+@Composable
+private fun AboutInsetDivider() {
     HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 16.dp),
+        modifier = Modifier.padding(horizontal = 18.dp),
         thickness = 0.65.dp,
-        color = palette.divider
+        color = AboutDividerSubtle
     )
 }

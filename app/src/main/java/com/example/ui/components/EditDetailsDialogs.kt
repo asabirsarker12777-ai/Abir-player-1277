@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -44,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -75,19 +77,25 @@ private fun GlassEditorDialogShell(
     val palette = LocalAbirPalette.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
+    val reduceMotion = rememberReduceMotionEnabled()
 
     TrackGlassOverlayBackdrop()
 
-    val scaleAnim = remember { Animatable(0.90f) }
-    val alphaAnim = remember { Animatable(0f) }
+    val scaleAnim = remember { Animatable(if (reduceMotion) 1f else 0.91f) }
+    val alphaAnim = remember { Animatable(if (reduceMotion) 1f else 0f) }
 
-    LaunchedEffect(title) {
-        launch { alphaAnim.animateTo(1f, tween(170)) }
-        launch {
-            scaleAnim.animateTo(
-                1f,
-                spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMedium)
-            )
+    LaunchedEffect(title, reduceMotion) {
+        if (reduceMotion) {
+            alphaAnim.snapTo(1f)
+            scaleAnim.snapTo(1f)
+        } else {
+            launch { alphaAnim.animateTo(1f, tween(170, easing = FastOutSlowInEasing)) }
+            launch {
+                scaleAnim.animateTo(
+                    1f,
+                    spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMedium)
+                )
+            }
         }
     }
 
@@ -95,10 +103,11 @@ private fun GlassEditorDialogShell(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        EnableNativeDialogBlur(blurRadiusDp = 14.dp)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = (if (palette.isDark) 0.38f else 0.22f) * alphaAnim.value))
+                .background(Color.Black.copy(alpha = (if (palette.isDark) 0.40f else 0.24f) * alphaAnim.value))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -117,25 +126,33 @@ private fun GlassEditorDialogShell(
                         scaleY = scaleAnim.value
                         alpha = alphaAnim.value
                     }
+                    .shadow(
+                        elevation = if (palette.isDark) 22.dp else 16.dp,
+                        shape = shape,
+                        ambientColor = Color.Black.copy(alpha = if (palette.isDark) 0.55f else 0.18f),
+                        spotColor = Color.Black.copy(alpha = if (palette.isDark) 0.50f else 0.14f)
+                    )
                     .clip(shape)
                     .background(
                         Brush.verticalGradient(
                             if (palette.isDark) {
-                                listOf(Color(0xD9202029), Color(0xD4121218))
+                                listOf(Color(0xD6222633), Color(0xCE12141C))
                             } else {
                                 listOf(
-                                    palette.glassSurfaceElevated.copy(alpha = 0.94f),
-                                    palette.glassSurface.copy(alpha = 0.90f)
+                                    Color.White.copy(alpha = 0.94f),
+                                    palette.glassSurface.copy(alpha = 0.86f)
                                 )
                             }
                         )
                     )
+                    .liquidGlassTopSheen(cornerRadius = 30.dp, alpha = if (palette.isDark) 0.34f else 0.95f, strokeWidth = 1.dp)
                     .border(
                         1.1.dp,
                         Brush.linearGradient(
                             listOf(
-                                Color.White.copy(alpha = if (palette.isDark) 0.34f else 0.85f),
-                                palette.glassBorder
+                                Color.White.copy(alpha = if (palette.isDark) 0.42f else 0.95f),
+                                palette.glassBorder,
+                                Color.White.copy(alpha = if (palette.isDark) 0.12f else 0.45f)
                             )
                         ),
                         shape

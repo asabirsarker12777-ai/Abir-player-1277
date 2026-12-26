@@ -9,6 +9,9 @@ import android.media.audiofx.Equalizer
 import android.net.Uri
 import android.os.Bundle
 import androidx.annotation.OptIn
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Player
@@ -31,13 +34,22 @@ import com.example.data.mediastore.loadAudioArtworkBitmap
 import com.example.data.network.NetworkHttpClient
 import com.example.model.EqualizerBandUi
 import com.example.model.EqualizerUiState
+import com.example.data.preferences.UserPreferencesRepository
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
+import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 class PlaybackService : MediaSessionService() {
 
@@ -48,6 +60,13 @@ class PlaybackService : MediaSessionService() {
     private var eqEnabledPref: Boolean = false
     private var eqPendingBandLevels: MutableMap<Int, Short> = mutableMapOf()
     private var eqPendingPreset: Int? = null
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var dynamicIslandEnabledCache = true
+    private var latestPlayerSettings = com.example.data.preferences.PlayerSettings()
+    private var settingsLoaded = false
+    private var lastDynamicIslandTrackKey = ""
+    private var dynamicIslandTrackSeq = 0
+    private var appLifecycleObserver: LifecycleEventObserver? = null
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -67,10 +86,61 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .build()
         exoPlayer = player
+        activePlayerRef = WeakReference(player)
+
+        val prefs = UserPreferencesRepository(this)
+        serviceScope.launch {
+            prefs.settingsFlow.collect { latest ->
+                latestPlayerSettings = latest
+                settingsLoaded = true
+                val prevEnabled = dynamicIslandEnabledCache
+                dynamicIslandEnabledCache = latest.dynamicIslandEnabled
+                if (latest.dynamicIslandEnabled && player.mediaItemCount > 0 && !prevEnabled) {
+                    publishDynamicIslandState(player, triggerService = true)
+                } else if (!latest.dynamicIslandEnabled && prevEnabled) {
+                    DynamicIslandService.stop(this@PlaybackService)
+                }
+            }
+        }
+
+        val lifecycleObs = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && dynamicIslandEnabledCache && player.mediaItemCount > 0) {
+                publishDynamicIslandState(player, triggerService = true)
+            }
+        }
+        appLifecycleObserver = lifecycleObs
+        ProcessLifecycleOwner.get().lifecycle.addObserver(lifecycleObs)
 
         player.addListener(object : Player.Listener {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 initEqualizerForSession(audioSessionId)
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                publishDynamicIslandState(player, triggerService = true)
+                if (settingsLoaded &&
+                    isPlaying &&
+                    !ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                ) {
+                    val nowMs = System.currentTimeMillis()
+                    if (IslandSetupPrompter.maybePostBackgroundNotification(this@PlaybackService, latestPlayerSettings, nowMs)) {
+                        serviceScope.launch {
+                            runCatching { prefs.setDynamicIslandLastNotifMs(nowMs) }
+                        }
+                    }
+                }
+            }
+
+            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                publishDynamicIslandState(player, triggerService = true)
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                publishDynamicIslandState(player, triggerService = true)
+            }
+
+            override fun onMediaMetadataChanged(mediaMetadata: androidx.media3.common.MediaMetadata) {
+                publishDynamicIslandState(player, triggerService = false)
             }
         })
         if (player.audioSessionId != C.AUDIO_SESSION_ID_UNSET && player.audioSessionId != 0) {
@@ -257,7 +327,53 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    private fun publishDynamicIslandState(player: ExoPlayer, triggerService: Boolean) {
+        val hasMedia = player.mediaItemCount > 0 &&
+            player.playbackState != Player.STATE_IDLE &&
+            player.playbackState != Player.STATE_ENDED
+        val item = if (hasMedia) player.currentMediaItem else null
+        val metadata = item?.mediaMetadata
+        val isBgVideo = metadata?.extras?.getBoolean("isBackgroundVideo", false) == true
+        val trackKey = item?.mediaId?.takeIf { it.isNotBlank() }
+            ?: item?.localConfiguration?.uri?.toString()
+            ?: ""
+        if (hasMedia && !isBgVideo && trackKey.isNotEmpty() && trackKey != lastDynamicIslandTrackKey) {
+            lastDynamicIslandTrackKey = trackKey
+            dynamicIslandTrackSeq += 1
+        } else if (!hasMedia) {
+            lastDynamicIslandTrackKey = ""
+        }
+        val artwork = metadata?.artworkUri?.toString()
+            ?: metadata?.extras?.getString("artworkUri")?.takeIf { it.isNotBlank() }
+        val duration = player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
+        val position = player.currentPosition.coerceAtLeast(0L)
+
+        _dynamicIslandPlaybackFlow.value = DynamicIslandPlaybackState(
+            trackKey = trackKey,
+            title = metadata?.title?.toString().orEmpty(),
+            artist = metadata?.artist?.toString().orEmpty(),
+            artworkUri = artwork,
+            isPlaying = player.isPlaying && hasMedia,
+            hasActiveMedia = hasMedia,
+            isBackgroundVideo = isBgVideo,
+            positionMs = position,
+            durationMs = duration,
+            trackChangeSeq = dynamicIslandTrackSeq
+        )
+
+        if (triggerService && dynamicIslandEnabledCache && hasMedia && !isBgVideo) {
+            DynamicIslandService.startOrSync(this)
+        }
+    }
+
     override fun onDestroy() {
+        appLifecycleObserver?.let {
+            runCatching { ProcessLifecycleOwner.get().lifecycle.removeObserver(it) }
+        }
+        appLifecycleObserver = null
+        serviceScope.cancel()
+        activePlayerRef = null
+        _dynamicIslandPlaybackFlow.value = DynamicIslandPlaybackState()
         runCatching { equalizer?.release() }
         equalizer = null
         _equalizerState.value = EqualizerUiState(isSupported = false)
@@ -287,6 +403,50 @@ class PlaybackService : MediaSessionService() {
 
         private val _audioSessionIdFlow = MutableStateFlow(0)
         val audioSessionIdFlow: StateFlow<Int> = _audioSessionIdFlow.asStateFlow()
+
+        private val _dynamicIslandPlaybackFlow = MutableStateFlow(DynamicIslandPlaybackState())
+        val dynamicIslandPlaybackFlow: StateFlow<DynamicIslandPlaybackState> = _dynamicIslandPlaybackFlow.asStateFlow()
+
+        @Volatile
+        private var activePlayerRef: WeakReference<ExoPlayer>? = null
+
+        fun readCurrentPositionMs(): Long =
+            activePlayerRef?.get()?.currentPosition?.coerceAtLeast(0L) ?: 0L
+
+        fun dispatchPlayPause() {
+            val p = activePlayerRef?.get() ?: return
+            if (p.isPlaying) {
+                p.pause()
+            } else {
+                p.play()
+            }
+        }
+
+        fun dispatchNext() {
+            val p = activePlayerRef?.get() ?: return
+            if (p.hasNextMediaItem()) {
+                p.seekToNextMediaItem()
+            } else if (p.mediaItemCount > 0) {
+                p.seekToDefaultPosition(0)
+            }
+        }
+
+        fun dispatchPrevious() {
+            val p = activePlayerRef?.get() ?: return
+            if (p.currentPosition > 3500L) {
+                p.seekTo(0L)
+            } else if (p.hasPreviousMediaItem()) {
+                p.seekToPreviousMediaItem()
+            } else {
+                p.seekTo(0L)
+            }
+        }
+
+        fun dispatchSeekTo(positionMs: Long) {
+            val p = activePlayerRef?.get() ?: return
+            val max = p.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: Long.MAX_VALUE
+            p.seekTo(positionMs.coerceIn(0L, max))
+        }
     }
 
     @OptIn(UnstableApi::class)

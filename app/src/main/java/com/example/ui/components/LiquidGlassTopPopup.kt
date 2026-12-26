@@ -69,6 +69,7 @@ fun LiquidGlassTopPopup(
     val palette = LocalAbirPalette.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
+    val reduceMotion = rememberReduceMotionEnabled()
 
     Box(
         modifier = modifier
@@ -79,7 +80,7 @@ fun LiquidGlassTopPopup(
     ) {
         AnimatedVisibility(
             visible = popupState != null,
-            enter = slideInVertically(
+            enter = if (reduceMotion) fadeIn(tween(0)) else slideInVertically(
                 animationSpec = spring(
                     dampingRatio = 0.72f,
                     stiffness = Spring.StiffnessMediumLow
@@ -92,7 +93,7 @@ fun LiquidGlassTopPopup(
                     stiffness = Spring.StiffnessMedium
                 )
             ),
-            exit = slideOutVertically(
+            exit = if (reduceMotion) fadeOut(tween(0)) else slideOutVertically(
                 animationSpec = spring(
                     dampingRatio = 0.90f,
                     stiffness = Spring.StiffnessMedium
@@ -105,23 +106,23 @@ fun LiquidGlassTopPopup(
             val pillBrush = if (palette.isDark) {
                 Brush.verticalGradient(
                     listOf(
-                        Color(0xF01C1D24),
-                        Color(0xF2101116)
+                        Color(0xDE242834),
+                        Color(0xE8101219)
                     )
                 )
             } else {
                 Brush.verticalGradient(
                     listOf(
-                        Color(0xFAFFFFFF),
-                        Color(0xF2EEF2F9)
+                        Color(0xF5FFFFFF),
+                        Color(0xE6EEF0F8)
                     )
                 )
             }
             val borderBrush = Brush.verticalGradient(
                 listOf(
-                    Color.White.copy(alpha = if (palette.isDark) 0.34f else 0.98f),
+                    Color.White.copy(alpha = if (palette.isDark) 0.42f else 0.98f),
                     if (state.isError) ErrorCoral.copy(alpha = 0.55f)
-                    else palette.accent.copy(alpha = if (palette.isDark) 0.28f else 0.22f)
+                    else palette.accent.copy(alpha = if (palette.isDark) 0.34f else 0.24f)
                 )
             )
             val glowColor = if (state.isError) {
@@ -134,10 +135,10 @@ fun LiquidGlassTopPopup(
                 modifier = Modifier
                     .widthIn(min = 180.dp, max = 360.dp)
                     .shadow(
-                        elevation = 14.dp,
+                        elevation = if (palette.isDark) 16.dp else 12.dp,
                         shape = shape,
-                        ambientColor = Color.Black.copy(alpha = 0.45f),
-                        spotColor = Color.Black.copy(alpha = 0.45f)
+                        ambientColor = Color.Black.copy(alpha = if (palette.isDark) 0.48f else 0.16f),
+                        spotColor = Color.Black.copy(alpha = if (palette.isDark) 0.42f else 0.14f)
                     )
                     .accentGlowHalo(
                         glowColor = glowColor,
@@ -146,6 +147,7 @@ fun LiquidGlassTopPopup(
                     )
                     .clip(shape)
                     .background(pillBrush)
+                    .liquidGlassTopSheen(cornerRadius = 28.dp, alpha = if (palette.isDark) 0.38f else 0.95f, strokeWidth = 0.95.dp)
                     .border(1.dp, borderBrush, shape)
                     .pointerInput(Unit) {
                         detectVerticalDragGestures { _, dragAmount ->

@@ -156,11 +156,25 @@ import kotlinx.serialization.Serializable
 @Serializable object DownloadsRoute
 @Serializable object RunningDownloadsRoute
 @Serializable object PrivateFolderRoute
+@Serializable object IslandGuideRoute
 
 class MainActivity : FragmentActivity() {
 
-    private companion object {
-        const val EXTRA_SHARED_INTENT_CONSUMED = "com.example.EXTRA_SHARED_INTENT_CONSUMED"
+    companion object {
+        private const val EXTRA_SHARED_INTENT_CONSUMED = "com.example.EXTRA_SHARED_INTENT_CONSUMED"
+        private val _pendingOpenNowPlayingFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
+        val pendingOpenNowPlayingFlow: kotlinx.coroutines.flow.StateFlow<Boolean> = _pendingOpenNowPlayingFlow
+
+        private val _pendingOpenIslandSetupFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
+        val pendingOpenIslandSetupFlow: kotlinx.coroutines.flow.StateFlow<Boolean> = _pendingOpenIslandSetupFlow
+
+        fun consumeOpenNowPlayingRequest() {
+            _pendingOpenNowPlayingFlow.value = false
+        }
+
+        fun consumeOpenIslandSetupRequest() {
+            _pendingOpenIslandSetupFlow.value = false
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -217,6 +231,16 @@ class MainActivity : FragmentActivity() {
         isColdStart: Boolean
     ) {
         if (intent == null) return
+        if (intent.getBooleanExtra(com.example.player.DynamicIslandService.EXTRA_OPEN_NOW_PLAYING, false)) {
+            intent.removeExtra(com.example.player.DynamicIslandService.EXTRA_OPEN_NOW_PLAYING)
+            _pendingOpenNowPlayingFlow.value = true
+            return
+        }
+        if (intent.getBooleanExtra(com.example.player.IslandSetupPrompter.EXTRA_OPEN_ISLAND_SETUP, false)) {
+            intent.removeExtra(com.example.player.IslandSetupPrompter.EXTRA_OPEN_ISLAND_SETUP)
+            _pendingOpenIslandSetupFlow.value = true
+            return
+        }
         if (intent.getBooleanExtra(UpdateNotificationHelper.EXTRA_OPEN_APP_UPDATE, false)) {
             val autoDownload = intent.getBooleanExtra(UpdateNotificationHelper.EXTRA_START_UPDATE_DOWNLOAD, false)
             intent.removeExtra(UpdateNotificationHelper.EXTRA_OPEN_APP_UPDATE)
@@ -336,12 +360,31 @@ private fun AbirPlayerRoot(
     val pendingM3uImport by viewModel.pendingM3uImport.collectAsStateWithLifecycle()
     val pendingStreamChooserUrl by viewModel.pendingStreamChooserUrl.collectAsStateWithLifecycle()
     val launchedExternallyForPlayback by viewModel.launchedExternallyForPlayback.collectAsStateWithLifecycle()
+    var showIslandSetupDialog by remember { mutableStateOf(false) }
+    var showIslandBasicModeOverlayDialog by remember { mutableStateOf(false) }
+    var awaitingBasicModeOverlayGrant by remember { mutableStateOf(false) }
+    val islandSettingsLoaded by viewModel.islandSettingsLoaded.collectAsStateWithLifecycle()
+    val islandPlaybackPromptSeq by viewModel.islandPlaybackPromptSeq.collectAsStateWithLifecycle()
+    val pendingOpenIslandSetup by MainActivity.pendingOpenIslandSetupFlow.collectAsStateWithLifecycle()
+
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, islandSettingsLoaded, settings, awaitingBasicModeOverlayGrant) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 viewModel.refreshInstallPermissionOnResume()
+                viewModel.refreshOverlayPermissionOnResume()
+                if (awaitingBasicModeOverlayGrant) {
+                    awaitingBasicModeOverlayGrant = false
+                    if (android.provider.Settings.canDrawOverlays(context)) {
+                        com.example.player.DynamicIslandService.startOrSync(context)
+                    }
+                }
+                if (islandSettingsLoaded && !showIslandSetupDialog) {
+                    if (com.example.player.IslandSetupPrompter.tryConsumeForegroundDialog(context, settings)) {
+                        showIslandSetupDialog = true
+                    }
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -349,6 +392,21 @@ private fun AbirPlayerRoot(
     }
 
     var showFullAudioSheet by remember { mutableStateOf(false) }
+    val pendingOpenFromIsland by MainActivity.pendingOpenNowPlayingFlow.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingOpenFromIsland) {
+        if (pendingOpenFromIsland) {
+            MainActivity.consumeOpenNowPlayingRequest()
+            showFullAudioSheet = true
+        }
+    }
+    LaunchedEffect(pendingOpenIslandSetup, islandSettingsLoaded) {
+        if (pendingOpenIslandSetup && islandSettingsLoaded) {
+            MainActivity.consumeOpenIslandSetupRequest()
+            if (com.example.player.IslandSetupPrompter.tryConsumeForegroundDialog(context, settings, force = true)) {
+                showIslandSetupDialog = true
+            }
+        }
+    }
     val jointMotionCoordinator = com.example.ui.motion.rememberJointMotionCoordinator()
     val audioSessionId by com.example.player.PlaybackService.audioSessionIdFlow.collectAsStateWithLifecycle()
     val reduceMotion = com.example.ui.components.rememberReduceMotionEnabled()
@@ -356,6 +414,13 @@ private fun AbirPlayerRoot(
         jointMotionCoordinator.updateExpanded(showFullAudioSheet)
     }
     var showLaunchSplash by remember { mutableStateOf(true) }
+    LaunchedEffect(showLaunchSplash, islandSettingsLoaded, islandPlaybackPromptSeq) {
+        if (!showLaunchSplash && islandSettingsLoaded) {
+            if (com.example.player.IslandSetupPrompter.tryConsumeForegroundDialog(context, settings)) {
+                showIslandSetupDialog = true
+            }
+        }
+    }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
     var showAudioOutputDialog by remember { mutableStateOf(false) }
     var showVideoToAudioDialog by remember { mutableStateOf(false) }
@@ -702,7 +767,8 @@ private fun AbirPlayerRoot(
     val isDownloadsRoute = currentDestination?.hasRoute<DownloadsRoute>() == true
     val isRunningDownloadsRoute = currentDestination?.hasRoute<RunningDownloadsRoute>() == true
     val isPrivateFolderRoute = currentDestination?.hasRoute<PrivateFolderRoute>() == true
-    val isSubScreen = isSettingsRoute || isDownloadsRoute || isRunningDownloadsRoute || isPrivateFolderRoute
+    val isIslandGuideRoute = currentDestination?.hasRoute<IslandGuideRoute>() == true
+    val isSubScreen = isSettingsRoute || isDownloadsRoute || isRunningDownloadsRoute || isPrivateFolderRoute || isIslandGuideRoute
     val selectedTab by remember {
         derivedStateOf { MainTab.entries[pagerState.currentPage.coerceIn(0, MainTab.entries.lastIndex)] }
     }
@@ -1229,11 +1295,36 @@ private fun AbirPlayerRoot(
                                         viewModel.setAutoCheckUpdates(enabled)
                                     },
                                     onToggleSnowfallOnRefresh = { viewModel.setSnowfallOnRefresh(it) },
+                                    onToggleDynamicIsland = { viewModel.setDynamicIslandEnabled(it) },
+                                    onChangeDynamicIslandMode = { viewModel.setDynamicIslandMode(it) },
+                                    onChangeDynamicIslandSizePercent = { viewModel.setDynamicIslandSizePercent(it) },
+                                    onChangeDynamicIslandTopOffsetDp = { viewModel.setDynamicIslandTopOffsetDp(it) },
+                                    onToggleDynamicIslandHideInLandscape = { viewModel.setDynamicIslandHideInLandscape(it) },
+                                    onOpenIslandGuide = {
+                                        navController.navigate(IslandGuideRoute) {
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    onResetIslandPrompts = { viewModel.resetDynamicIslandPrompts() },
                                     onCheckForUpdates = { url ->
                                         requestNotificationPermissionIfNeeded()
                                         viewModel.checkForUpdates(manual = true, overrideUrl = url)
                                     },
                                     onCopiedUpdateTemplate = { viewModel.showMessage("Copied version.json template") }
+                                )
+                            }
+
+                            composable<IslandGuideRoute> {
+                                com.example.ui.screens.IslandSetupGuideScreen(
+                                    onBack = { navController.popBackStack() },
+                                    onUseBasicMode = {
+                                        if (android.provider.Settings.canDrawOverlays(context)) {
+                                            com.example.player.DynamicIslandService.startOrSync(context)
+                                            navController.popBackStack()
+                                        } else {
+                                            showIslandBasicModeOverlayDialog = true
+                                        }
+                                    }
                                 )
                             }
                         }
@@ -1652,6 +1743,118 @@ private fun AbirPlayerRoot(
                             modifier = Modifier.testTag("stream_chooser_download_button")
                         ) {
                             Text("Download", fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                        }
+                    }
+                )
+            }
+
+            if (showIslandSetupDialog) {
+                com.example.ui.components.LiquidGlassActionDialog(
+                    title = "Dynamic Island চালু করুন",
+                    subtitle = "Turn on Dynamic Island",
+                    message = "Abir Player screen পড়ে না, শুধু উপরে গানের pill আঁকে। / It only draws the music pill. It never reads your screen.",
+                    headerIcon = com.example.ui.components.AbirIcons.GraphicEq,
+                    options = listOf(
+                        com.example.ui.components.GlassMenuOption(
+                            label = "Set up now",
+                            subtitle = "Show above status bar (recommended)",
+                            icon = com.example.ui.components.AbirIcons.ChevronRight,
+                            accentTint = palette.accent,
+                            testTag = "island_setup_now_button",
+                            onClick = {
+                                showIslandSetupDialog = false
+                                navController.navigate(IslandGuideRoute) {
+                                    launchSingleTop = true
+                                }
+                            }
+                        ),
+                        com.example.ui.components.GlassMenuOption(
+                            label = "Use basic mode",
+                            subtitle = "Show just below the status bar",
+                            icon = com.example.ui.components.AbirIcons.GridView,
+                            testTag = "island_setup_basic_mode_button",
+                            onClick = {
+                                showIslandSetupDialog = false
+                                if (android.provider.Settings.canDrawOverlays(context)) {
+                                    com.example.player.DynamicIslandService.startOrSync(context)
+                                } else {
+                                    showIslandBasicModeOverlayDialog = true
+                                }
+                            }
+                        ),
+                        com.example.ui.components.GlassMenuOption(
+                            label = "Not now",
+                            subtitle = "Remind me in 24 hours",
+                            icon = com.example.ui.components.AbirIcons.Clock,
+                            testTag = "island_setup_not_now_button",
+                            onClick = {
+                                showIslandSetupDialog = false
+                                viewModel.snoozeDynamicIslandPrompt()
+                            }
+                        ),
+                        com.example.ui.components.GlassMenuOption(
+                            label = "Don't ask again",
+                            subtitle = "You can always set it up in Settings",
+                            icon = com.example.ui.components.AbirIcons.VisibilityOff,
+                            testTag = "island_setup_dont_ask_button",
+                            onClick = {
+                                showIslandSetupDialog = false
+                                viewModel.setDynamicIslandDontAskAgain()
+                            }
+                        )
+                    ),
+                    onDismiss = {
+                        showIslandSetupDialog = false
+                        viewModel.snoozeDynamicIslandPrompt()
+                    }
+                )
+            }
+
+            if (showIslandBasicModeOverlayDialog) {
+                AlertDialog(
+                    onDismissRequest = { showIslandBasicModeOverlayDialog = false },
+                    containerColor = palette.glassSurfaceElevated,
+                    titleContentColor = palette.textPrimary,
+                    textContentColor = palette.textSecondary,
+                    title = {
+                        Text(
+                            text = "Display over other apps",
+                            fontWeight = FontWeight.Bold,
+                            color = palette.textPrimary
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = "Basic mode places the music pill just below the status bar. Please allow Abir Player to display over other apps.",
+                            color = palette.textSecondary
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                showIslandBasicModeOverlayDialog = false
+                                awaitingBasicModeOverlayGrant = true
+                                val intent = Intent(
+                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    Uri.parse("package:${context.packageName}")
+                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                val opened = runCatching { context.startActivity(intent) }.isSuccess
+                                if (!opened) {
+                                    awaitingBasicModeOverlayGrant = false
+                                }
+                            }
+                        ) {
+                            Text("Allow", fontWeight = FontWeight.Bold, color = palette.accent)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = {
+                                showIslandBasicModeOverlayDialog = false
+                                awaitingBasicModeOverlayGrant = false
+                            }
+                        ) {
+                            Text("Cancel", color = palette.textSecondary)
                         }
                     }
                 )

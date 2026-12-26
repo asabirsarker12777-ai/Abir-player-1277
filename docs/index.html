@@ -60,8 +60,22 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <!-- Lightweight static AMOLED radial backdrop (zero GPU blur filters for 120Hz scroll) -->
-  <div class="amoled-backdrop" aria-hidden="true"></div>
+  <!-- Scroll Progress Indicator -->
+  <div class="scroll-progress-wrap" aria-hidden="true">
+    <div id="scroll-progress-bar" class="scroll-progress-bar"></div>
+  </div>
+
+  <!-- Futuristic OLED Black Ambient Stage (GPU-friendly transforms only) -->
+  <div class="amoled-backdrop" aria-hidden="true">
+    <div class="aurora-layer" id="aurora-layer">
+      <span class="aurora-orb aurora-orb-blue"></span>
+      <span class="aurora-orb aurora-orb-purple"></span>
+      <span class="aurora-orb aurora-orb-cyan"></span>
+    </div>
+    <div class="cyber-grid"></div>
+    <div class="vignette-overlay"></div>
+    <canvas id="particle-canvas" class="particle-canvas"></canvas>
+  </div>
 
   <!-- Dynamic-Island Floating Toast -->
   <div id="glass-toast" class="glass-toast" role="status" aria-live="polite" hidden>
@@ -77,7 +91,9 @@
       </svg>
     </button>
     <div class="lightbox-frame">
-      <img id="lightbox-img" src="assets/screen-home.jpg" alt="ABIR PLAYER Preview" />
+      <div class="lightbox-phone-rim">
+        <img id="lightbox-img" src="assets/screen-home.jpg" alt="ABIR PLAYER Preview" />
+      </div>
       <p id="lightbox-caption" class="lightbox-caption"></p>
     </div>
   </div>
@@ -85,15 +101,18 @@
   <header class="navbar-wrap">
     <nav class="navbar" aria-label="Primary navigation">
       <a href="#top" class="brand">
-        <img src="assets/logo.jpg" alt="ABIR PLAYER Icon" width="34" height="34" />
-        <span>ABIR PLAYER</span>
+        <span class="brand-logo-wrap">
+          <img src="assets/logo.jpg" alt="ABIR PLAYER Icon" width="34" height="34" />
+        </span>
+        <span class="brand-wordmark">ABIR PLAYER</span>
       </a>
-      <div class="nav-links">
-        <a href="#screenshots">Screens</a>
-        <a href="#youtube-downloader">Downloader</a>
-        <a href="#features">Features</a>
-        <a href="#whats-new">What's New</a>
-        <a href="#install">Install</a>
+      <div class="nav-links" id="nav-links">
+        <span class="nav-indicator" id="nav-indicator" aria-hidden="true"></span>
+        <a href="#screenshots" data-section="screenshots">Screens</a>
+        <a href="#youtube-downloader" data-section="youtube-downloader">Downloader</a>
+        <a href="#features" data-section="features">Features</a>
+        <a href="#whats-new" data-section="whats-new">What's New</a>
+        <a href="#install" data-section="install">Install</a>
       </div>
       <a
         id="nav-download-btn"
@@ -101,43 +120,59 @@
         class="nav-cta"
         rel="noopener noreferrer"
       >
-        Get app
+        <span>Get app</span>
       </a>
     </nav>
   </header>
 
   <main id="top" class="container">
-    <!-- Minimal Centered AMOLED Hero -->
-    <section class="hero">
-      <div class="hero-center">
-        <div class="status-pill">
+    <!-- Cinematic Hero -->
+    <section class="hero" id="hero-section">
+      <div class="hero-center" id="hero-parallax">
+        <div class="status-pill hero-enter" style="--delay: 0.05s">
           <span class="pulse-dot" aria-hidden="true"></span>
           <span id="release-badge">LATEST OFFICIAL RELEASE · ANDROID</span>
         </div>
 
-        <div style="display: flex; align-items: center; justify-content: center; gap: 16px; flex-wrap: wrap; margin: 0 0 14px;">
-          <img
-            src="abir-player-logo-512.png"
-            alt="Abir Player logo"
-            width="96"
-            height="96"
-            decoding="async"
-            style="width: 96px; height: 96px; border-radius: 22px; object-fit: cover; flex-shrink: 0; border: 1.5px solid rgba(255, 255, 255, 0.26); box-shadow: 0 18px 38px rgba(0, 0, 0, 0.9), 0 0 24px rgba(255, 255, 255, 0.1);"
-          />
-          <h1 style="margin: 0;">Abir Player</h1>
+        <!-- Animated Logo Reveal with Energy Waves -->
+        <div class="hero-logo-stage hero-enter" style="--delay: 0.14s">
+          <span class="energy-wave wave-1" aria-hidden="true"></span>
+          <span class="energy-wave wave-2" aria-hidden="true"></span>
+          <span class="energy-ring ring-outer" aria-hidden="true"></span>
+          <span class="energy-ring ring-inner" aria-hidden="true"></span>
+          <span class="logo-halo" aria-hidden="true"></span>
+          <span class="logo-orbit orbit-a" aria-hidden="true"><i></i></span>
+          <span class="logo-orbit orbit-b" aria-hidden="true"><i></i></span>
+          <div class="hero-logo-frame">
+            <img
+              src="abir-player-logo-512.png"
+              alt="Abir Player logo"
+              width="108"
+              height="108"
+              decoding="async"
+              class="hero-app-icon"
+            />
+            <span class="logo-glint" aria-hidden="true"></span>
+          </div>
         </div>
-        <p class="hero-sub">
+
+        <h1 class="hero-title hero-enter" style="--delay: 0.26s">
+          <span class="title-gradient">Abir Player</span>
+        </h1>
+
+        <p class="hero-sub hero-enter" style="--delay: 0.36s">
           Pure AMOLED media, YouTube &amp; IPTV player for Android. Stream 4K videos, lossless music,
           Xtream &amp; M3U playlists, and download videos in the background with silky-smooth Liquid Glass UI.
         </p>
 
-        <div class="hero-actions">
+        <div class="hero-actions hero-enter" style="--delay: 0.46s">
           <a
             id="download-apk-btn"
             href="https://raw.githubusercontent.com/asabirsarker12777-ai/Abir-player-1277/main/app-release.apk"
             rel="noopener noreferrer"
             class="btn-primary-pill"
           >
+            <span class="btn-sheen" aria-hidden="true"></span>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path
                 d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 19h16"
@@ -157,11 +192,14 @@
             target="_blank"
             rel="noopener noreferrer"
           >
-            GitHub Releases
+            <span>GitHub Releases</span>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M7 17L17 7M17 7H9M17 7v8" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
           </a>
         </div>
 
-        <div class="utility-links">
+        <div class="utility-links hero-enter" style="--delay: 0.54s">
           <button id="copy-apk-btn" type="button" class="text-action-btn">
             Copy direct APK link
           </button>
@@ -180,18 +218,29 @@
           In-app browser detected (Messenger / WhatsApp / Telegram). Tap <strong>⋮ → Open in Chrome</strong> if the download pauses.
         </div>
 
-        <p id="release-status-hint" class="release-hint">
+        <p id="release-status-hint" class="release-hint hero-enter" style="--delay: 0.6s">
           Always synced with the newest official release APK.
         </p>
 
-        <div class="meta-strip">
-          <span class="meta-chip">Android: <strong>7.0+ Universal APK</strong></span>
-          <span class="meta-chip" id="release-date-meta">Direct APK · Auto-Update Ready</span>
+        <div class="meta-strip hero-enter" style="--delay: 0.66s">
+          <span class="meta-chip float-chip" style="--float-delay: 0s">
+            <span class="chip-glow-dot cyan" aria-hidden="true"></span>
+            Android: <strong>7.0+ Universal APK</strong>
+          </span>
+          <span class="meta-chip float-chip" style="--float-delay: 1.4s" id="release-date-meta">
+            Direct APK · Auto-Update Ready
+          </span>
+          <span class="meta-chip float-chip" style="--float-delay: 2.6s">
+            <span class="chip-glow-dot purple" aria-hidden="true"></span>
+            <strong>Liquid Glass UI</strong>
+          </span>
         </div>
       </div>
+
+      <div class="section-divider" aria-hidden="true"></div>
     </section>
 
-    <!-- Real App Screenshots Showcase (3-in-view Center-Focus Carousel) -->
+    <!-- Interactive 3D Smartphone Showcase -->
     <section id="screenshots" class="screens-section reveal">
       <div class="section-header centered">
         <span class="eyebrow">INSIDE THE APP</span>
@@ -200,129 +249,180 @@
       </div>
 
       <div class="screen-tabs" role="tablist" aria-label="App screen selector">
-        <button type="button" class="screen-tab" data-screen="0" role="tab" aria-selected="false">Music</button>
-        <button type="button" class="screen-tab" data-screen="1" role="tab" aria-selected="false">Videos</button>
-        <button type="button" class="screen-tab is-active" data-screen="2" role="tab" aria-selected="true">Home</button>
-        <button type="button" class="screen-tab" data-screen="3" role="tab" aria-selected="false">Network IPTV</button>
-        <button type="button" class="screen-tab" data-screen="4" role="tab" aria-selected="false">Downloader</button>
+        <button type="button" class="screen-tab" data-screen="0" role="tab" aria-selected="false">
+          <span>Music</span>
+          <i class="tab-progress" aria-hidden="true"></i>
+        </button>
+        <button type="button" class="screen-tab" data-screen="1" role="tab" aria-selected="false">
+          <span>Videos</span>
+          <i class="tab-progress" aria-hidden="true"></i>
+        </button>
+        <button type="button" class="screen-tab is-active" data-screen="2" role="tab" aria-selected="true">
+          <span>Home</span>
+          <i class="tab-progress" aria-hidden="true"></i>
+        </button>
+        <button type="button" class="screen-tab" data-screen="3" role="tab" aria-selected="false">
+          <span>Network IPTV</span>
+          <i class="tab-progress" aria-hidden="true"></i>
+        </button>
+        <button type="button" class="screen-tab" data-screen="4" role="tab" aria-selected="false">
+          <span>Downloader</span>
+          <i class="tab-progress" aria-hidden="true"></i>
+        </button>
       </div>
 
-      <div class="screens-stage">
-        <button type="button" id="carousel-prev" class="carousel-arrow carousel-prev" aria-label="Previous screenshot">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M15 18l-6-6 6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-        </button>
+      <div class="screens-stage-wrap" id="screens-stage-wrap">
+        <div class="stage-ambient-glow" aria-hidden="true"></div>
+        <div class="screens-stage" id="screens-stage">
+          <button type="button" id="carousel-prev" class="carousel-arrow carousel-prev" aria-label="Previous screenshot">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M15 18l-6-6 6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
 
-        <div class="screens-viewport">
-          <div class="screens-carousel" id="screens-carousel">
-            <figure class="phone-shot" data-screen-index="0" data-caption="Music Library — Favorites, Playlists, Folders, Albums &amp; instant search">
-              <div class="photo-card">
-                <img
-                  src="assets/screen-music.jpg"
-                  alt="ABIR PLAYER Music Library screen showing Favorites, Playlists, Folders, Albums, and track filters"
-                  width="360"
-                  height="740"
-                  loading="eager"
-                  decoding="async"
-                  draggable="false"
-                />
-              </div>
-              <figcaption>
-                <strong>Music Library</strong>
-                <span>Tracks, Albums &amp; Playlists</span>
-              </figcaption>
-            </figure>
+          <div class="screens-viewport">
+            <div class="screens-carousel" id="screens-carousel">
+              <figure class="phone-shot" data-screen-index="0" data-caption="Music Library — Favorites, Playlists, Folders, Albums &amp; instant search">
+                <div class="phone-device">
+                  <span class="device-btn-left" aria-hidden="true"></span>
+                  <span class="device-btn-right" aria-hidden="true"></span>
+                  <div class="photo-card">
+                    <span class="device-notch" aria-hidden="true"></span>
+                    <img
+                      src="assets/screen-music.jpg"
+                      alt="ABIR PLAYER Music Library screen showing Favorites, Playlists, Folders, Albums, and track filters"
+                      width="360"
+                      height="740"
+                      loading="lazy"
+                      decoding="async"
+                      draggable="false"
+                    />
+                    <span class="device-glass-sheen" aria-hidden="true"></span>
+                  </div>
+                </div>
+                <figcaption>
+                  <strong>Music Library</strong>
+                  <span>Tracks, Albums &amp; Playlists</span>
+                </figcaption>
+              </figure>
 
-            <figure class="phone-shot" data-screen-index="1" data-caption="Videos — Folder explorer, Recently Played &amp; crisp resolution badges">
-              <div class="photo-card">
-                <img
-                  src="assets/screen-videos.jpg"
-                  alt="ABIR PLAYER Videos screen showing Recently Played, grid cards, and resolution badges"
-                  width="360"
-                  height="740"
-                  loading="eager"
-                  decoding="async"
-                  draggable="false"
-                />
-              </div>
-              <figcaption>
-                <strong>4K Video Browser</strong>
-                <span>Folders &amp; Resolution Tags</span>
-              </figcaption>
-            </figure>
+              <figure class="phone-shot" data-screen-index="1" data-caption="Videos — Folder explorer, Recently Played &amp; crisp resolution badges">
+                <div class="phone-device">
+                  <span class="device-btn-left" aria-hidden="true"></span>
+                  <span class="device-btn-right" aria-hidden="true"></span>
+                  <div class="photo-card">
+                    <span class="device-notch" aria-hidden="true"></span>
+                    <img
+                      src="assets/screen-videos.jpg"
+                      alt="ABIR PLAYER Videos screen showing Recently Played, grid cards, and resolution badges"
+                      width="360"
+                      height="740"
+                      loading="eager"
+                      decoding="async"
+                      draggable="false"
+                    />
+                    <span class="device-glass-sheen" aria-hidden="true"></span>
+                  </div>
+                </div>
+                <figcaption>
+                  <strong>4K Video Browser</strong>
+                  <span>Folders &amp; Resolution Tags</span>
+                </figcaption>
+              </figure>
 
-            <figure class="phone-shot is-focused" data-screen-index="2" data-caption="Home — Personalized greeting, Quick Access hubs &amp; Recently Played Audio">
-              <div class="photo-card">
-                <img
-                  src="assets/screen-home.jpg"
-                  alt="ABIR PLAYER Home screen showing unified search, Recently Played Audio, and Quick Access shortcuts"
-                  width="360"
-                  height="740"
-                  loading="eager"
-                  decoding="async"
-                  draggable="false"
-                />
-              </div>
-              <figcaption>
-                <strong>Home Hub</strong>
-                <span>Quick Access &amp; Recent Media</span>
-              </figcaption>
-            </figure>
+              <figure class="phone-shot is-focused" data-screen-index="2" data-caption="Home — Personalized greeting, Quick Access hubs &amp; Recently Played Audio">
+                <div class="phone-device">
+                  <span class="device-btn-left" aria-hidden="true"></span>
+                  <span class="device-btn-right" aria-hidden="true"></span>
+                  <div class="photo-card">
+                    <span class="device-notch" aria-hidden="true"></span>
+                    <img
+                      src="assets/screen-home.jpg"
+                      alt="ABIR PLAYER Home screen showing unified search, Recently Played Audio, and Quick Access shortcuts"
+                      width="360"
+                      height="740"
+                      loading="eager"
+                      decoding="async"
+                      draggable="false"
+                    />
+                    <span class="device-glass-sheen" aria-hidden="true"></span>
+                  </div>
+                </div>
+                <figcaption>
+                  <strong>Home Hub</strong>
+                  <span>Quick Access &amp; Recent Media</span>
+                </figcaption>
+              </figure>
 
-            <figure class="phone-shot" data-screen-index="3" data-caption="Network IPTV — Direct HLS/DASH/RTSP/RTMP streams, M3U playlists &amp; Xtream servers">
-              <div class="photo-card">
-                <img
-                  src="assets/screen-network.jpg"
-                  alt="ABIR PLAYER Network IPTV screen showing Streams, IPTV / M3U, Xtream, and Open Stream URL"
-                  width="360"
-                  height="740"
-                  loading="eager"
-                  decoding="async"
-                  draggable="false"
-                />
-              </div>
-              <figcaption>
-                <strong>Network &amp; IPTV</strong>
-                <span>Xtream, M3U &amp; Live Streams</span>
-              </figcaption>
-            </figure>
+              <figure class="phone-shot" data-screen-index="3" data-caption="Network IPTV — Direct HLS/DASH/RTSP/RTMP streams, M3U playlists &amp; Xtream servers">
+                <div class="phone-device">
+                  <span class="device-btn-left" aria-hidden="true"></span>
+                  <span class="device-btn-right" aria-hidden="true"></span>
+                  <div class="photo-card">
+                    <span class="device-notch" aria-hidden="true"></span>
+                    <img
+                      src="assets/screen-network.jpg"
+                      alt="ABIR PLAYER Network IPTV screen showing Streams, IPTV / M3U, Xtream, and Open Stream URL"
+                      width="360"
+                      height="740"
+                      loading="eager"
+                      decoding="async"
+                      draggable="false"
+                    />
+                    <span class="device-glass-sheen" aria-hidden="true"></span>
+                  </div>
+                </div>
+                <figcaption>
+                  <strong>Network &amp; IPTV</strong>
+                  <span>Xtream, M3U &amp; Live Streams</span>
+                </figcaption>
+              </figure>
 
-            <figure class="phone-shot" data-screen-index="4" data-caption="Media Downloader — Personal Media Archiving with URL paste &amp; instant fetch">
-              <div class="photo-card">
-                <img
-                  src="assets/screen-downloader.jpg"
-                  alt="ABIR PLAYER Media Downloader screen showing Personal Media Archiving and Download History"
-                  width="360"
-                  height="740"
-                  loading="eager"
-                  decoding="async"
-                  draggable="false"
-                />
-              </div>
-              <figcaption>
-                <strong>Media Downloader</strong>
-                <span>Share Links &amp; Queue</span>
-              </figcaption>
-            </figure>
+              <figure class="phone-shot" data-screen-index="4" data-caption="Media Downloader — Personal Media Archiving with URL paste &amp; instant fetch">
+                <div class="phone-device">
+                  <span class="device-btn-left" aria-hidden="true"></span>
+                  <span class="device-btn-right" aria-hidden="true"></span>
+                  <div class="photo-card">
+                    <span class="device-notch" aria-hidden="true"></span>
+                    <img
+                      src="assets/screen-downloader.jpg"
+                      alt="ABIR PLAYER Media Downloader screen showing Personal Media Archiving and Download History"
+                      width="360"
+                      height="740"
+                      loading="lazy"
+                      decoding="async"
+                      draggable="false"
+                    />
+                    <span class="device-glass-sheen" aria-hidden="true"></span>
+                  </div>
+                </div>
+                <figcaption>
+                  <strong>Media Downloader</strong>
+                  <span>Share Links &amp; Queue</span>
+                </figcaption>
+              </figure>
+            </div>
           </div>
-        </div>
 
-        <button type="button" id="carousel-next" class="carousel-arrow carousel-next" aria-label="Next screenshot">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M9 18l6-6-6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-        </button>
+          <button type="button" id="carousel-next" class="carousel-arrow carousel-next" aria-label="Next screenshot">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M9 18l6-6-6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </div>
       </div>
 
       <p id="active-screen-caption" class="screen-caption-bar">
         Home — Personalized greeting, Quick Access hubs &amp; Recently Played Audio · Tap center photo to zoom
       </p>
+
+      <div class="section-divider" aria-hidden="true"></div>
     </section>
 
     <!-- Download Any Video from YouTube, Facebook & Instagram Spotlight -->
     <section id="youtube-downloader" class="yt-section reveal">
-      <div class="yt-spotlight surface-card">
+      <div class="yt-spotlight surface-card glow-border tilt-card">
+        <span class="card-spotlight" aria-hidden="true"></span>
         <div class="yt-spotlight-content">
           <div class="yt-badge">
             <span class="yt-badge-icons" aria-hidden="true">
@@ -378,7 +478,7 @@
 
         <div class="yt-visual-card">
           <div class="yt-logo-stage" aria-label="Supported Video Platforms: YouTube, Facebook, Instagram">
-            <div class="platform-tile platform-yt">
+            <div class="platform-tile platform-yt float-chip" style="--float-delay: 0s">
               <div class="yt-logo-box" aria-label="YouTube Logo">
                 <svg width="46" height="32" viewBox="0 0 68 48" fill="none" aria-hidden="true">
                   <path
@@ -391,7 +491,7 @@
               <span class="platform-name">YouTube</span>
             </div>
 
-            <div class="platform-tile platform-fb">
+            <div class="platform-tile platform-fb float-chip" style="--float-delay: 0.9s">
               <div class="yt-logo-box" aria-label="Facebook Logo">
                 <svg width="38" height="38" viewBox="0 0 48 48" fill="none" aria-hidden="true">
                   <circle cx="24" cy="24" r="22" fill="#1877F2" />
@@ -404,7 +504,7 @@
               <span class="platform-name">Facebook</span>
             </div>
 
-            <div class="platform-tile platform-ig">
+            <div class="platform-tile platform-ig float-chip" style="--float-delay: 1.8s">
               <div class="yt-logo-box" aria-label="Instagram Logo">
                 <svg width="38" height="38" viewBox="0 0 48 48" fill="none" aria-hidden="true">
                   <defs>
@@ -436,6 +536,7 @@
               <span class="yt-q-chip">M4A Audio</span>
             </div>
             <a href="#top" class="yt-mock-cta">
+              <span class="btn-sheen" aria-hidden="true"></span>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <path
                   d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14"
@@ -450,19 +551,22 @@
           </div>
         </div>
       </div>
+
+      <div class="section-divider" aria-hidden="true"></div>
     </section>
 
-    <!-- Bento Features -->
+    <!-- Interactive Liquid Glass Bento Features -->
     <section id="features" class="reveal">
-      <div class="section-header">
+      <div class="section-header centered">
         <span class="eyebrow">DESIGNED FOR FLUIDITY</span>
         <h2>Built Around Pure AMOLED Liquid Glass</h2>
         <p>True #000000 black depth, responsive haptics, zero bloat, and fast hardware-accelerated playback.</p>
       </div>
 
       <div class="bento-grid">
-        <article class="bento-card surface-card bento-wide">
-          <div class="feature-icon" aria-hidden="true">
+        <article class="bento-card surface-card glow-border tilt-card bento-wide reveal-item" style="--stagger: 0.04s">
+          <span class="card-spotlight" aria-hidden="true"></span>
+          <div class="feature-icon icon-blue" aria-hidden="true">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
               <circle cx="12" cy="5" r="1.8" fill="currentColor" />
               <circle cx="12" cy="12" r="1.8" fill="currentColor" />
@@ -473,8 +577,9 @@
           <p>Tap any 3-dot button or press and hold a song, video, playlist, or server to open a crisp Liquid Glass menu paired with tactile haptic vibration.</p>
         </article>
 
-        <article class="bento-card surface-card">
-          <div class="feature-icon" aria-hidden="true">
+        <article class="bento-card surface-card glow-border tilt-card reveal-item" style="--stagger: 0.12s">
+          <span class="card-spotlight" aria-hidden="true"></span>
+          <div class="feature-icon icon-cyan" aria-hidden="true">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
               <path d="M5 7h14M9 7V5h6v2m-7 4v6m4-6v6m4-6v6M7 7l1 13h8l1-13" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
@@ -483,8 +588,9 @@
           <p>Select multiple tracks, videos, channels, or Xtream servers at once for instant playlist curation, vault hiding, or clean deletion.</p>
         </article>
 
-        <article class="bento-card surface-card">
-          <div class="feature-icon" aria-hidden="true">
+        <article class="bento-card surface-card glow-border tilt-card reveal-item" style="--stagger: 0.2s">
+          <span class="card-spotlight" aria-hidden="true"></span>
+          <div class="feature-icon icon-purple" aria-hidden="true">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
               <path d="M4 20h4l10.5-10.5a2.1 2.1 0 00-3-3L5 17v3z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" />
             </svg>
@@ -493,8 +599,9 @@
           <p>Modify Xtream server name, host link, username, password, M3U URLs, or custom playlist cover artwork directly in place.</p>
         </article>
 
-        <article class="bento-card surface-card">
-          <div class="feature-icon" aria-hidden="true">
+        <article class="bento-card surface-card glow-border tilt-card reveal-item" style="--stagger: 0.28s">
+          <span class="card-spotlight" aria-hidden="true"></span>
+          <div class="feature-icon icon-cyan" aria-hidden="true">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
               <path d="M9 18V6l10-2v12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
               <circle cx="6.5" cy="18.5" r="2.5" stroke="currentColor" stroke-width="2" />
@@ -505,8 +612,9 @@
           <p>Extract crisp M4A or WAV audio from local videos and play AC3, EAC3, DTS, TrueHD, HLS, DASH, RTSP &amp; RTMP streams effortlessly.</p>
         </article>
 
-        <article class="bento-card surface-card bento-wide">
-          <div class="feature-icon" aria-hidden="true">
+        <article class="bento-card surface-card glow-border tilt-card bento-wide reveal-item" style="--stagger: 0.36s">
+          <span class="card-spotlight" aria-hidden="true"></span>
+          <div class="feature-icon icon-purple" aria-hidden="true">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
               <rect x="5" y="11" width="14" height="10" rx="2" stroke="currentColor" stroke-width="2" />
               <path d="M8 11V7a4 4 0 118 0v4" stroke="currentColor" stroke-width="2" />
@@ -516,12 +624,15 @@
           <p>Protect private videos with PIN, Pattern, Password, or Biometrics, keep your screen awake during playback, and enjoy subtle top Dynamic-Island alerts.</p>
         </article>
       </div>
+
+      <div class="section-divider" aria-hidden="true"></div>
     </section>
 
     <!-- What's New & 3-Step Install -->
     <section id="whats-new" class="reveal">
       <div class="split-grid">
-        <div class="panel-card surface-card">
+        <div class="panel-card surface-card glow-border tilt-card reveal-item" style="--stagger: 0.06s">
+          <span class="card-spotlight" aria-hidden="true"></span>
           <span class="eyebrow">WHAT'S NEW</span>
           <h2 id="changelog-title">Latest Release Highlights</h2>
           <p class="panel-sub">
@@ -541,7 +652,8 @@
           </div>
         </div>
 
-        <div id="install" class="panel-card surface-card">
+        <div id="install" class="panel-card surface-card glow-border tilt-card reveal-item" style="--stagger: 0.16s">
+          <span class="card-spotlight" aria-hidden="true"></span>
           <span class="eyebrow">QUICK SETUP</span>
           <h2>Install in 3 Simple Steps</h2>
           <p class="panel-sub">
@@ -577,7 +689,10 @@
 
   <footer>
     <div class="container footer-row">
-      <span>ABIR PLAYER · Pure AMOLED Liquid Glass for Android</span>
+      <div class="footer-brand">
+        <span class="footer-dot" aria-hidden="true"></span>
+        <span>ABIR PLAYER · Pure AMOLED Liquid Glass for Android</span>
+      </div>
       <div class="footer-links">
         <a href="https://github.com/asabirsarker12777-ai/Abir-player-1277" target="_blank" rel="noopener noreferrer">GitHub</a>
         <a href="https://github.com/asabirsarker12777-ai/Abir-player-1277/releases/latest" target="_blank" rel="noopener noreferrer">Latest Release</a>

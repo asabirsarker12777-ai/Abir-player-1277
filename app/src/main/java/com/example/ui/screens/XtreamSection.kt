@@ -58,7 +58,9 @@ import com.example.model.XtreamBrowserState
 import com.example.model.XtreamContentType
 import com.example.model.XtreamSeriesDetail
 import com.example.model.XtreamStreamItem
+import com.example.ui.components.AbirGlassStrength
 import com.example.ui.components.AbirIcons
+import com.example.ui.components.abirGlass
 import com.example.ui.components.ArtworkThumbnail
 import com.example.ui.components.CompactGlassSearchBar
 import com.example.ui.components.EmptyStateGlassCard
@@ -106,7 +108,11 @@ fun LazyListScope.xtreamServerItems(
         if (!isMultiSelectMode) {
             item(key = "xtream_login_card") {
                 val palette = LocalAbirPalette.current
-                LiquidGlassCard(cornerRadius = 24.dp) {
+                LiquidGlassCard(
+                    cornerRadius = 24.dp,
+                    glassStrength = AbirGlassStrength.Normal,
+                    drawShadow = true
+                ) {
                     Column(modifier = Modifier.padding(18.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -152,9 +158,9 @@ fun LazyListScope.xtreamServerItems(
                             focusedLabelColor = palette.accent,
                             unfocusedLabelColor = palette.textSecondary,
                             focusedBorderColor = palette.accent,
-                            unfocusedBorderColor = palette.glassBorder,
-                            focusedContainerColor = palette.glassSurface,
-                            unfocusedContainerColor = palette.glassSurface
+                            unfocusedBorderColor = Color.White.copy(alpha = if (palette.isDark) 0.38f else 0.80f),
+                            focusedContainerColor = Color.White.copy(alpha = if (palette.isDark) 0.14f else 0.54f),
+                            unfocusedContainerColor = Color.White.copy(alpha = if (palette.isDark) 0.10f else 0.42f)
                         )
 
                         OutlinedTextField(
@@ -311,6 +317,9 @@ fun LazyListScope.xtreamServerItems(
                 LiquidGlassCard(
                     cornerRadius = 22.dp,
                     highlighted = isSelected,
+                    glassStrength = AbirGlassStrength.Soft,
+                    drawShadow = false,
+                    selectedBrightGlass = true,
                     onClick = {
                         if (isMultiSelectMode) {
                             performTapVibration(context, haptics)
@@ -412,7 +421,13 @@ fun LazyListScope.xtreamServerItems(
         // Connected Xtreme Server Browser
         item(key = "xtream_active_header") {
             val palette = LocalAbirPalette.current
-            LiquidGlassCard(cornerRadius = 24.dp, highlighted = true) {
+            LiquidGlassCard(
+                cornerRadius = 24.dp,
+                highlighted = true,
+                glassStrength = AbirGlassStrength.Normal,
+                drawShadow = true,
+                selectedBrightGlass = true
+            ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -473,9 +488,13 @@ fun LazyListScope.xtreamServerItems(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .abirGlass(
+                                shape = RoundedCornerShape(22.dp),
+                                strength = AbirGlassStrength.Soft,
+                                isDark = palette.isDark,
+                                drawShadow = false
+                            )
                             .clip(RoundedCornerShape(22.dp))
-                            .background(palette.glassSurface)
-                            .border(0.95.dp, palette.glassBorder, RoundedCornerShape(22.dp))
                             .padding(4.dp)
                     ) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -548,7 +567,11 @@ fun LazyListScope.xtreamServerItems(
         } else if (xtreamState.errorMessage != null) {
             item(key = "xtream_error") {
                 val palette = LocalAbirPalette.current
-                LiquidGlassCard(cornerRadius = 20.dp) {
+                LiquidGlassCard(
+                    cornerRadius = 20.dp,
+                    glassStrength = AbirGlassStrength.Normal,
+                    drawShadow = true
+                ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
                             text = xtreamState.errorMessage,
@@ -588,6 +611,9 @@ fun LazyListScope.xtreamServerItems(
                     val palette = LocalAbirPalette.current
                     LiquidGlassCard(
                         cornerRadius = 20.dp,
+                        glassStrength = AbirGlassStrength.Soft,
+                        drawShadow = false,
+                        selectedBrightGlass = true,
                         onClick = {
                             if (item.contentType == XtreamContentType.SERIES) {
                                 onOpenSeries(item)
@@ -620,9 +646,13 @@ fun LazyListScope.xtreamServerItems(
                                 modifier = Modifier.weight(1f)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (palette.isDark) palette.glassSurfaceElevated else palette.accentGlow
+                            Box(
+                                modifier = Modifier.abirGlass(
+                                    shape = RoundedCornerShape(10.dp),
+                                    strength = AbirGlassStrength.Soft,
+                                    isDark = palette.isDark,
+                                    drawShadow = false
+                                )
                             ) {
                                 Text(
                                     text = if (item.contentType == XtreamContentType.SERIES) {
@@ -665,83 +695,59 @@ fun XtreamSeriesEpisodesDialog(
     var selectedSeason by remember(series) { mutableStateOf(seasonKeys.firstOrNull() ?: 1) }
     val episodes = series.seasons[selectedSeason].orEmpty()
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = palette.glassSurfaceElevated,
-        titleContentColor = palette.textPrimary,
-        textContentColor = palette.textSecondary,
-        title = {
-            Text(
-                text = series.title,
-                fontWeight = FontWeight.ExtraBold,
-                color = palette.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+    com.example.ui.components.LiquidGlassDialogFrame(
+        title = series.title,
+        onDismiss = onDismiss,
+        bottomButtons = {
+            com.example.ui.components.GlassDialogPillButton(
+                text = "Close",
+                onClick = onDismiss
             )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (seasonKeys.size > 1) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(seasonKeys, key = { it }) { s ->
-                            LiquidGlassChip(
-                                label = "Season $s",
-                                selected = s == selectedSeason,
-                                onClick = { selectedSeason = s }
-                            )
-                        }
-                    }
+        }
+    ) {
+        if (seasonKeys.size > 1) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(seasonKeys, key = { it }) { s ->
+                    LiquidGlassChip(
+                        label = "Season $s",
+                        selected = s == selectedSeason,
+                        onClick = { selectedSeason = s }
+                    )
                 }
-                if (episodes.isEmpty()) {
-                    Text("No episodes available", fontWeight = FontWeight.Bold)
-                } else {
-                    Column(
-                        modifier = Modifier.verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        episodes.forEach { ep ->
-                            Surface(
-                                onClick = {
-                                    onDismiss()
-                                    onPlayEpisode("${series.title} - S${ep.season}E${ep.episodeNumber}", ep.streamUrl)
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                color = palette.glassSurface,
-                                border = BorderStroke(1.dp, palette.glassBorder),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = AbirIcons.PlayArrow,
-                                        contentDescription = "Play Episode",
-                                        tint = palette.accent,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Text(
-                                        text = ep.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = palette.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close", fontWeight = FontWeight.Bold)
             }
         }
-    )
+        if (episodes.isEmpty()) {
+            Text(
+                text = "No episodes available",
+                fontWeight = FontWeight.Bold,
+                color = com.example.ui.components.glassDialogSecondaryTextColor(palette.isDark)
+            )
+        } else {
+            episodes.forEach { ep ->
+                com.example.ui.components.GlassDialogOptionRow(
+                    onClick = {
+                        onDismiss()
+                        onPlayEpisode("${series.title} - S${ep.season}E${ep.episodeNumber}", ep.streamUrl)
+                    }
+                ) {
+                    Icon(
+                        imageVector = AbirIcons.PlayArrow,
+                        contentDescription = "Play Episode",
+                        tint = palette.accent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = ep.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
 }

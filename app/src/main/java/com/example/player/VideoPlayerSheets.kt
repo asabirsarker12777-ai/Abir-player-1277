@@ -7,6 +7,7 @@ import androidx.annotation.OptIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -15,24 +16,28 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.media3.common.C
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
@@ -270,6 +275,13 @@ fun buildVideoTechnicalInfo(
 }
 
 @Composable
+private fun resolveSheetAccent(): Color {
+    val accent = LocalAbirPalette.current.accent
+    val luminance = 0.299f * accent.red + 0.587f * accent.green + 0.114f * accent.blue
+    return if (luminance < 0.35f) Color.White else accent
+}
+
+@Composable
 fun AudioTrackSelectorDialog(
     tracks: List<MediaTrackOption>,
     preferSoftwareAudio: Boolean,
@@ -277,127 +289,101 @@ fun AudioTrackSelectorDialog(
     onSelect: (MediaTrackOption) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val palette = LocalAbirPalette.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = palette.glassSurfaceElevated,
-        title = { Text("Audio Track", fontWeight = FontWeight.ExtraBold) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Surface(
-                    onClick = { onToggleSoftwareAudio(!preferSoftwareAudio) },
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (preferSoftwareAudio) palette.accentContainer else palette.glassSurface,
-                    border = BorderStroke(
-                        1.dp,
-                        if (preferSoftwareAudio) palette.accent else palette.glassBorder
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("audio_sw_decoder_toggle")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = AbirIcons.Tune,
-                            contentDescription = null,
-                            tint = palette.accent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (preferSoftwareAudio) "SW Audio Decoder (FFmpeg)" else "Auto Audio Decoder",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (preferSoftwareAudio) palette.accent else palette.textPrimary
-                            )
-                            Text(
-                                text = if (preferSoftwareAudio) "Software PCM decoding active" else "Tap if stream has no sound",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = palette.textSecondary
-                            )
-                        }
-                        if (preferSoftwareAudio) {
-                            Icon(
-                                imageVector = AbirIcons.Check,
-                                contentDescription = "Active",
-                                tint = palette.accent,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-
-                if (tracks.isEmpty()) {
-                    Text(
-                        text = "Single default audio track",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.textSecondary
-                    )
-                } else {
-                    tracks.forEach { opt ->
-                        Surface(
-                            onClick = {
-                                onSelect(opt)
-                                onDismiss()
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (opt.isSelected) palette.accentContainer else palette.glassSurface,
-                            border = BorderStroke(
-                                1.dp,
-                                if (opt.isSelected) palette.accent else palette.glassBorder
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = AbirIcons.Audiotrack,
-                                    contentDescription = null,
-                                    tint = palette.accent,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = opt.label,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (opt.isSelected) palette.accent else palette.textPrimary,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (opt.isSelected) {
-                                    Icon(
-                                        imageVector = AbirIcons.Check,
-                                        contentDescription = "Selected",
-                                        tint = palette.accent,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+    val hudAccent = resolveSheetAccent()
+    com.example.ui.components.LiquidGlassDialogFrame(
+        title = "Audio Track",
+        headerIcon = AbirIcons.Audiotrack,
+        forceDarkGlass = true,
+        maxHeightFraction = 0.85f,
+        onDismiss = onDismiss,
+        bottomButtons = {
+            com.example.ui.components.GlassDialogPillButton(
+                text = "Close",
+                forceDarkGlass = true,
+                onClick = onDismiss
+            )
+        }
+    ) {
+        com.example.ui.components.GlassDialogOptionRow(
+            onClick = { onToggleSoftwareAudio(!preferSoftwareAudio) },
+            selected = preferSoftwareAudio,
+            forceDarkGlass = true,
+            modifier = Modifier.testTag("audio_sw_decoder_toggle")
+        ) {
+            Icon(
+                imageVector = AbirIcons.Tune,
+                contentDescription = null,
+                tint = if (preferSoftwareAudio) hudAccent else Color.White,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (preferSoftwareAudio) "SW Audio Decoder (FFmpeg)" else "Auto Audio Decoder",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+                Text(
+                    text = if (preferSoftwareAudio) "Software PCM decoding active" else "Tap if stream has no sound",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.78f)
+                )
             }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close", fontWeight = FontWeight.Bold)
+            if (preferSoftwareAudio) {
+                Icon(
+                    imageVector = AbirIcons.Check,
+                    contentDescription = "Active",
+                    tint = hudAccent,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
-    )
+
+        if (tracks.isEmpty()) {
+            Text(
+                text = "Single default audio track",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
+                color = Color.White.copy(alpha = 0.78f),
+                modifier = Modifier.padding(vertical = 6.dp)
+            )
+        } else {
+            tracks.forEach { opt ->
+                com.example.ui.components.GlassDialogOptionRow(
+                    onClick = {
+                        onSelect(opt)
+                        onDismiss()
+                    },
+                    selected = opt.isSelected,
+                    forceDarkGlass = true
+                ) {
+                    Icon(
+                        imageVector = AbirIcons.Audiotrack,
+                        contentDescription = null,
+                        tint = if (opt.isSelected) hudAccent else Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = opt.label,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (opt.isSelected) {
+                        Icon(
+                            imageVector = AbirIcons.Check,
+                            contentDescription = "Selected",
+                            tint = hudAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -409,126 +395,95 @@ fun SubtitleSelectorDialog(
     onAddExternalSubtitle: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val palette = LocalAbirPalette.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = palette.glassSurfaceElevated,
-        title = { Text("Subtitles", fontWeight = FontWeight.ExtraBold) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Surface(
-                    onClick = {
-                        onSelectTrack(null)
-                        onDismiss()
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (!subtitlesEnabled) palette.accentContainer else palette.glassSurface,
-                    border = BorderStroke(
-                        1.dp,
-                        if (!subtitlesEnabled) palette.accent else palette.glassBorder
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = AbirIcons.ClosedCaptionDisabled,
-                            contentDescription = null,
-                            tint = palette.accent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "Off",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (!subtitlesEnabled) palette.accent else palette.textPrimary,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (!subtitlesEnabled) {
-                            Icon(AbirIcons.Check, contentDescription = "Selected", tint = palette.accent)
-                        }
-                    }
-                }
-
-                tracks.forEach { opt ->
-                    val selected = subtitlesEnabled && opt.isSelected
-                    Surface(
-                        onClick = {
-                            onSelectTrack(opt)
-                            onDismiss()
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (selected) palette.accentContainer else palette.glassSurface,
-                        border = BorderStroke(1.dp, if (selected) palette.accent else palette.glassBorder),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = AbirIcons.Subtitles,
-                                contentDescription = null,
-                                tint = palette.accent,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = opt.label,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (selected) palette.accent else palette.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (selected) {
-                                Icon(AbirIcons.Check, contentDescription = "Selected", tint = palette.accent)
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(4.dp))
-                Button(
-                    onClick = {
-                        onDismiss()
-                        onAddExternalSubtitle()
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = palette.accent,
-                        contentColor = palette.onAccent
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("video_add_subtitle_file")
-                ) {
-                    Icon(AbirIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (externalCount > 0) "Add Subtitle ($externalCount added)" else "Add Subtitle File",
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close", fontWeight = FontWeight.Bold)
+    val hudAccent = resolveSheetAccent()
+    com.example.ui.components.LiquidGlassDialogFrame(
+        title = "Subtitles",
+        headerIcon = AbirIcons.Subtitles,
+        forceDarkGlass = true,
+        maxHeightFraction = 0.85f,
+        onDismiss = onDismiss,
+        bottomButtons = {
+            com.example.ui.components.GlassDialogPillButton(
+                text = "Close",
+                forceDarkGlass = true,
+                onClick = onDismiss
+            )
+        }
+    ) {
+        com.example.ui.components.GlassDialogOptionRow(
+            onClick = {
+                onSelectTrack(null)
+                onDismiss()
+            },
+            selected = !subtitlesEnabled,
+            forceDarkGlass = true
+        ) {
+            Icon(
+                imageVector = AbirIcons.ClosedCaptionDisabled,
+                contentDescription = null,
+                tint = if (!subtitlesEnabled) hudAccent else Color.White,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = "Off",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                modifier = Modifier.weight(1f)
+            )
+            if (!subtitlesEnabled) {
+                Icon(AbirIcons.Check, contentDescription = "Selected", tint = hudAccent)
             }
         }
-    )
+
+        tracks.forEach { opt ->
+            val selected = subtitlesEnabled && opt.isSelected
+            com.example.ui.components.GlassDialogOptionRow(
+                onClick = {
+                    onSelectTrack(opt)
+                    onDismiss()
+                },
+                selected = selected,
+                forceDarkGlass = true
+            ) {
+                Icon(
+                    imageVector = AbirIcons.Subtitles,
+                    contentDescription = null,
+                    tint = if (selected) hudAccent else Color.White,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = opt.label,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (selected) {
+                    Icon(AbirIcons.Check, contentDescription = "Selected", tint = hudAccent)
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+        com.example.ui.components.GlassDialogPillButton(
+            text = if (externalCount > 0) "Add Subtitle ($externalCount added)" else "Add Subtitle File",
+            icon = AbirIcons.Add,
+            primary = true,
+            forceDarkGlass = true,
+            onClick = {
+                onDismiss()
+                onAddExternalSubtitle()
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("video_add_subtitle_file")
+        )
+    }
 }
 
 @Composable
@@ -538,87 +493,71 @@ fun StreamQualityDialog(
     onSelectQuality: (MediaTrackOption?) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val palette = LocalAbirPalette.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = palette.glassSurfaceElevated,
-        title = { Text("Stream Quality", fontWeight = FontWeight.ExtraBold) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Surface(
-                    onClick = {
-                        onSelectQuality(null)
-                        onDismiss()
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (isAuto) palette.accentContainer else palette.glassSurface,
-                    border = BorderStroke(1.dp, if (isAuto) palette.accent else palette.glassBorder),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(AbirIcons.Tune, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "Auto (Adaptive)",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isAuto) palette.accent else palette.textPrimary,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (isAuto) {
-                            Icon(AbirIcons.Check, contentDescription = "Selected", tint = palette.accent)
-                        }
-                    }
-                }
-
-                qualities.forEach { opt ->
-                    val selected = !isAuto && opt.isSelected
-                    Surface(
-                        onClick = {
-                            onSelectQuality(opt)
-                            onDismiss()
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (selected) palette.accentContainer else palette.glassSurface,
-                        border = BorderStroke(1.dp, if (selected) palette.accent else palette.glassBorder),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = opt.label,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (selected) palette.accent else palette.textPrimary,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (selected) {
-                                Icon(AbirIcons.Check, contentDescription = "Selected", tint = palette.accent)
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close", fontWeight = FontWeight.Bold)
+    val hudAccent = resolveSheetAccent()
+    com.example.ui.components.LiquidGlassDialogFrame(
+        title = "Stream Quality",
+        headerIcon = AbirIcons.Tune,
+        forceDarkGlass = true,
+        maxHeightFraction = 0.85f,
+        onDismiss = onDismiss,
+        bottomButtons = {
+            com.example.ui.components.GlassDialogPillButton(
+                text = "Close",
+                forceDarkGlass = true,
+                onClick = onDismiss
+            )
+        }
+    ) {
+        com.example.ui.components.GlassDialogOptionRow(
+            onClick = {
+                onSelectQuality(null)
+                onDismiss()
+            },
+            selected = isAuto,
+            forceDarkGlass = true
+        ) {
+            Icon(
+                imageVector = AbirIcons.Tune,
+                contentDescription = null,
+                tint = if (isAuto) hudAccent else Color.White,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = "Auto (Adaptive)",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                modifier = Modifier.weight(1f)
+            )
+            if (isAuto) {
+                Icon(AbirIcons.Check, contentDescription = "Selected", tint = hudAccent)
             }
         }
-    )
+
+        qualities.forEach { opt ->
+            val selected = !isAuto && opt.isSelected
+            com.example.ui.components.GlassDialogOptionRow(
+                onClick = {
+                    onSelectQuality(opt)
+                    onDismiss()
+                },
+                selected = selected,
+                forceDarkGlass = true
+            ) {
+                Text(
+                    text = opt.label,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    modifier = Modifier.weight(1f)
+                )
+                if (selected) {
+                    Icon(AbirIcons.Check, contentDescription = "Selected", tint = hudAccent)
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -626,7 +565,6 @@ fun VideoInfoDialog(
     info: VideoTechnicalInfo,
     onDismiss: () -> Unit
 ) {
-    val palette = LocalAbirPalette.current
     val rows = listOf(
         "Title" to info.title,
         "Resolution" to info.resolution,
@@ -639,60 +577,53 @@ fun VideoInfoDialog(
         "Format" to info.containerMime
     )
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = palette.glassSurfaceElevated,
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(AbirIcons.Info, contentDescription = null, tint = palette.accent, modifier = Modifier.size(22.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Video Information", fontWeight = FontWeight.ExtraBold)
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+    com.example.ui.components.LiquidGlassDialogFrame(
+        title = "Video Information",
+        headerIcon = AbirIcons.Info,
+        forceDarkGlass = true,
+        maxHeightFraction = 0.85f,
+        onDismiss = onDismiss,
+        bottomButtons = {
+            com.example.ui.components.GlassDialogPillButton(
+                text = "Close",
+                forceDarkGlass = true,
+                onClick = onDismiss
+            )
+        }
+    ) {
+        rows.forEach { (label, value) ->
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = Color.White.copy(alpha = 0.09f),
+                border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.18f)),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                rows.forEach { (label, value) ->
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = palette.glassSurface,
-                        border = BorderStroke(1.dp, palette.glassBorder),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.textSecondary
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = value,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White.copy(alpha = 0.78f)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = value,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close", fontWeight = FontWeight.Bold)
-            }
         }
-    )
+    }
 }

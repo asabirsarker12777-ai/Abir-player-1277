@@ -103,6 +103,7 @@ import com.example.R
 import com.example.data.preferences.PlayerSettings
 import com.example.data.update.AppUpdateUiState
 import androidx.compose.material3.AlertDialog
+import com.example.ui.components.glassDropdownMenuStyle
 import androidx.compose.material3.TextButton
 import com.example.model.AccentPreset
 import com.example.model.AppThemeMode
@@ -156,7 +157,6 @@ fun SettingsScreen(
     onToggleAutoPlayNext: (Boolean) -> Unit,
     onToggleGestureControls: (Boolean) -> Unit,
     onToggleVlcHwAccel: (Boolean) -> Unit,
-    onOpenPrivateFolder: () -> Unit,
     onOpenAudioOutput: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onRescanLibraries: () -> Unit,
@@ -285,10 +285,18 @@ fun SettingsScreen(
                     DropdownMenu(
                         expanded = aboutOverflowExpanded,
                         onDismissRequest = { aboutOverflowExpanded = false },
-                        containerColor = Color(0xFF14141A)
+                        shape = RoundedCornerShape(20.dp),
+                        containerColor = Color.Transparent,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp,
+                        modifier = Modifier.glassDropdownMenuStyle(
+                            isDark = true,
+                            accentColor = Color(0xFF00E5FF),
+                            cornerRadius = 20.dp
+                        )
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Check for updates", color = Color.White) },
+                            text = { Text("Check for updates", color = Color.White, fontWeight = FontWeight.SemiBold) },
                             leadingIcon = {
                                 Icon(
                                     imageVector = AbirIcons.SystemUpdate,
@@ -300,10 +308,14 @@ fun SettingsScreen(
                             onClick = {
                                 aboutOverflowExpanded = false
                                 onCheckForUpdates(settings.updateManifestUrl)
-                            }
+                            },
+                            modifier = Modifier
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.08f))
                         )
                         DropdownMenuItem(
-                            text = { Text("Developer Profile", color = Color.White) },
+                            text = { Text("Developer Profile", color = Color.White, fontWeight = FontWeight.SemiBold) },
                             leadingIcon = {
                                 Icon(
                                     imageVector = AbirIcons.Facebook,
@@ -315,10 +327,14 @@ fun SettingsScreen(
                             onClick = {
                                 aboutOverflowExpanded = false
                                 openCreatorFacebookProfile(context)
-                            }
+                            },
+                            modifier = Modifier
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.08f))
                         )
                         DropdownMenuItem(
-                            text = { Text("Contact Developer", color = Color.White) },
+                            text = { Text("Contact Developer", color = Color.White, fontWeight = FontWeight.SemiBold) },
                             leadingIcon = {
                                 Icon(
                                     imageVector = AbirIcons.Gmail,
@@ -330,7 +346,11 @@ fun SettingsScreen(
                             onClick = {
                                 aboutOverflowExpanded = false
                                 openCreatorEmailCompose(context)
-                            }
+                            },
+                            modifier = Modifier
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.08f))
                         )
                     }
                 }
@@ -364,7 +384,6 @@ fun SettingsScreen(
                     onOpenAudioOutput = onOpenAudioOutput,
                     onOpenSleepTimer = onOpenSleepTimer,
                     onRescanLibraries = onRescanLibraries,
-                    onOpenPrivateFolder = onOpenPrivateFolder,
                     onCheckForUpdates = { onCheckForUpdates(settings.updateManifestUrl) },
                     onToggleAutoCheckUpdates = onToggleAutoCheckUpdates,
                     onToggleDynamicIsland = onToggleDynamicIsland,
@@ -438,7 +457,6 @@ private fun SettingsRootContent(
     onOpenAudioOutput: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onRescanLibraries: () -> Unit,
-    onOpenPrivateFolder: () -> Unit,
     onCheckForUpdates: () -> Unit,
     onToggleAutoCheckUpdates: (Boolean) -> Unit,
     onToggleDynamicIsland: (Boolean) -> Unit,
@@ -459,7 +477,12 @@ private fun SettingsRootContent(
     var isA11yEnabledInSettings by remember {
         mutableStateOf(AbirIslandAccessibilityService.isEnabledInSettings(context))
     }
-    val isA11yActive = isA11yConnected || isA11yEnabledInSettings
+    val islandStatusText = when {
+        isA11yConnected -> "Active (above status bar)"
+        isA11yEnabledInSettings -> "Service stopped. Tap to fix"
+        else -> "Basic mode (below status bar)"
+    }
+    val isIslandStopped = isA11yEnabledInSettings && !isA11yConnected
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(lifecycleOwner, awaitingOverlayGrant) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -554,13 +577,6 @@ private fun SettingsRootContent(
                         subtitle = "Rescan device media libraries",
                         onClick = onRescanLibraries
                     )
-                    SettingsRowDivider()
-                    SettingsMenuRow(
-                        icon = AbirIcons.Lock,
-                        title = "Private folder",
-                        subtitle = "PIN & biometric protected vault",
-                        onClick = onOpenPrivateFolder
-                    )
                 }
             }
 
@@ -610,10 +626,14 @@ private fun SettingsRootContent(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = if (isA11yActive) "Active" else "Not enabled",
+                                text = islandStatusText,
                                 style = MaterialTheme.typography.bodySmall,
-                                fontWeight = if (isA11yActive) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (isA11yActive) palette.accent else palette.textSecondary
+                                fontWeight = if (isA11yConnected || isIslandStopped) FontWeight.SemiBold else FontWeight.Normal,
+                                color = when {
+                                    isA11yConnected -> palette.accent
+                                    isIslandStopped -> Color(0xFFF59E0B)
+                                    else -> palette.textSecondary
+                                }
                             )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
@@ -869,29 +889,24 @@ private fun SettingsRootContent(
     }
 
     if (showOverlayPermissionDialog) {
-        AlertDialog(
-            onDismissRequest = {
+        com.example.ui.components.LiquidGlassDialogFrame(
+            title = "Display over other apps",
+            onDismiss = {
                 showOverlayPermissionDialog = false
                 onToggleDynamicIsland(false)
             },
-            containerColor = palette.glassSurfaceElevated,
-            titleContentColor = palette.textPrimary,
-            textContentColor = palette.textSecondary,
-            title = {
-                Text(
-                    text = "Display over other apps",
-                    fontWeight = FontWeight.Bold,
-                    color = palette.textPrimary
+            bottomButtons = {
+                com.example.ui.components.GlassDialogPillButton(
+                    text = "Cancel",
+                    onClick = {
+                        showOverlayPermissionDialog = false
+                        awaitingOverlayGrant = false
+                        onToggleDynamicIsland(false)
+                    }
                 )
-            },
-            text = {
-                Text(
-                    text = "To show the Dynamic Island music pill while using other apps, please allow Abir Player to display over other apps.",
-                    color = palette.textSecondary
-                )
-            },
-            confirmButton = {
-                TextButton(
+                com.example.ui.components.GlassDialogPillButton(
+                    text = "Allow",
+                    primary = true,
                     onClick = {
                         showOverlayPermissionDialog = false
                         awaitingOverlayGrant = true
@@ -904,25 +919,15 @@ private fun SettingsRootContent(
                             awaitingOverlayGrant = false
                             onToggleDynamicIsland(false)
                         }
-                    },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) {
-                    Text("Allow", fontWeight = FontWeight.Bold, color = palette.accent)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showOverlayPermissionDialog = false
-                        awaitingOverlayGrant = false
-                        onToggleDynamicIsland(false)
-                    },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) {
-                    Text("Cancel", color = palette.textSecondary)
-                }
+                    }
+                )
             }
-        )
+        ) {
+            Text(
+                text = "To show the Dynamic Island music pill while using other apps, please allow Abir Player to display over other apps.",
+                color = com.example.ui.components.glassDialogSecondaryTextColor(palette.isDark)
+            )
+        }
     }
 }
 

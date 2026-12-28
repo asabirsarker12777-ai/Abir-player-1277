@@ -1,5 +1,9 @@
 package com.example.ui.components
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -18,14 +22,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -43,9 +51,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,7 +66,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
@@ -63,10 +76,13 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.update.AppUpdateInfo
@@ -75,6 +91,8 @@ import com.example.data.update.AppUpdateUiState
 import com.example.ui.theme.ErrorCoral
 import com.example.ui.theme.LocalAbirPalette
 import kotlinx.coroutines.launch
+
+private val VERSION_CODE_LINE_REGEX = Regex("^version\\s*code", RegexOption.IGNORE_CASE)
 
 @Composable
 fun AppUpdateDialog(
@@ -166,6 +184,8 @@ fun AppUpdateDialog(
             onDismiss()
         }
 
+        val (topInset, bottomInset) = rememberRobustSystemBarInsets()
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -179,7 +199,7 @@ fun AppUpdateDialog(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .statusBarsPadding()
+                    .padding(top = topInset)
                     .padding(horizontal = 20.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -267,7 +287,7 @@ fun AppUpdateDialog(
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.6.sp,
-                        color = if (state is AppUpdateUiState.Error) ErrorCoral else palette.textSecondary,
+                        color = if (state is AppUpdateUiState.Error) ErrorCoral else glassDialogSecondaryTextColor(palette.isDark),
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                     )
                 }
@@ -293,7 +313,7 @@ fun AppUpdateDialog(
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = palette.textSecondary,
+                        color = glassDialogSecondaryTextColor(palette.isDark),
                         textAlign = TextAlign.Center
                     )
 
@@ -368,7 +388,7 @@ fun AppUpdateDialog(
                                         "v${info.versionName} APK is ready to install. Your playlists, music, videos, and settings will stay safely intact."
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = palette.textSecondary
+                                    color = glassDialogSecondaryTextColor(palette.isDark)
                                 )
                             }
                         }
@@ -382,7 +402,7 @@ fun AppUpdateDialog(
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.6.sp,
-                            color = palette.textSecondary,
+                            color = glassDialogSecondaryTextColor(palette.isDark),
                             modifier = Modifier.padding(start = 4.dp, bottom = 10.dp)
                         )
 
@@ -390,7 +410,9 @@ fun AppUpdateDialog(
                             val parsed = info.changelog
                                 .lineSequence()
                                 .map { it.trim().removePrefix("-").removePrefix("•").removePrefix("*").trim() }
-                                .filter { it.isNotBlank() }
+                                .filter { line ->
+                                    line.isNotBlank() && !VERSION_CODE_LINE_REGEX.containsMatchIn(line)
+                                }
                                 .toList()
                             if (parsed.isNotEmpty()) {
                                 parsed
@@ -420,7 +442,7 @@ fun AppUpdateDialog(
                                                 .padding(top = 7.dp)
                                                 .size(7.dp)
                                                 .clip(CircleShape)
-                                                .background(palette.textSecondary.copy(alpha = 0.72f))
+                                                .background(glassDialogSecondaryTextColor(palette.isDark).copy(alpha = 0.72f))
                                         )
                                         Spacer(modifier = Modifier.width(12.dp))
                                         Text(
@@ -470,7 +492,7 @@ fun AppUpdateDialog(
                             Text(
                                 text = state.message,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = palette.textSecondary
+                                color = glassDialogSecondaryTextColor(palette.isDark)
                             )
                         }
                     }
@@ -484,7 +506,7 @@ fun AppUpdateDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(palette.glassSurfaceElevated.copy(alpha = 0.96f))
-                    .navigationBarsPadding()
+                    .padding(bottom = bottomInset)
             ) {
                 HorizontalDivider(color = palette.glassBorder, thickness = 0.8.dp)
 
@@ -544,14 +566,14 @@ fun AppUpdateDialog(
                                     },
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = palette.textSecondary
+                                    color = glassDialogSecondaryTextColor(palette.isDark)
                                 )
 
                                 if (state.progressFraction != null) {
                                     LinearProgressIndicator(
                                         progress = { animatedFraction },
                                         color = palette.accent,
-                                        trackColor = palette.textSecondary.copy(alpha = 0.22f),
+                                        trackColor = glassDialogSecondaryTextColor(palette.isDark).copy(alpha = 0.22f),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(5.dp)
@@ -560,7 +582,7 @@ fun AppUpdateDialog(
                                 } else {
                                     LinearProgressIndicator(
                                         color = palette.accent,
-                                        trackColor = palette.textSecondary.copy(alpha = 0.22f),
+                                        trackColor = glassDialogSecondaryTextColor(palette.isDark).copy(alpha = 0.22f),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(5.dp)
@@ -664,10 +686,10 @@ private fun UpdateGlassActionPill(
     val bgBrush = when {
         highlighted -> Brush.horizontalGradient(listOf(palette.accent, palette.accentDim))
         palette.isDark -> Brush.verticalGradient(
-            listOf(Color(0xD81B1D24), Color(0xEB101116))
+            listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.14f))
         )
         else -> Brush.verticalGradient(
-            listOf(palette.glassSurfaceElevated, palette.glassSurface)
+            listOf(Color.White.copy(alpha = 0.82f), Color.White.copy(alpha = 0.66f))
         )
     }
 
@@ -684,7 +706,7 @@ private fun UpdateGlassActionPill(
 
     val contentColor = when {
         highlighted -> palette.onAccent
-        !enabled -> palette.textSecondary
+        !enabled -> glassDialogSecondaryTextColor(palette.isDark)
         else -> palette.textPrimary
     }
 
@@ -741,88 +763,138 @@ fun UpdateGuideDialog(
     val palette = LocalAbirPalette.current
     val clipboard = LocalClipboardManager.current
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(28.dp),
-        containerColor = palette.glassSurfaceElevated,
-        titleContentColor = palette.textPrimary,
-        textContentColor = palette.textSecondary,
-        title = {
-            EnableNativeDialogBlur(blurRadiusDp = 12.dp)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = AbirIcons.HelpOutline,
-                    contentDescription = null,
-                    tint = palette.accent,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("How In-App Updates Work", fontWeight = FontWeight.ExtraBold, color = palette.textPrimary)
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "Option 1: GitHub Releases (Free & Easiest)",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.accent
-                )
-                Text(
-                    text = "Upload your signed APK as a GitHub Release (e.g. tag v1.5.0, include versionCode: 7 in notes), and paste your GitHub repo link here:\nhttps://github.com/asabirsarker12777-ai/Abir-player-1277",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.textSecondary
-                )
-
-                Text(
-                    text = "Option 2: Host version.json",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.accent
-                )
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = palette.glassSurface,
-                    border = BorderStroke(1.dp, palette.glassBorder),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = AppUpdateManager.SAMPLE_VERSION_JSON,
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        color = palette.textPrimary,
-                        modifier = Modifier.padding(10.dp)
-                    )
-                }
-                Text(
-                    text = "Important: Always sign new update APKs with the same keystore so Android updates smoothly without losing user data.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.textSecondary
-                )
-            }
-        },
-        confirmButton = {
-            OutlinedButton(
+    LiquidGlassDialogFrame(
+        title = "How In-App Updates Work",
+        headerIcon = AbirIcons.HelpOutline,
+        onDismiss = onDismiss,
+        bottomButtons = {
+            GlassDialogPillButton(
+                text = "Copy JSON",
+                icon = AbirIcons.ContentPaste,
                 onClick = {
                     clipboard.setText(AnnotatedString(AppUpdateManager.SAMPLE_VERSION_JSON))
                     onCopiedTemplate()
-                },
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-            ) {
-                Icon(AbirIcons.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Copy JSON")
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-            ) {
-                Text("Got It", fontWeight = FontWeight.Bold, color = palette.accent)
+                }
+            )
+            GlassDialogPillButton(
+                text = "Got It",
+                primary = true,
+                onClick = onDismiss
+            )
+        }
+    ) {
+        Text(
+            text = "Option 1: GitHub Releases (Free & Easiest)",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = palette.accent
+        )
+        Text(
+            text = "Upload your signed APK as a GitHub Release (e.g. tag v1.5.0, include versionCode: 7 in notes), and paste your GitHub repo link here:\nhttps://github.com/asabirsarker12777-ai/Abir-player-1277",
+            style = MaterialTheme.typography.bodySmall,
+            color = glassDialogSecondaryTextColor(palette.isDark)
+        )
+
+        Text(
+            text = "Option 2: Host version.json",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = palette.accent
+        )
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = if (palette.isDark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.50f),
+            border = BorderStroke(
+                1.dp,
+                if (palette.isDark) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.86f)
+            ),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = AppUpdateManager.SAMPLE_VERSION_JSON,
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                color = palette.textPrimary,
+                modifier = Modifier.padding(10.dp)
+            )
+        }
+        Text(
+            text = "Important: Always sign new update APKs with the same keystore so Android updates smoothly without losing user data.",
+            style = MaterialTheme.typography.bodySmall,
+            color = glassDialogSecondaryTextColor(palette.isDark)
+        )
+    }
+}
+
+@Composable
+private fun rememberRobustSystemBarInsets(): Pair<Dp, Dp> {
+    val view = LocalView.current
+    val context = LocalContext.current
+    val density = LocalDensity.current
+
+    val composeTop = WindowInsets.statusBars
+        .union(WindowInsets.displayCutout)
+        .asPaddingValues()
+        .calculateTopPadding()
+    val composeBottom = WindowInsets.navigationBars
+        .union(WindowInsets.displayCutout)
+        .asPaddingValues()
+        .calculateBottomPadding()
+
+    var windowInsetsPx by remember(view, context) {
+        mutableStateOf(resolveBestTopBottomInsetsPx(view, context))
+    }
+
+    DisposableEffect(view, context) {
+        val root = view.rootView
+        val layoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            val updated = resolveBestTopBottomInsetsPx(view, context)
+            if (updated != windowInsetsPx) {
+                windowInsetsPx = updated
             }
         }
+        root.addOnLayoutChangeListener(layoutListener)
+        ViewCompat.requestApplyInsets(root)
+        onDispose {
+            root.removeOnLayoutChangeListener(layoutListener)
+        }
+    }
+
+    val resolvedTopPx = maxOf(
+        windowInsetsPx.first,
+        with(density) { composeTop.roundToPx() }
     )
+    val resolvedBottomPx = maxOf(
+        windowInsetsPx.second,
+        with(density) { composeBottom.roundToPx() }
+    )
+
+    val topDp = maxOf(with(density) { resolvedTopPx.toDp() }, 24.dp)
+    val bottomDp = maxOf(with(density) { resolvedBottomPx.toDp() }, 20.dp)
+    return topDp to bottomDp
+}
+
+private fun resolveBestTopBottomInsetsPx(view: View, context: Context): Pair<Int, Int> {
+    val dialogInsets = readTopBottomInsetsPx(view.rootView)
+    val activityInsets = findActivity(context)?.window?.decorView
+        ?.let { readTopBottomInsetsPx(it) }
+        ?: (0 to 0)
+    return maxOf(dialogInsets.first, activityInsets.first) to
+        maxOf(dialogInsets.second, activityInsets.second)
+}
+
+private fun readTopBottomInsetsPx(targetView: View): Pair<Int, Int> {
+    val insets = ViewCompat.getRootWindowInsets(targetView) ?: return 0 to 0
+    val top = insets.getInsets(
+        WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout()
+    ).top
+    val bottom = insets.getInsets(
+        WindowInsetsCompat.Type.navigationBars() or WindowInsetsCompat.Type.displayCutout()
+    ).bottom
+    return top to bottom
+}
+
+private tailrec fun findActivity(context: Context): Activity? = when (context) {
+    is Activity -> context
+    is ContextWrapper -> findActivity(context.baseContext)
+    else -> null
 }

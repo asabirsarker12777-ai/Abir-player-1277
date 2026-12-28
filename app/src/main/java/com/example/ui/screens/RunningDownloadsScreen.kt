@@ -3,12 +3,14 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,32 +21,32 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.local.DownloadItemEntity
 import com.example.model.DownloadStatus
+import com.example.ui.components.AbirGlassStrength
+import com.example.ui.components.AbirGlassSurface
 import com.example.ui.components.AbirIcons
 import com.example.ui.components.ArtworkThumbnail
 import com.example.ui.components.DownloadStatusMorphBadge
-import com.example.ui.components.EmptyStateGlassCard
-import com.example.ui.components.LiquidGlassCard
+import com.example.ui.components.abirGlass
 import com.example.ui.components.rememberBoundaryVibrationState
+import com.example.ui.components.rememberReduceMotionEnabled
 import com.example.ui.theme.LocalAbirPalette
 import com.example.ui.util.formatFileSize
 import com.example.ui.util.formatSpeed
@@ -68,6 +70,11 @@ fun RunningDownloadsScreen(
                 it.status == DownloadStatus.PAUSED.name
         }
     }
+    val totalSpeedBytesPerSec = remember(activeDownloads, downloadSpeeds) {
+        activeDownloads
+            .filter { it.status == DownloadStatus.DOWNLOADING.name }
+            .sumOf { (downloadSpeeds[it.id] ?: 0L).coerceAtLeast(0L) }
+    }
 
     Column(
         modifier = Modifier
@@ -75,24 +82,22 @@ fun RunningDownloadsScreen(
             .background(Color.Transparent)
             .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
+        // Glass Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            IconButton(
+            GlassCircleIconButton(
+                icon = AbirIcons.ArrowBack,
+                contentDescription = "Back",
+                tint = palette.accent,
                 onClick = onBack,
-                modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .testTag("running_downloads_back_button")
-            ) {
-                Icon(
-                    imageVector = AbirIcons.ArrowBack,
-                    contentDescription = "Back",
-                    tint = palette.accent
-                )
-            }
+                testTag = "running_downloads_back_button",
+                strength = AbirGlassStrength.Normal
+            )
             Text(
                 text = "Running Downloads",
                 style = MaterialTheme.typography.headlineMedium,
@@ -100,23 +105,10 @@ fun RunningDownloadsScreen(
                 color = palette.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 4.dp)
             )
-            if (activeDownloads.isNotEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = palette.accentGlow,
-                    modifier = Modifier.padding(end = 10.dp)
-                ) {
-                    Text(
-                        text = "${activeDownloads.size} active",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.accent,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
-                }
-            }
         }
 
         val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
@@ -127,24 +119,33 @@ fun RunningDownloadsScreen(
                 .fillMaxSize()
                 .nestedScroll(boundaryNestedScroll)
                 .testTag("running_downloads_list"),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (activeDownloads.isEmpty()) {
-                item {
-                    EmptyStateGlassCard(
+                item(key = "running_empty_state") {
+                    CompactDownloadEmptyCard(
                         icon = AbirIcons.Download,
-                        title = "No Running Downloads"
+                        title = "No running downloads",
+                        subtitle = "Active downloads will appear here"
                     )
                 }
             } else {
+                // Top Summary Glass Card
+                item(key = "running_summary_card") {
+                    RunningDownloadsSummaryCard(
+                        activeCount = activeDownloads.size,
+                        totalSpeedBytesPerSec = totalSpeedBytesPerSec
+                    )
+                }
+
                 items(
                     items = activeDownloads,
                     key = { it.id },
                     contentType = { "running_download_row" }
                 ) { item ->
-                    val reduceMotion = com.example.ui.components.rememberReduceMotionEnabled()
-                    androidx.compose.foundation.layout.Box(
+                    val reduceMotion = rememberReduceMotionEnabled()
+                    Box(
                         modifier = if (reduceMotion) Modifier else Modifier.animateItem()
                     ) {
                         RunningDownloadRowCard(
@@ -162,6 +163,82 @@ fun RunningDownloadsScreen(
 }
 
 @Composable
+private fun RunningDownloadsSummaryCard(
+    activeCount: Int,
+    totalSpeedBytesPerSec: Long
+) {
+    val palette = LocalAbirPalette.current
+    AbirGlassSurface(
+        shape = RoundedCornerShape(22.dp),
+        strength = AbirGlassStrength.Normal,
+        elevated = true,
+        accentTint = palette.accent,
+        accentFillAlpha = if (palette.isDark) 0.12f else 0.08f,
+        borderTint = palette.accent.copy(alpha = 0.48f),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .abirGlass(
+                            shape = CircleShape,
+                            strength = AbirGlassStrength.Soft,
+                            isDark = palette.isDark,
+                            accentTint = palette.accent,
+                            accentFillAlpha = if (palette.isDark) 0.20f else 0.14f,
+                            borderTint = palette.accent.copy(alpha = 0.55f)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = AbirIcons.Download,
+                        contentDescription = null,
+                        tint = palette.accent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Column {
+                    Text(
+                        text = "$activeCount active",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.textPrimary,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = if (activeCount == 1) "Transfer in progress" else "Transfers in progress",
+                        fontSize = 13.sp,
+                        color = palette.textSecondary,
+                        maxLines = 1
+                    )
+                }
+            }
+            if (totalSpeedBytesPerSec > 0L) {
+                GlassMetaChip(
+                    text = formatSpeed(totalSpeedBytesPerSec),
+                    textColor = palette.accent,
+                    accentTint = palette.accent,
+                    bold = true
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun RunningDownloadRowCard(
     item: DownloadItemEntity,
     speedBytesPerSec: Long,
@@ -178,22 +255,19 @@ private fun RunningDownloadRowCard(
             (item.downloadedBytes.toFloat() / item.totalBytes.toFloat()).coerceIn(0f, 1f)
         } else 0f
     }
-    val pct = remember(progressFraction, item.totalBytes) {
-        if (item.totalBytes > 0L) (progressFraction * 100f).toInt() else null
-    }
-    val sizeLabel = remember(item.downloadedBytes, item.totalBytes, status) {
-        when {
-            item.totalBytes > 0L -> "${formatFileSize(item.downloadedBytes)} / ${formatFileSize(item.totalBytes)}"
-            item.downloadedBytes > 0L -> formatFileSize(item.downloadedBytes)
-            else -> status.label
-        }
-    }
 
-    LiquidGlassCard(
-        cornerRadius = 18.dp,
-        modifier = Modifier.testTag("running_download_item_${item.id}")
+    AbirGlassSurface(
+        shape = RoundedCornerShape(22.dp),
+        strength = AbirGlassStrength.Normal,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("running_download_item_${item.id}")
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -201,44 +275,58 @@ private fun RunningDownloadRowCard(
                 ArtworkThumbnail(
                     artworkUri = item.thumbnailUrl,
                     contentDescription = item.title,
-                    modifier = Modifier.size(48.dp),
-                    cornerRadius = 12.dp
+                    modifier = Modifier.size(64.dp),
+                    cornerRadius = 14.dp
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = item.title,
-                        style = MaterialTheme.typography.titleSmall,
+                        fontSize = 16.sp,
+                        lineHeight = 20.sp,
                         fontWeight = FontWeight.Bold,
                         color = palette.textPrimary,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = palette.accentGlow
-                        ) {
-                            Text(
+                        if (item.qualityLabel.isNotBlank()) {
+                            GlassMetaChip(
                                 text = item.qualityLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.accent,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                textColor = palette.accent,
+                                accentTint = palette.accent,
+                                bold = true
                             )
                         }
-                        Text(
-                            text = status.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.textSecondary,
-                            maxLines = 1
-                        )
+                        when (status) {
+                            DownloadStatus.PAUSED -> {
+                                GlassMetaChip(
+                                    text = "Paused",
+                                    textColor = palette.textSecondary,
+                                    bold = true
+                                )
+                            }
+                            DownloadStatus.QUEUED -> {
+                                GlassMetaChip(
+                                    text = "Queued",
+                                    textColor = palette.accent,
+                                    accentTint = palette.accent,
+                                    bold = true
+                                )
+                            }
+                            else -> {
+                                GlassMetaChip(
+                                    text = status.label,
+                                    textColor = palette.accent,
+                                    accentTint = palette.accent,
+                                    bold = true
+                                )
+                            }
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.width(6.dp))
@@ -249,94 +337,92 @@ private fun RunningDownloadRowCard(
                     mutedColor = palette.textSecondary,
                     size = 24.dp
                 )
-                if (status == DownloadStatus.PAUSED) {
-                    IconButton(
-                        onClick = { onResume(item.id) },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("running_download_resume_${item.id}")
-                    ) {
-                        Icon(
-                            imageVector = AbirIcons.PlayArrow,
-                            contentDescription = "Resume",
-                            tint = palette.accent
-                        )
-                    }
-                } else {
-                    IconButton(
-                        onClick = { onPause(item.id) },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("running_download_pause_${item.id}")
-                    ) {
-                        Icon(
-                            imageVector = AbirIcons.Pause,
-                            contentDescription = "Pause",
-                            tint = palette.accent
-                        )
-                    }
-                }
-                IconButton(
-                    onClick = { onCancel(item.id) },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("running_download_cancel_${item.id}")
-                ) {
-                    Icon(
-                        imageVector = AbirIcons.Close,
-                        contentDescription = "Cancel",
-                        tint = palette.textSecondary
-                    )
-                }
             }
-            Spacer(modifier = Modifier.height(10.dp))
-            if (item.totalBytes > 0L) {
-                LinearProgressIndicator(
-                    progress = { progressFraction },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(3.dp)),
-                    color = palette.accent,
-                    trackColor = palette.textSecondary.copy(alpha = 0.16f)
-                )
-            } else {
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(3.dp)),
-                    color = palette.accent,
-                    trackColor = palette.textSecondary.copy(alpha = 0.16f)
-                )
-            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            RunningDownloadProgressBlock(
+                downloadedBytes = item.downloadedBytes,
+                totalBytes = item.totalBytes,
+                status = status,
+                speedBytesPerSec = speedBytesPerSec
+            )
+
             Spacer(modifier = Modifier.height(6.dp))
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val speedLabel = if (status == DownloadStatus.DOWNLOADING && speedBytesPerSec > 0L) {
-                    formatSpeed(speedBytesPerSec)
-                } else ""
-                Text(
-                    text = if (speedLabel.isNotBlank()) "$sizeLabel • $speedLabel" else sizeLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = if (pct != null) "$pct%" else status.label,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.accent,
-                    maxLines = 1,
-                    softWrap = false
+                if (status == DownloadStatus.PAUSED) {
+                    GlassCircleIconButton(
+                        icon = AbirIcons.PlayArrow,
+                        contentDescription = "Resume",
+                        tint = palette.accent,
+                        onClick = { onResume(item.id) },
+                        testTag = "running_download_resume_${item.id}",
+                        visualSize = 38.dp,
+                        iconSize = 20.dp,
+                        accentTint = palette.accent,
+                        accentFillAlpha = if (palette.isDark) 0.20f else 0.14f,
+                        borderTint = palette.accent,
+                        borderBrighter = true
+                    )
+                } else {
+                    GlassCircleIconButton(
+                        icon = AbirIcons.Pause,
+                        contentDescription = "Pause",
+                        tint = palette.accent,
+                        onClick = { onPause(item.id) },
+                        testTag = "running_download_pause_${item.id}",
+                        visualSize = 38.dp,
+                        iconSize = 19.dp,
+                        accentTint = palette.accent,
+                        accentFillAlpha = if (palette.isDark) 0.18f else 0.12f,
+                        borderTint = palette.accent.copy(alpha = 0.65f)
+                    )
+                }
+                GlassCircleIconButton(
+                    icon = AbirIcons.Close,
+                    contentDescription = "Cancel",
+                    tint = palette.textSecondary,
+                    onClick = { onCancel(item.id) },
+                    testTag = "running_download_cancel_${item.id}",
+                    visualSize = 38.dp,
+                    iconSize = 18.dp,
+                    strength = AbirGlassStrength.Soft
                 )
             }
         }
     }
+}
+
+@Composable
+private fun RunningDownloadProgressBlock(
+    downloadedBytes: Long,
+    totalBytes: Long,
+    status: DownloadStatus,
+    speedBytesPerSec: Long
+) {
+    val hasTotalBytes = totalBytes > 0L
+    val progressFraction = if (hasTotalBytes) {
+        (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+    val sizeSummary = when {
+        hasTotalBytes -> "${formatFileSize(downloadedBytes)} / ${formatFileSize(totalBytes)}"
+        downloadedBytes > 0L -> formatFileSize(downloadedBytes)
+        else -> status.label
+    }
+
+    DownloadItemProgressSection(
+        progressFraction = progressFraction,
+        hasTotalBytes = hasTotalBytes,
+        isPaused = status == DownloadStatus.PAUSED,
+        isDownloading = status == DownloadStatus.DOWNLOADING,
+        sizeSummary = sizeSummary,
+        statusLabel = status.label,
+        speedBytesPerSec = speedBytesPerSec,
+        barHeight = 8.dp
+    )
 }

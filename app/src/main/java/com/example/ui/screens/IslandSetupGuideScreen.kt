@@ -1,8 +1,13 @@
 package com.example.ui.screens
 
+import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
@@ -40,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -61,8 +67,12 @@ import com.example.player.DynamicIslandService
 import com.example.player.IslandSetupPrompter
 import com.example.ui.components.AbirIcons
 import com.example.ui.theme.LocalAbirPalette
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 
 private val ActiveGreen = Color(0xFF22C55E)
+private const val STOPPED_WARNING_THRESHOLD_MS = 10_000L
+private const val RECHECK_INTERVAL_MS = 3_000L
 
 @Composable
 fun IslandSetupGuideScreen(
@@ -77,34 +87,76 @@ fun IslandSetupGuideScreen(
     var isEnabledInSettings by remember {
         mutableStateOf(AbirIslandAccessibilityService.isEnabledInSettings(context))
     }
+    var isIgnoringBatteryOpt by remember {
+        mutableStateOf(isIgnoringBatteryOptimizations(context))
+    }
     var initiallyActive by remember {
         mutableStateOf(AbirIslandAccessibilityService.isConnectedOrEnabled(context))
     }
     var completedHandled by remember { mutableStateOf(false) }
 
-    val isActive = isConnected || isEnabledInSettings
-    val isKilledBySystem = isEnabledInSettings && !isConnected
+    // Track how long the service has been enabled-but-disconnected while the guide screen is visible
+    var disconnectedSinceMs by remember { mutableLongStateOf(0L) }
+    var showStoppedWarning by remember { mutableStateOf(false) }
+
+    val isActive = isConnected
     val isAndroid13OrHigher = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
+    fun refreshSystemChecks() {
+        isEnabledInSettings = AbirIslandAccessibilityService.isEnabledInSettings(context)
+        isIgnoringBatteryOpt = isIgnoringBatteryOptimizations(context)
+        if (isConnected || !isEnabledInSettings) {
+            disconnectedSinceMs = 0L
+            showStoppedWarning = false
+        } else {
+            val now = SystemClock.elapsedRealtime()
+            if (disconnectedSinceMs == 0L) {
+                disconnectedSinceMs = now
+            }
+            showStoppedWarning = (now - disconnectedSinceMs) > STOPPED_WARNING_THRESHOLD_MS
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                isEnabledInSettings = AbirIslandAccessibilityService.isEnabledInSettings(context)
+                refreshSystemChecks()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    LaunchedEffect(isConnected) {
+        if (isConnected) {
+            disconnectedSinceMs = 0L
+            showStoppedWarning = false
+            IslandSetupPrompter.cancelDisconnectNotification(context)
+            IslandSetupPrompter.cancelNotification(context)
+        }
+    }
+
+    // Re-check every 3 seconds while the guide screen is open so stopped warning only appears after >10s
+    LaunchedEffect(lifecycleOwner) {
+        while (true) {
+            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                refreshSystemChecks()
+            }
+            delay(RECHECK_INTERVAL_MS)
+        }
+    }
+
     LaunchedEffect(isActive) {
         if (isActive && !initiallyActive && !completedHandled) {
             completedHandled = true
             IslandSetupPrompter.cancelNotification(context)
+            IslandSetupPrompter.cancelDisconnectNotification(context)
             DynamicIslandService.startOrSync(context)
             Toast.makeText(context, "Dynamic Island is ready", Toast.LENGTH_SHORT).show()
             onBack()
         } else if (isActive) {
             IslandSetupPrompter.cancelNotification(context)
+            IslandSetupPrompter.cancelDisconnectNotification(context)
         }
     }
 
@@ -186,18 +238,20 @@ fun IslandSetupGuideScreen(
                     }
                 }
 
-                // Battery saver / killed service hint
-                if (isKilledBySystem) {
+                // False/early warning fix: show only when enabled in Settings but NOT connected for >10s
+                if (showStoppedWarning && isEnabledInSettings && !isConnected) {
                     item {
                         Surface(
                             shape = RoundedCornerShape(20.dp),
                             color = palette.glassSurfaceElevated,
-                            border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.50f)),
-                            modifier = Modifier.fillMaxWidth()
+                            border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.55f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("island_guide_stopped_warning_card")
                         ) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
                                     text = "Service stopped by battery saver",
@@ -206,22 +260,28 @@ fun IslandSetupGuideScreen(
                                     color = palette.textPrimary
                                 )
                                 Text(
-                                    text = "Open Battery settings and set Abir Player to Unrestricted",
+                                    text = "Abir Player is enabled in Accessibility, but Android stopped it. Use the steps below to keep it running.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = palette.textSecondary
                                 )
-                                OutlinedButton(
-                                    onClick = { openBatterySettings(context) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .defaultMinSize(minHeight = 48.dp)
-                                        .testTag("island_guide_battery_button")
-                                ) {
-                                    Text("Open Battery settings", color = palette.textPrimary, fontWeight = FontWeight.SemiBold)
-                                }
                             }
                         }
                     }
+                }
+
+                // Keep it running / চালু রাখুন card
+                item {
+                    KeepRunningCard(
+                        isIgnoringBatteryOpt = isIgnoringBatteryOpt,
+                        onAllowBackgroundRunning = {
+                            if (!isIgnoringBatteryOptimizations(context)) {
+                                requestIgnoreBatteryOptimizations(context)
+                            }
+                        },
+                        onOpenAutoLaunchSettings = {
+                            openManufacturerAutoLaunchSettings(context)
+                        }
+                    )
                 }
 
                 // Step 1 — Accessibility settings first
@@ -316,6 +376,85 @@ fun IslandSetupGuideScreen(
 }
 
 @Composable
+private fun KeepRunningCard(
+    isIgnoringBatteryOpt: Boolean,
+    onAllowBackgroundRunning: () -> Unit,
+    onOpenAutoLaunchSettings: () -> Unit
+) {
+    val palette = LocalAbirPalette.current
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(palette.glassSurfaceElevated)
+            .border(1.dp, palette.glassBorder, shape)
+            .padding(16.dp)
+            .testTag("island_guide_keep_running_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = "Keep it running / চালু রাখুন",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.ExtraBold,
+            color = palette.accent
+        )
+        Button(
+            onClick = onAllowBackgroundRunning,
+            enabled = !isIgnoringBatteryOpt,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = palette.accent,
+                contentColor = palette.onAccent,
+                disabledContainerColor = ActiveGreen.copy(alpha = 0.2f),
+                disabledContentColor = ActiveGreen
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+                .testTag("island_guide_background_button")
+        ) {
+            Text(
+                text = if (isIgnoringBatteryOpt) "Done" else "Allow background running",
+                fontWeight = FontWeight.Bold
+            )
+        }
+        OutlinedButton(
+            onClick = onOpenAutoLaunchSettings,
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+                .testTag("island_guide_autolaunch_button")
+        ) {
+            Text(
+                text = "Open Auto-launch settings",
+                color = palette.textPrimary,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = "Recents-এ Abir Player কার্ড চেপে ধরে Lock দিন",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.textPrimary
+            )
+            Text(
+                text = "Lock the app card in Recents",
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.textSecondary
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Battery → Abir Player → Unrestricted",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                color = palette.textSecondary
+            )
+        }
+    }
+}
+
+@Composable
 private fun GuideStepCard(
     stepLabel: String,
     noteText: String?,
@@ -387,14 +526,62 @@ private fun GuideStepCard(
     }
 }
 
+private fun isIgnoringBatteryOptimizations(context: Context): Boolean {
+    val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+    return runCatching { pm.isIgnoringBatteryOptimizations(context.packageName) }.getOrDefault(false)
+}
+
+private fun requestIgnoreBatteryOptimizations(context: Context) {
+    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+        data = Uri.parse("package:${context.packageName}")
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    try {
+        context.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        openBatteryOptimizationFallback(context)
+    } catch (_: SecurityException) {
+        openBatteryOptimizationFallback(context)
+    }
+}
+
+private fun openManufacturerAutoLaunchSettings(context: Context) {
+    val candidates = listOf(
+        ComponentName("com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity"),
+        ComponentName("com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity"),
+        ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
+        ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"),
+        ComponentName("com.samsung.android.lool", "com.samsung.android.sm.battery.ui.BatteryActivity")
+    )
+    for (component in candidates) {
+        val intent = Intent().apply {
+            this.component = component
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            context.startActivity(intent)
+            return
+        } catch (_: ActivityNotFoundException) {
+            // Try next OEM screen
+        } catch (_: SecurityException) {
+            // Try next OEM screen
+        }
+    }
+    openBatteryOptimizationFallback(context)
+}
+
+private fun openBatteryOptimizationFallback(context: Context) {
+    val optIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+        context.startActivity(optIntent)
+    } catch (_: ActivityNotFoundException) {
+    } catch (_: SecurityException) {
+    }
+}
+
 private fun openAccessibilitySettings(context: Context) {
     val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching { context.startActivity(intent) }
-}
-
-private fun openBatterySettings(context: Context) {
-    val optIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    runCatching { context.startActivity(optIntent) }
 }

@@ -103,28 +103,6 @@ fun LiquidGlassTopPopup(
         ) {
             val state = popupState ?: return@AnimatedVisibility
             val shape = RoundedCornerShape(50)
-            val pillBrush = if (palette.isDark) {
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xDE242834),
-                        Color(0xE8101219)
-                    )
-                )
-            } else {
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xF5FFFFFF),
-                        Color(0xE6EEF0F8)
-                    )
-                )
-            }
-            val borderBrush = Brush.verticalGradient(
-                listOf(
-                    Color.White.copy(alpha = if (palette.isDark) 0.42f else 0.98f),
-                    if (state.isError) ErrorCoral.copy(alpha = 0.55f)
-                    else palette.accent.copy(alpha = if (palette.isDark) 0.34f else 0.24f)
-                )
-            )
             val glowColor = if (state.isError) {
                 ErrorCoral.copy(alpha = 0.28f)
             } else {
@@ -134,21 +112,22 @@ fun LiquidGlassTopPopup(
             Row(
                 modifier = Modifier
                     .widthIn(min = 180.dp, max = 360.dp)
-                    .shadow(
-                        elevation = if (palette.isDark) 16.dp else 12.dp,
-                        shape = shape,
-                        ambientColor = Color.Black.copy(alpha = if (palette.isDark) 0.48f else 0.16f),
-                        spotColor = Color.Black.copy(alpha = if (palette.isDark) 0.42f else 0.14f)
-                    )
                     .accentGlowHalo(
                         glowColor = glowColor,
                         cornerRadius = 28.dp,
                         spread = 4.dp
                     )
+                    .abirGlass(
+                        shape = shape,
+                        strength = AbirGlassStrength.Strong,
+                        elevated = true,
+                        isDark = palette.isDark,
+                        accentTint = if (state.isError) ErrorCoral else null,
+                        accentFillAlpha = if (state.isError) 0.14f else 0f,
+                        borderTint = if (state.isError) ErrorCoral else null,
+                        borderBrighter = state.isError
+                    )
                     .clip(shape)
-                    .background(pillBrush)
-                    .liquidGlassTopSheen(cornerRadius = 28.dp, alpha = if (palette.isDark) 0.38f else 0.95f, strokeWidth = 0.95.dp)
-                    .border(1.dp, borderBrush, shape)
                     .pointerInput(Unit) {
                         detectVerticalDragGestures { _, dragAmount ->
                             if (dragAmount < -10f && !state.isLoading) {

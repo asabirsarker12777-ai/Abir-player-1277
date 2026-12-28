@@ -83,7 +83,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
@@ -168,12 +170,19 @@ class MainActivity : FragmentActivity() {
         private val _pendingOpenIslandSetupFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
         val pendingOpenIslandSetupFlow: kotlinx.coroutines.flow.StateFlow<Boolean> = _pendingOpenIslandSetupFlow
 
+        private val _pendingOpenIslandGuideFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
+        val pendingOpenIslandGuideFlow: kotlinx.coroutines.flow.StateFlow<Boolean> = _pendingOpenIslandGuideFlow
+
         fun consumeOpenNowPlayingRequest() {
             _pendingOpenNowPlayingFlow.value = false
         }
 
         fun consumeOpenIslandSetupRequest() {
             _pendingOpenIslandSetupFlow.value = false
+        }
+
+        fun consumeOpenIslandGuideRequest() {
+            _pendingOpenIslandGuideFlow.value = false
         }
     }
 
@@ -239,6 +248,11 @@ class MainActivity : FragmentActivity() {
         if (intent.getBooleanExtra(com.example.player.IslandSetupPrompter.EXTRA_OPEN_ISLAND_SETUP, false)) {
             intent.removeExtra(com.example.player.IslandSetupPrompter.EXTRA_OPEN_ISLAND_SETUP)
             _pendingOpenIslandSetupFlow.value = true
+            return
+        }
+        if (intent.getBooleanExtra(com.example.player.IslandSetupPrompter.EXTRA_OPEN_ISLAND_GUIDE, false)) {
+            intent.removeExtra(com.example.player.IslandSetupPrompter.EXTRA_OPEN_ISLAND_GUIDE)
+            _pendingOpenIslandGuideFlow.value = true
             return
         }
         if (intent.getBooleanExtra(UpdateNotificationHelper.EXTRA_OPEN_APP_UPDATE, false)) {
@@ -397,6 +411,15 @@ private fun AbirPlayerRoot(
         if (pendingOpenFromIsland) {
             MainActivity.consumeOpenNowPlayingRequest()
             showFullAudioSheet = true
+        }
+    }
+    val pendingOpenIslandGuide by MainActivity.pendingOpenIslandGuideFlow.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingOpenIslandGuide) {
+        if (pendingOpenIslandGuide) {
+            MainActivity.consumeOpenIslandGuideRequest()
+            navController.navigate(IslandGuideRoute) {
+                launchSingleTop = true
+            }
         }
     }
     LaunchedEffect(pendingOpenIslandSetup, islandSettingsLoaded) {
@@ -793,7 +816,26 @@ private fun AbirPlayerRoot(
                 .fillMaxSize()
                 .background(rootBgBrush)
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            val shouldBlurBackdrop = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                overlayTracker.activeOverlayCount > 0 &&
+                activeVideoRequest == null &&
+                !reduceMotion
+            val backdropBlurRadius = when {
+                !shouldBlurBackdrop -> 0.dp
+                showFullAudioSheet && hasMiniPlayerTrack -> 24.dp
+                else -> 16.dp
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .let { base ->
+                        if (backdropBlurRadius > 0.dp) {
+                            base.blur(backdropBlurRadius, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                        } else {
+                            base
+                        }
+                    }
+            ) {
                 if (customBgFile != null) {
                     val customBgRequest = remember(customBgFile) {
                         ImageRequest.Builder(context)
@@ -1272,7 +1314,6 @@ private fun AbirPlayerRoot(
                                     onToggleAutoPlayNext = { viewModel.setAutoPlayNextAudio(it) },
                                     onToggleGestureControls = { viewModel.setGestureControlsEnabled(it) },
                                     onToggleVlcHwAccel = { viewModel.setVlcHardwareAcceleration(it) },
-                                    onOpenPrivateFolder = { navController.navigate(PrivateFolderRoute) },
                                     onOpenAudioOutput = {
                                         viewModel.refreshAudioDevices()
                                         showAudioOutputDialog = true
@@ -1328,30 +1369,15 @@ private fun AbirPlayerRoot(
                                 )
                             }
                         }
-
-                        // Floating Liquid Glass Bottom Nav (pinned cleanly under the shared player transition)
-                        if (!isSubScreen && activeVideoRequest == null && !(showFullAudioSheet && hasMiniPlayerTrack)) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                            ) {
-                                GlassBottomNavBar(
-                                    selectedTab = selectedTab,
-                                    onSelectTab = ::navigateToTab,
-                                    onLongPressHome = { navController.navigate(PrivateFolderRoute) },
-                                    pageOffsetFloat = pageOffsetFloat
-                                )
-                            }
-                        }
                     }
                 }
             }
 
             // AUMS: Genuine SharedTransitionLayout unifying Mini Player <-> Full Music Player
             // Both states share one timeline, one SharedTransitionScope, and deterministic keys.
-            if (hasMiniPlayerTrack && activeVideoRequest == null) {
-                val playerExpanded = showFullAudioSheet
+            // Bottom nav bar and mini player share ONE bottom-anchored Column so they never overlap.
+            if (activeVideoRequest == null) {
+                val playerExpanded = hasMiniPlayerTrack && showFullAudioSheet
                 @OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
                 androidx.compose.animation.SharedTransitionLayout(
                     modifier = Modifier.fillMaxSize()
@@ -1376,27 +1402,65 @@ private fun AbirPlayerRoot(
                             com.example.ui.motion.LocalAumsAnimatedVisibilityScope provides animVisScope
                         ) {
                             if (!expanded) {
-                                if (showMiniPlayer) {
-                                    val audioState by viewModel.audioPlaybackState.collectAsStateWithLifecycle()
-                                    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(bottom = navBottom + 74.dp),
-                                        contentAlignment = Alignment.BottomCenter
-                                    ) {
-                                        AudioMiniPlayerBar(
-                                            playbackState = audioState,
-                                            onExpand = { showFullAudioSheet = true },
-                                            onTogglePlayPause = { viewModel.audioController.togglePlayPause() },
-                                            onNext = {
-                                                jointMotionCoordinator.signalTrackAction(
-                                                    com.example.ui.motion.AumsTrackDirection.NEXT
-                                                )
-                                                viewModel.audioController.next()
-                                            },
-                                            onReturnToVideo = { viewModel.returnBackgroundVideoToPlayer() }
+                                val navVisibleInCollapsed = !isSubScreen && activeVideoRequest == null
+                                val miniVisibleInCollapsed = hasMiniPlayerTrack && !isSubScreen && activeVideoRequest == null
+                                if (navVisibleInCollapsed || miniVisibleInCollapsed) {
+                                    val bottomFadeBrush = remember(palette.background) {
+                                        Brush.verticalGradient(
+                                            colors = listOf(
+                                                Color.Transparent,
+                                                palette.background.copy(alpha = 0.92f)
+                                            )
                                         )
+                                    }
+                                    Box(modifier = Modifier.fillMaxSize()) {
+                                        // Static non-interactive fade backdrop drawn behind the stack (never pushes the bar up)
+                                        if (navVisibleInCollapsed) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomCenter)
+                                                    .fillMaxWidth()
+                                                    .height(navBarInset + if (miniVisibleInCollapsed) 168.dp else 96.dp)
+                                                    .background(bottomFadeBrush)
+                                            )
+                                        }
+                                        // Single bottom-anchored Column: mini player + 8dp gap + bottom bar
+                                        Column(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .fillMaxWidth()
+                                                .windowInsetsPadding(WindowInsets.navigationBars)
+                                                .padding(bottom = 12.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            if (miniVisibleInCollapsed) {
+                                                val audioState by viewModel.audioPlaybackState.collectAsStateWithLifecycle()
+                                                AudioMiniPlayerBar(
+                                                    playbackState = audioState,
+                                                    onExpand = { showFullAudioSheet = true },
+                                                    onTogglePlayPause = { viewModel.audioController.togglePlayPause() },
+                                                    onNext = {
+                                                        jointMotionCoordinator.signalTrackAction(
+                                                            com.example.ui.motion.AumsTrackDirection.NEXT
+                                                        )
+                                                        viewModel.audioController.next()
+                                                    },
+                                                    onReturnToVideo = { viewModel.returnBackgroundVideoToPlayer() }
+                                                )
+                                                if (navVisibleInCollapsed) {
+                                                    Spacer(modifier = Modifier.height(8.dp))
+                                                }
+                                            }
+                                            if (navVisibleInCollapsed) {
+                                                GlassBottomNavBar(
+                                                    selectedTab = selectedTab,
+                                                    onSelectTab = ::navigateToTab,
+                                                    onLongPressHome = { navController.navigate(PrivateFolderRoute) },
+                                                    pageOffsetFloat = pageOffsetFloat,
+                                                    applyBottomPadding = false
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             } else {
@@ -1613,26 +1677,18 @@ private fun AbirPlayerRoot(
             }
 
             if (!pendingManageMediaUris.isNullOrEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                AlertDialog(
-                    onDismissRequest = { viewModel.dismissManageMediaPrompt(proceedWithDelete = false) },
-                    containerColor = palette.glassSurfaceElevated,
-                    titleContentColor = palette.textPrimary,
-                    textContentColor = palette.textSecondary,
-                    title = {
-                        Text(
-                            text = "Faster File Deletion",
-                            fontWeight = FontWeight.ExtraBold,
-                            color = palette.textPrimary
+                com.example.ui.components.LiquidGlassDialogFrame(
+                    title = "Faster File Deletion",
+                    headerIcon = com.example.ui.components.AbirIcons.DeleteOutline,
+                    onDismiss = { viewModel.dismissManageMediaPrompt(proceedWithDelete = false) },
+                    bottomButtons = {
+                        com.example.ui.components.GlassDialogPillButton(
+                            text = "Not Now",
+                            onClick = { viewModel.dismissManageMediaPrompt(proceedWithDelete = true) }
                         )
-                    },
-                    text = {
-                        Text(
-                            text = "Allow media management so deleting files won't ask every time.",
-                            color = palette.textSecondary
-                        )
-                    },
-                    confirmButton = {
-                        Button(
+                        com.example.ui.components.GlassDialogPillButton(
+                            text = "Allow",
+                            primary = true,
                             onClick = {
                                 viewModel.markManageMediaPromptShown()
                                 val intent = Intent(
@@ -1644,108 +1700,71 @@ private fun AbirPlayerRoot(
                                 }.onFailure {
                                     viewModel.continuePendingDeleteAfterManageMediaPrompt()
                                 }
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = palette.accent,
-                                contentColor = palette.onAccent
-                            )
-                        ) {
-                            Text("Allow", fontWeight = FontWeight.Bold)
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(
-                            onClick = { viewModel.dismissManageMediaPrompt(proceedWithDelete = true) }
-                        ) {
-                            Text("Not Now", fontWeight = FontWeight.Bold, color = palette.textSecondary)
-                        }
+                            }
+                        )
                     }
-                )
+                ) {
+                    Text(
+                        text = "Allow media management so deleting files won't ask every time.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = com.example.ui.components.glassDialogSecondaryTextColor(palette.isDark)
+                    )
+                }
             }
 
             pendingM3uImport?.let { pending ->
-                AlertDialog(
-                    onDismissRequest = { viewModel.dismissPendingM3uImport() },
-                    containerColor = palette.glassSurfaceElevated,
-                    titleContentColor = palette.textPrimary,
-                    textContentColor = palette.textSecondary,
-                    title = {
-                        Text(
-                            text = "Import this playlist to Network?",
-                            fontWeight = FontWeight.ExtraBold,
-                            color = palette.textPrimary
-                        )
-                    },
-                    text = {
-                        Text(
-                            text = pending.suggestedName,
-                            color = palette.textSecondary
-                        )
-                    },
-                    confirmButton = {
-                        Button(
-                            onClick = { viewModel.confirmPendingM3uImport() },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = palette.accent,
-                                contentColor = palette.onAccent
-                            ),
-                            modifier = Modifier.testTag("m3u_import_confirm_button")
-                        ) {
-                            Text("Import", fontWeight = FontWeight.Bold)
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(
+                com.example.ui.components.LiquidGlassDialogFrame(
+                    title = "Import this playlist to Network?",
+                    headerIcon = com.example.ui.components.AbirIcons.QueueMusic,
+                    onDismiss = { viewModel.dismissPendingM3uImport() },
+                    bottomButtons = {
+                        com.example.ui.components.GlassDialogPillButton(
+                            text = "Cancel",
                             onClick = { viewModel.dismissPendingM3uImport() },
                             modifier = Modifier.testTag("m3u_import_cancel_button")
-                        ) {
-                            Text("Cancel", fontWeight = FontWeight.Bold, color = palette.textSecondary)
-                        }
+                        )
+                        com.example.ui.components.GlassDialogPillButton(
+                            text = "Import",
+                            primary = true,
+                            onClick = { viewModel.confirmPendingM3uImport() },
+                            modifier = Modifier.testTag("m3u_import_confirm_button")
+                        )
                     }
-                )
+                ) {
+                    Text(
+                        text = pending.suggestedName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = com.example.ui.components.glassDialogSecondaryTextColor(palette.isDark)
+                    )
+                }
             }
 
             pendingStreamChooserUrl?.let { chooserUrl ->
-                AlertDialog(
-                    onDismissRequest = { viewModel.dismissStreamChooser() },
-                    containerColor = palette.glassSurfaceElevated,
-                    titleContentColor = palette.textPrimary,
-                    textContentColor = palette.textSecondary,
-                    title = {
-                        Text(
-                            text = "Open media link",
-                            fontWeight = FontWeight.ExtraBold,
-                            color = palette.textPrimary
-                        )
-                    },
-                    text = {
-                        Text(
-                            text = chooserUrl,
-                            maxLines = 3,
-                            color = palette.textSecondary
-                        )
-                    },
-                    confirmButton = {
-                        Button(
-                            onClick = { viewModel.choosePlayPendingStream() },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = palette.accent,
-                                contentColor = palette.onAccent
-                            ),
-                            modifier = Modifier.testTag("stream_chooser_play_button")
-                        ) {
-                            Text("Play", fontWeight = FontWeight.Bold)
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(
+                com.example.ui.components.LiquidGlassDialogFrame(
+                    title = "Open media link",
+                    headerIcon = com.example.ui.components.AbirIcons.PlayArrow,
+                    onDismiss = { viewModel.dismissStreamChooser() },
+                    bottomButtons = {
+                        com.example.ui.components.GlassDialogPillButton(
+                            text = "Download",
                             onClick = { viewModel.chooseDownloadPendingStream() },
                             modifier = Modifier.testTag("stream_chooser_download_button")
-                        ) {
-                            Text("Download", fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                        }
+                        )
+                        com.example.ui.components.GlassDialogPillButton(
+                            text = "Play",
+                            primary = true,
+                            onClick = { viewModel.choosePlayPendingStream() },
+                            modifier = Modifier.testTag("stream_chooser_play_button")
+                        )
                     }
-                )
+                ) {
+                    Text(
+                        text = chooserUrl,
+                        maxLines = 3,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = com.example.ui.components.glassDialogSecondaryTextColor(palette.isDark)
+                    )
+                }
             }
 
             if (showIslandSetupDialog) {
@@ -1811,26 +1830,20 @@ private fun AbirPlayerRoot(
             }
 
             if (showIslandBasicModeOverlayDialog) {
-                AlertDialog(
-                    onDismissRequest = { showIslandBasicModeOverlayDialog = false },
-                    containerColor = palette.glassSurfaceElevated,
-                    titleContentColor = palette.textPrimary,
-                    textContentColor = palette.textSecondary,
-                    title = {
-                        Text(
-                            text = "Display over other apps",
-                            fontWeight = FontWeight.Bold,
-                            color = palette.textPrimary
+                com.example.ui.components.LiquidGlassDialogFrame(
+                    title = "Display over other apps",
+                    onDismiss = { showIslandBasicModeOverlayDialog = false },
+                    bottomButtons = {
+                        com.example.ui.components.GlassDialogPillButton(
+                            text = "Cancel",
+                            onClick = {
+                                showIslandBasicModeOverlayDialog = false
+                                awaitingBasicModeOverlayGrant = false
+                            }
                         )
-                    },
-                    text = {
-                        Text(
-                            text = "Basic mode places the music pill just below the status bar. Please allow Abir Player to display over other apps.",
-                            color = palette.textSecondary
-                        )
-                    },
-                    confirmButton = {
-                        TextButton(
+                        com.example.ui.components.GlassDialogPillButton(
+                            text = "Allow",
+                            primary = true,
                             onClick = {
                                 showIslandBasicModeOverlayDialog = false
                                 awaitingBasicModeOverlayGrant = true
@@ -1843,21 +1856,14 @@ private fun AbirPlayerRoot(
                                     awaitingBasicModeOverlayGrant = false
                                 }
                             }
-                        ) {
-                            Text("Allow", fontWeight = FontWeight.Bold, color = palette.accent)
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(
-                            onClick = {
-                                showIslandBasicModeOverlayDialog = false
-                                awaitingBasicModeOverlayGrant = false
-                            }
-                        ) {
-                            Text("Cancel", color = palette.textSecondary)
-                        }
+                        )
                     }
-                )
+                ) {
+                    Text(
+                        text = "Basic mode places the music pill just below the status bar. Please allow Abir Player to display over other apps.",
+                        color = com.example.ui.components.glassDialogSecondaryTextColor(palette.isDark)
+                    )
+                }
             }
 
             // Theme-adaptive launch splash with clean transparent logo & progress indicator

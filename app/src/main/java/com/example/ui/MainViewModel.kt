@@ -1564,10 +1564,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _isPrivateUnlocked.value = false
     }
 
+    private fun privateFolderHideMessage(defaultMessage: String): String {
+        val prefs = getApplication<Application>()
+            .getSharedPreferences("abir_player_hints", android.content.Context.MODE_PRIVATE)
+        val shown = prefs.getBoolean("private_folder_hint_shown", false)
+        return if (!shown) {
+            prefs.edit().putBoolean("private_folder_hint_shown", true).apply()
+            "Hidden. Long-press the Home tab to open Private Folder."
+        } else {
+            defaultMessage
+        }
+    }
+
     fun hideAudioToPrivate(track: AudioTrack) {
         viewModelScope.launch {
             repository.hideAudioToPrivate(track)
-            _uiMessage.value = "Moved \"${track.title}\" to Private Folder"
+            _uiMessage.value = privateFolderHideMessage("Moved \"${track.title}\" to Private Folder")
         }
     }
 
@@ -1575,14 +1587,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (tracks.isEmpty()) return
         viewModelScope.launch {
             tracks.forEach { repository.hideAudioToPrivate(it) }
-            _uiMessage.value = "Moved ${tracks.size} track(s) to Private Folder"
+            _uiMessage.value = privateFolderHideMessage("Moved ${tracks.size} track(s) to Private Folder")
         }
     }
 
     fun hideVideoToPrivate(video: VideoItem) {
         viewModelScope.launch {
             repository.hideVideoToPrivate(video)
-            _uiMessage.value = "Moved \"${video.title}\" to Private Folder"
+            _uiMessage.value = privateFolderHideMessage("Moved \"${video.title}\" to Private Folder")
         }
     }
 
@@ -1590,7 +1602,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (videos.isEmpty()) return
         viewModelScope.launch {
             videos.forEach { repository.hideVideoToPrivate(it) }
-            _uiMessage.value = "Moved ${videos.size} video(s) to Private Folder"
+            _uiMessage.value = privateFolderHideMessage("Moved ${videos.size} video(s) to Private Folder")
         }
     }
 

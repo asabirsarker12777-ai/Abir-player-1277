@@ -90,7 +90,10 @@ import com.example.model.ArtistSummary
 import com.example.model.AudioTrack
 import com.example.model.MusicFolderSummary
 import com.example.model.SortField
+import com.example.ui.components.AbirGlassDefaults
+import com.example.ui.components.AbirGlassStrength
 import com.example.ui.components.AbirIcons
+import com.example.ui.components.abirGlass
 import com.example.ui.components.ArtworkThumbnail
 import com.example.ui.components.CompactGlassSearchBar
 import com.example.ui.components.ConfirmDeleteGlassDialog
@@ -876,6 +879,8 @@ fun MusicScreen(
                                             LiquidGlassCard(
                                                 cornerRadius = 20.dp,
                                                 gradientColors = null,
+                                                glassStrength = AbirGlassStrength.Normal,
+                                                drawShadow = true,
                                                 onClick = {
                                                     when (statsPage) {
                                                         0 -> if (tracks.isNotEmpty()) onPlayQueue(tracks, 0)
@@ -1038,9 +1043,13 @@ fun MusicScreen(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .abirGlass(
+                                                shape = RoundedCornerShape(16.dp),
+                                                strength = AbirGlassStrength.Soft,
+                                                isDark = palette.isDark,
+                                                drawShadow = false
+                                            )
                                             .clip(RoundedCornerShape(16.dp))
-                                            .background(palette.glassSurface)
-                                            .border(1.dp, palette.divider, RoundedCornerShape(16.dp))
                                             .padding(4.dp)
                                     ) {
                                         LazyRow(
@@ -1247,6 +1256,9 @@ fun MusicScreen(
                                             LiquidGlassCard(
                                                 modifier = Modifier.padding(horizontal = 16.dp),
                                                 cornerRadius = 20.dp,
+                                                glassStrength = AbirGlassStrength.Soft,
+                                                drawShadow = false,
+                                                selectedBrightGlass = true,
                                                 onClick = { selectedAlbum = album }
                                             ) {
                                                 Row(
@@ -1304,6 +1316,9 @@ fun MusicScreen(
                                             LiquidGlassCard(
                                                 modifier = Modifier.padding(horizontal = 16.dp),
                                                 cornerRadius = 20.dp,
+                                                glassStrength = AbirGlassStrength.Soft,
+                                                drawShadow = false,
+                                                selectedBrightGlass = true,
                                                 onClick = { selectedArtist = artist }
                                             ) {
                                                 Row(
@@ -1365,6 +1380,9 @@ fun MusicScreen(
                                             LiquidGlassCard(
                                                 modifier = Modifier.padding(horizontal = 16.dp),
                                                 cornerRadius = 18.dp,
+                                                glassStrength = AbirGlassStrength.Soft,
+                                                drawShadow = false,
+                                                selectedBrightGlass = true,
                                                 onClick = { selectedFolder = folder }
                                             ) {
                                                 Row(
@@ -1448,6 +1466,9 @@ fun MusicScreen(
                                             LiquidGlassCard(
                                                 modifier = Modifier.padding(horizontal = 16.dp),
                                                 cornerRadius = 20.dp,
+                                                glassStrength = AbirGlassStrength.Soft,
+                                                drawShadow = false,
+                                                selectedBrightGlass = true,
                                                 onClick = { selectedPlaylistId = pl.playlist.id },
                                                 onLongClick = { activeMenuTarget = MusicMenuTarget.Playlist(pl) }
                                             ) {
@@ -1760,77 +1781,62 @@ fun MusicScreen(
     }
 
     if (tracksPendingPlaylist.isNotEmpty()) {
-        AlertDialog(
-            onDismissRequest = { tracksPendingPlaylist = emptyList() },
-            containerColor = palette.glassSurfaceElevated,
-            titleContentColor = palette.textPrimary,
-            textContentColor = palette.textSecondary,
-            title = {
-                Text(
-                    text = if (tracksPendingPlaylist.size == 1) "Add to Playlist" else "Add ${tracksPendingPlaylist.size} Tracks",
-                    fontWeight = FontWeight.Bold,
-                    color = palette.textPrimary
+        com.example.ui.components.LiquidGlassDialogFrame(
+            title = if (tracksPendingPlaylist.size == 1) "Add to Playlist" else "Add ${tracksPendingPlaylist.size} Tracks",
+            headerIcon = AbirIcons.QueueMusic,
+            onDismiss = { tracksPendingPlaylist = emptyList() },
+            bottomButtons = {
+                com.example.ui.components.GlassDialogPillButton(
+                    text = "Close",
+                    onClick = { tracksPendingPlaylist = emptyList() }
                 )
-            },
-            text = {
-                if (playlists.isEmpty()) {
-                    Text("No playlists yet", fontWeight = FontWeight.Bold, color = palette.textSecondary)
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        playlists.forEach { pl ->
-                            Surface(
-                                onClick = {
-                                    if (tracksPendingPlaylist.size == 1) {
-                                        onAddTrackToPlaylist(pl.playlist.id, tracksPendingPlaylist.first())
-                                    } else {
-                                        onAddTracksToPlaylist(pl.playlist.id, tracksPendingPlaylist)
-                                        exitMultiSelect()
-                                    }
-                                    tracksPendingPlaylist = emptyList()
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                color = palette.glassSurface,
-                                border = BorderStroke(0.9.dp, palette.glassBorder),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = AbirIcons.QueueMusic,
-                                        contentDescription = null,
-                                        tint = palette.accent
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = pl.playlist.name,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = palette.textPrimary
-                                    )
-                                }
+                com.example.ui.components.GlassDialogPillButton(
+                    text = "New Playlist",
+                    primary = true,
+                    onClick = {
+                        tracksPendingPlaylist = emptyList()
+                        editingPlaylist = null
+                        onSetDraftPlaylistCover(null)
+                        showPlaylistEditor = true
+                    }
+                )
+            }
+        ) {
+            if (playlists.isEmpty()) {
+                Text(
+                    text = "No playlists yet",
+                    fontWeight = FontWeight.Bold,
+                    color = com.example.ui.components.glassDialogSecondaryTextColor(palette.isDark)
+                )
+            } else {
+                playlists.forEach { pl ->
+                    com.example.ui.components.GlassDialogOptionRow(
+                        onClick = {
+                            if (tracksPendingPlaylist.size == 1) {
+                                onAddTrackToPlaylist(pl.playlist.id, tracksPendingPlaylist.first())
+                            } else {
+                                onAddTracksToPlaylist(pl.playlist.id, tracksPendingPlaylist)
+                                exitMultiSelect()
                             }
+                            tracksPendingPlaylist = emptyList()
                         }
+                    ) {
+                        Icon(
+                            imageVector = AbirIcons.QueueMusic,
+                            contentDescription = null,
+                            tint = palette.accent
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = pl.playlist.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.textPrimary
+                        )
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    tracksPendingPlaylist = emptyList()
-                    editingPlaylist = null
-                    onSetDraftPlaylistCover(null)
-                    showPlaylistEditor = true
-                }) {
-                    Text("New Playlist", color = palette.accent, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { tracksPendingPlaylist = emptyList() }) {
-                    Text("Close", fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                }
             }
-        )
+        }
     }
 
     if (pendingDeleteTracks.isNotEmpty()) {
@@ -1934,18 +1940,38 @@ private fun AudioTrackRow(
     val interactionSource = remember { MutableInteractionSource() }
     val shape = TrackRowShape
 
+    val highlighted = isSelected || isActive
+    val darkAccent = remember(palette.accent) { AbirGlassDefaults.isDarkAccent(palette.accent) }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .aumsSpringPress(interactionSource, reduceMotion, pressedScale = 0.97f)
-            .clip(shape)
-            .background(
-                when {
-                    isSelected -> palette.accentContainer
-                    isActive -> palette.accentContainer.copy(alpha = if (palette.isDark) 0.55f else 0.72f)
-                    else -> Color.Transparent
-                }
+            .abirGlass(
+                shape = shape,
+                strength = if (highlighted) AbirGlassStrength.Normal else AbirGlassStrength.Soft,
+                isDark = palette.isDark,
+                drawShadow = false,
+                borderWidth = if (highlighted) 1.5.dp else 1.dp,
+                accentTint = if (highlighted && !darkAccent) palette.accent else null,
+                accentFillAlpha = if (highlighted && !darkAccent) {
+                    if (isSelected) (if (palette.isDark) 0.18f else 0.12f)
+                    else (if (palette.isDark) 0.12f else 0.08f)
+                } else 0f,
+                borderTint = if (highlighted) (if (darkAccent) Color.White else palette.accent) else null,
+                borderBrighter = highlighted,
+                fillTopAlphaOverride = if (!highlighted) {
+                    if (palette.isDark) 0.09f else 0.34f
+                } else if (darkAccent) {
+                    if (palette.isDark) 0.24f else 0.78f
+                } else null,
+                fillBottomAlphaOverride = if (!highlighted) {
+                    if (palette.isDark) 0.03f else 0.18f
+                } else if (darkAccent) {
+                    if (palette.isDark) 0.12f else 0.54f
+                } else null
             )
+            .clip(shape)
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(),
@@ -2063,6 +2089,9 @@ private fun AudioTrackGridCard(
         modifier = modifier.aumsSpringPress(interactionSource, reduceMotion, pressedScale = 0.97f),
         cornerRadius = 18.dp,
         highlighted = isSelected || isActive,
+        glassStrength = AbirGlassStrength.Soft,
+        drawShadow = false,
+        selectedBrightGlass = true,
         onClick = onClick,
         onLongClick = onOpenMenu,
         interactionSource = interactionSource
@@ -2155,6 +2184,9 @@ private fun MusicSummaryCard(
         modifier = modifier,
         cornerRadius = 16.dp,
         highlighted = selected,
+        glassStrength = AbirGlassStrength.Normal,
+        drawShadow = false,
+        selectedBrightGlass = true,
         onClick = onClick
     ) {
         Row(

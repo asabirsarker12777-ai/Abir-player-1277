@@ -69,47 +69,70 @@ fun VideoToAudioDialog(
     val palette = LocalAbirPalette.current
     val canDismiss = state !is VideoToAudioUiState.Converting
 
-    AlertDialog(
-        onDismissRequest = { if (canDismiss) onDismiss() },
-        shape = RoundedCornerShape(28.dp),
-        containerColor = palette.glassSurfaceElevated,
-        title = {
-            EnableNativeDialogBlur(blurRadiusDp = 12.dp)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.linearGradient(
-                                listOf(AbirOptionColors.AudioFileEmerald, AbirOptionColors.AudioFileTeal)
-                            )
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = AbirIcons.GraphicEq,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
+    LiquidGlassDialogFrame(
+        title = "Video to Audio",
+        headerIcon = AbirIcons.GraphicEq,
+        headerBadgeBrush = Brush.linearGradient(
+            listOf(AbirOptionColors.AudioFileEmerald, AbirOptionColors.AudioFileTeal)
+        ),
+        dismissOnBackdropClick = canDismiss,
+        showCloseButton = canDismiss,
+        scrollable = state !is VideoToAudioUiState.Idle,
+        onDismiss = { if (canDismiss) onDismiss() },
+        bottomButtons = {
+            when (state) {
+                is VideoToAudioUiState.Converting -> {
+                    GlassDialogPillButton(
+                        text = "Cancel",
+                        onClick = onCancelConvert,
+                        modifier = Modifier.testTag("v2a_cancel_button")
                     )
                 }
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = "Video to Audio",
-                    fontWeight = FontWeight.ExtraBold,
-                    color = palette.textPrimary
-                )
+
+                else -> {
+                    GlassDialogPillButton(
+                        text = "Close",
+                        onClick = onDismiss
+                    )
+                }
             }
-        },
-        text = {
+            when (state) {
+                is VideoToAudioUiState.Ready -> {
+                    GlassDialogPillButton(
+                        text = "Convert to Audio",
+                        primary = true,
+                        onClick = onStartConvert,
+                        modifier = Modifier.testTag("v2a_convert_button")
+                    )
+                }
+
+                is VideoToAudioUiState.Completed -> {
+                    GlassDialogPillButton(
+                        text = "Convert Another",
+                        primary = true,
+                        onClick = onConvertAnother
+                    )
+                }
+
+                is VideoToAudioUiState.Error -> {
+                    GlassDialogPillButton(
+                        text = "Try Another",
+                        primary = true,
+                        onClick = onConvertAnother
+                    )
+                }
+
+                else -> Unit
+            }
+        }
+    ) {
             when (state) {
                 is VideoToAudioUiState.Idle -> {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = "Extract clean audio from any video and save it straight to your Music library.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = palette.textSecondary
+                            color = glassDialogSecondaryTextColor(palette.isDark)
                         )
 
                         Button(
@@ -190,7 +213,7 @@ fun VideoToAudioDialog(
                                                     Text(
                                                         text = meta,
                                                         style = MaterialTheme.typography.labelSmall,
-                                                        color = palette.textSecondary
+                                                        color = glassDialogSecondaryTextColor(palette.isDark)
                                                     )
                                                 }
                                             }
@@ -204,7 +227,6 @@ fun VideoToAudioDialog(
 
                 is VideoToAudioUiState.Ready -> {
                     Column(
-                        modifier = Modifier.verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Surface(
@@ -237,7 +259,7 @@ fun VideoToAudioDialog(
                                         Text(
                                             text = "Duration: ${formatDuration(state.durationMs)}",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = palette.textSecondary
+                                            color = glassDialogSecondaryTextColor(palette.isDark)
                                         )
                                     }
                                 }
@@ -266,7 +288,7 @@ fun VideoToAudioDialog(
                                 focusedBorderColor = palette.accent,
                                 unfocusedBorderColor = palette.glassBorder,
                                 focusedLabelColor = palette.accent,
-                                unfocusedLabelColor = palette.textSecondary,
+                                unfocusedLabelColor = glassDialogSecondaryTextColor(palette.isDark),
                                 focusedTextColor = palette.textPrimary,
                                 unfocusedTextColor = palette.textPrimary
                             ),
@@ -304,7 +326,7 @@ fun VideoToAudioDialog(
                                     Icon(
                                         imageVector = AbirIcons.MusicNote,
                                         contentDescription = null,
-                                        tint = if (selected) palette.accent else palette.textSecondary,
+                                        tint = if (selected) palette.accent else glassDialogSecondaryTextColor(palette.isDark),
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
@@ -318,7 +340,7 @@ fun VideoToAudioDialog(
                                         Text(
                                             text = format.subtitle,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = palette.textSecondary
+                                            color = glassDialogSecondaryTextColor(palette.isDark)
                                         )
                                     }
                                     if (selected) {
@@ -336,7 +358,7 @@ fun VideoToAudioDialog(
                         Text(
                             text = "Saves directly to Music/ABIR PLAYER and appears in your Music tab.",
                             style = MaterialTheme.typography.labelSmall,
-                            color = palette.textSecondary
+                            color = glassDialogSecondaryTextColor(palette.isDark)
                         )
                     }
                 }
@@ -369,7 +391,7 @@ fun VideoToAudioDialog(
                             Text(
                                 text = state.stageLabel,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = palette.textSecondary
+                                color = glassDialogSecondaryTextColor(palette.isDark)
                             )
                             Text(
                                 text = "$percent%",
@@ -428,7 +450,7 @@ fun VideoToAudioDialog(
                         Text(
                             text = "Saved to ${res.savedLocationLabel}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = palette.textSecondary
+                            color = glassDialogSecondaryTextColor(palette.isDark)
                         )
 
                         Row(
@@ -491,76 +513,10 @@ fun VideoToAudioDialog(
                         Text(
                             text = state.message,
                             style = MaterialTheme.typography.bodySmall,
-                            color = palette.textSecondary
+                            color = glassDialogSecondaryTextColor(palette.isDark)
                         )
                     }
                 }
             }
-        },
-        confirmButton = {
-            when (state) {
-                is VideoToAudioUiState.Ready -> {
-                    Button(
-                        onClick = onStartConvert,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = palette.accent,
-                            contentColor = palette.onAccent
-                        ),
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("v2a_convert_button")
-                    ) {
-                        Text("Convert to Audio", fontWeight = FontWeight.Bold)
-                    }
-                }
-
-                is VideoToAudioUiState.Completed -> {
-                    TextButton(
-                        onClick = onConvertAnother,
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                    ) {
-                        Text("Convert Another", color = palette.accent, fontWeight = FontWeight.Bold)
-                    }
-                }
-
-                is VideoToAudioUiState.Error -> {
-                    Button(
-                        onClick = onConvertAnother,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = palette.accent,
-                            contentColor = palette.onAccent
-                        ),
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                    ) {
-                        Text("Try Another", fontWeight = FontWeight.Bold)
-                    }
-                }
-
-                else -> Unit
-            }
-        },
-        dismissButton = {
-            when (state) {
-                is VideoToAudioUiState.Converting -> {
-                    TextButton(
-                        onClick = onCancelConvert,
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("v2a_cancel_button")
-                    ) {
-                        Text("Cancel", color = palette.textSecondary, fontWeight = FontWeight.Bold)
-                    }
-                }
-
-                else -> {
-                    TextButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                    ) {
-                        Text("Close", color = palette.textSecondary, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-    )
+    }
 }

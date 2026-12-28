@@ -19,9 +19,7 @@ import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -55,10 +53,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -107,6 +103,7 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.rtmp.RtmpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.dash.DashMediaSource
+import com.example.ui.components.glassDropdownMenuStyle
 import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
@@ -162,8 +159,6 @@ fun VideoPlayerScreen(
     val scope = rememberCoroutineScope()
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val palette = LocalAbirPalette.current
-    val hudSurface = Color(0xB814141A)
-    val hudBorder = Color(0x45FFFFFF)
     val accentLuminance = 0.299f * palette.accent.red + 0.587f * palette.accent.green + 0.114f * palette.accent.blue
     val hudAccent = if (accentLuminance < 0.35f) Color.White else palette.accent
 
@@ -709,7 +704,7 @@ fun VideoPlayerScreen(
                 modifier = Modifier
                     .align(Alignment.Center)
                     .size(48.dp),
-                color = palette.accent,
+                color = hudAccent,
                 strokeWidth = 3.dp
             )
         }
@@ -723,16 +718,15 @@ fun VideoPlayerScreen(
             horizontalSeekPreview?.let { (targetMs, deltaMs) ->
                 val sign = if (deltaMs >= 0L) "+" else "-"
                 val deltaSec = abs(deltaMs) / 1000L
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = hudSurface,
-                    border = BorderStroke(1.dp, hudBorder)
+                VideoGlassSurface(
+                    shape = VideoGlassDefaults.CapsuleShape,
+                    elevated = true
                 ) {
                     Text(
                         text = "${formatDuration(targetMs)} ($sign${deltaSec}s)",
-                        style = MaterialTheme.typography.titleMedium,
+                        style = VideoGlassDefaults.hudTextStyle(MaterialTheme.typography.titleMedium),
                         fontWeight = FontWeight.ExtraBold,
-                        color = palette.accent,
+                        color = Color.White,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
                     )
                 }
@@ -745,16 +739,15 @@ fun VideoPlayerScreen(
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.Center)
         ) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = hudSurface,
-                border = BorderStroke(1.dp, hudBorder)
+            VideoGlassSurface(
+                shape = VideoGlassDefaults.CapsuleShape,
+                elevated = true
             ) {
                 Text(
                     text = seekFlashLabel.orEmpty(),
-                    style = MaterialTheme.typography.titleMedium,
+                    style = VideoGlassDefaults.hudTextStyle(MaterialTheme.typography.titleMedium),
                     fontWeight = FontWeight.Bold,
-                    color = palette.accent,
+                    color = Color.White,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
                 )
             }
@@ -769,10 +762,10 @@ fun VideoPlayerScreen(
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(top = 64.dp)
         ) {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = hudSurface,
-                border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.65f))
+            VideoGlassSurface(
+                shape = VideoGlassDefaults.CapsuleShape,
+                borderTint = hudAccent,
+                elevated = true
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -781,13 +774,13 @@ fun VideoPlayerScreen(
                     Icon(
                         imageVector = AbirIcons.Speed,
                         contentDescription = "2x Speed",
-                        tint = palette.accent,
+                        tint = hudAccent,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "2.0x >>",
-                        style = MaterialTheme.typography.labelLarge,
+                        style = VideoGlassDefaults.hudTextStyle(MaterialTheme.typography.labelLarge),
                         fontWeight = FontWeight.ExtraBold,
                         color = Color.White
                     )
@@ -804,16 +797,15 @@ fun VideoPlayerScreen(
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(top = 64.dp)
         ) {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = hudSurface,
-                border = BorderStroke(1.dp, hudBorder)
+            VideoGlassSurface(
+                shape = VideoGlassDefaults.CapsuleShape,
+                elevated = true
             ) {
                 Text(
                     text = "Zoom ${zoomHudLabel.orEmpty()}",
-                    style = MaterialTheme.typography.labelLarge,
+                    style = VideoGlassDefaults.hudTextStyle(MaterialTheme.typography.labelLarge),
                     fontWeight = FontWeight.Bold,
-                    color = palette.accent,
+                    color = Color.White,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                 )
             }
@@ -829,10 +821,9 @@ fun VideoPlayerScreen(
                 .padding(top = 72.dp)
         ) {
             hudIndicator?.let { (label, value) ->
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = hudSurface,
-                    border = BorderStroke(1.dp, hudBorder)
+                VideoGlassSurface(
+                    shape = VideoGlassDefaults.CapsuleShape,
+                    elevated = true
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -841,7 +832,7 @@ fun VideoPlayerScreen(
                         Icon(
                             imageVector = if (label == "Brightness") AbirIcons.BrightnessHigh else AbirIcons.VolumeUp,
                             contentDescription = label,
-                            tint = palette.accent,
+                            tint = Color.White,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
@@ -851,13 +842,13 @@ fun VideoPlayerScreen(
                                 .width(110.dp)
                                 .height(6.dp)
                                 .clip(RoundedCornerShape(3.dp)),
-                            color = palette.accent,
-                            trackColor = Color.White.copy(alpha = 0.2f)
+                            color = hudAccent,
+                            trackColor = Color.White.copy(alpha = 0.24f)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = "${(value * 100).roundToInt()}%",
-                            style = MaterialTheme.typography.labelMedium,
+                            style = VideoGlassDefaults.hudTextStyle(MaterialTheme.typography.labelMedium),
                             fontWeight = FontWeight.Bold,
                             color = Color.White
                         )
@@ -870,18 +861,21 @@ fun VideoPlayerScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.78f))
+                    .background(Color.Black.copy(alpha = 0.45f))
                     .padding(24.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = hudSurface,
-                    border = BorderStroke(1.dp, hudBorder),
+                VideoGlassSurface(
+                    shape = VideoGlassDefaults.SheetShape,
+                    dense = true,
+                    tintAlpha = VideoGlassDefaults.SHEET_TINT_ALPHA,
+                    elevated = true,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(24.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Icon(
@@ -893,15 +887,15 @@ fun VideoPlayerScreen(
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
                             text = "Playback Error",
-                            style = MaterialTheme.typography.titleLarge,
+                            style = VideoGlassDefaults.hudTextStyle(MaterialTheme.typography.titleLarge),
                             fontWeight = FontWeight.Bold,
                             color = Color.White
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = errorMessage.orEmpty(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.78f)
+                            style = VideoGlassDefaults.hudTextStyle(MaterialTheme.typography.bodyMedium),
+                            color = Color.White.copy(alpha = 0.82f)
                         )
                         Spacer(modifier = Modifier.height(20.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -930,7 +924,12 @@ fun VideoPlayerScreen(
                                 )
                             }
                             OutlinedButton(onClick = { exitPlayer() }) {
-                                Text("Close", fontWeight = FontWeight.Bold, color = Color.White)
+                                Text(
+                                    text = "Close",
+                                    style = VideoGlassDefaults.hudTextStyle(MaterialTheme.typography.labelLarge),
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
                             }
                         }
                     }
@@ -947,15 +946,15 @@ fun VideoPlayerScreen(
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(bottom = 28.dp)
         ) {
-            Surface(
+            VideoGlassSurface(
                 onClick = {
                     isTouchLocked = false
                     showUnlockPill = false
                     showControls = true
                 },
-                shape = RoundedCornerShape(26.dp),
-                color = hudSurface,
-                border = BorderStroke(1.5.dp, palette.accent),
+                shape = VideoGlassDefaults.CapsuleShape,
+                borderTint = hudAccent,
+                elevated = true,
                 modifier = Modifier.testTag("video_player_touch_unlock_button")
             ) {
                 Row(
@@ -965,13 +964,13 @@ fun VideoPlayerScreen(
                     Icon(
                         imageVector = AbirIcons.LockOpen,
                         contentDescription = "Unlock Screen",
-                        tint = palette.accent,
+                        tint = hudAccent,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "Touch Locked • Tap to Unlock",
-                        style = MaterialTheme.typography.labelLarge,
+                        style = VideoGlassDefaults.hudTextStyle(MaterialTheme.typography.labelLarge),
                         fontWeight = FontWeight.ExtraBold,
                         color = Color.White
                     )
@@ -989,155 +988,162 @@ fun VideoPlayerScreen(
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Black.copy(alpha = 0.72f),
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.80f)
-                            )
+                            0.0f to Color.Black.copy(alpha = 0.22f),
+                            0.24f to Color.Transparent,
+                            0.74f to Color.Transparent,
+                            1.0f to Color.Black.copy(alpha = 0.22f)
                         )
                     )
                     .windowInsetsPadding(WindowInsets.safeDrawing)
             ) {
-                Row(
+                VideoGlassSurface(
+                    shape = VideoGlassDefaults.CapsuleShape,
+                    elevated = true,
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
-                        .padding(horizontal = 10.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
                 ) {
-                    IconButton(
-                        onClick = { exitPlayer() },
-                        modifier = Modifier.testTag("video_back_button")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = AbirIcons.ArrowBack,
-                            contentDescription = "Back",
-                            tint = Color.White
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = request.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = if (StreamProtocol.detect(request.uri) == StreamProtocol.RTSP) {
-                                    if (forceRtspTcp) "RTSP TCP" else "RTSP UDP"
-                                } else {
-                                    "Media3"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = hudAccent
+                        IconButton(
+                            onClick = { exitPlayer() },
+                            modifier = Modifier.testTag("video_back_button")
+                        ) {
+                            Icon(
+                                imageVector = AbirIcons.ArrowBack,
+                                contentDescription = "Back",
+                                tint = Color.White
                             )
-                            if (sleepTimerState.isActive) {
-                                Spacer(modifier = Modifier.width(8.dp))
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = request.title,
+                                style = VideoGlassDefaults.hudTextStyle(MaterialTheme.typography.titleMedium),
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = if (sleepTimerState.stopAtEndOfTrack) "End of Track"
-                                    else formatDuration(sleepTimerState.remainingMs),
-                                    style = MaterialTheme.typography.labelSmall,
+                                    text = if (StreamProtocol.detect(request.uri) == StreamProtocol.RTSP) {
+                                        if (forceRtspTcp) "RTSP TCP" else "RTSP UDP"
+                                    } else {
+                                        "Media3"
+                                    },
+                                    style = VideoGlassDefaults.hudTextStyle(MaterialTheme.typography.labelSmall),
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White.copy(alpha = 0.85f)
                                 )
+                                if (sleepTimerState.isActive) {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = if (sleepTimerState.stopAtEndOfTrack) "End of Track"
+                                        else formatDuration(sleepTimerState.remainingMs),
+                                        style = VideoGlassDefaults.hudTextStyle(MaterialTheme.typography.labelSmall),
+                                        fontWeight = FontWeight.Bold,
+                                        color = hudAccent
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    if (StreamProtocol.detect(request.uri) == StreamProtocol.RTSP) {
-                        Surface(
-                            onClick = {
-                                isBuffering = true
-                                forceRtspTcp = !forceRtspTcp
-                            },
-                            shape = RoundedCornerShape(16.dp),
-                            color = hudSurface,
-                            border = BorderStroke(1.dp, hudBorder)
-                        ) {
-                            Text(
-                                text = if (forceRtspTcp) "TCP" else "UDP",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = hudAccent,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
+                        if (StreamProtocol.detect(request.uri) == StreamProtocol.RTSP) {
+                            VideoGlassSurface(
+                                onClick = {
+                                    isBuffering = true
+                                    forceRtspTcp = !forceRtspTcp
+                                },
+                                shape = VideoGlassDefaults.CapsuleShape,
+                                borderTint = hudAccent,
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Text(
+                                    text = if (forceRtspTcp) "TCP" else "UDP",
+                                    style = VideoGlassDefaults.hudTextStyle(MaterialTheme.typography.labelMedium),
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(4.dp))
                         }
-                        Spacer(modifier = Modifier.width(4.dp))
-                    }
 
-                    IconButton(
-                        onClick = {
-                            isTouchLocked = true
-                            showControls = false
-                            showUnlockPill = true
-                        },
-                        modifier = Modifier.testTag("video_player_touch_lock_button")
-                    ) {
-                        Icon(
-                            imageVector = AbirIcons.TouchLock,
-                            contentDescription = "Touch Lock",
-                            tint = hudAccent
-                        )
-                    }
-
-                    IconButton(
-                        onClick = { triggerBackgroundHandoff() },
-                        modifier = Modifier.testTag("video_bg_play_button")
-                    ) {
-                        Icon(
-                            imageVector = AbirIcons.Headphones,
-                            contentDescription = "Background Play",
-                            tint = hudAccent
-                        )
-                    }
-
-                    if (request.isNetworkStream && onSaveStream != null) {
                         IconButton(
-                            onClick = onSaveStream,
-                            modifier = Modifier.testTag("video_save_stream_button")
+                            onClick = {
+                                isTouchLocked = true
+                                showControls = false
+                                showUnlockPill = true
+                            },
+                            modifier = Modifier.testTag("video_player_touch_lock_button")
                         ) {
                             Icon(
-                                imageVector = AbirIcons.BookmarkAdd,
-                                contentDescription = "Save stream",
-                                tint = hudAccent
+                                imageVector = AbirIcons.TouchLock,
+                                contentDescription = "Touch Lock",
+                                tint = Color.White
                             )
                         }
-                    }
 
-                    IconButton(
-                        onClick = { onShareVideo(request.uri, request.title) },
-                        modifier = Modifier.testTag("video_share_button")
-                    ) {
-                        Icon(
-                            imageVector = AbirIcons.Share,
-                            contentDescription = "Share Video",
-                            tint = Color.White
-                        )
-                    }
+                        IconButton(
+                            onClick = { triggerBackgroundHandoff() },
+                            modifier = Modifier.testTag("video_bg_play_button")
+                        ) {
+                            Icon(
+                                imageVector = AbirIcons.Headphones,
+                                contentDescription = "Background Play",
+                                tint = Color.White
+                            )
+                        }
 
-                    IconButton(
-                        onClick = {
-                            val vFmt = runCatching { exoPlayerRef?.videoFormat }.getOrNull()
-                            val aFmt = runCatching { exoPlayerRef?.audioFormat }.getOrNull()
-                            val capturedDuration = durationMs
-                            scope.launch {
-                                val techInfo = withContext(Dispatchers.IO) {
-                                    buildVideoTechnicalInfo(context, vFmt, aFmt, request, capturedDuration)
-                                }
-                                videoInfoToShow = techInfo
+                        if (request.isNetworkStream && onSaveStream != null) {
+                            IconButton(
+                                onClick = onSaveStream,
+                                modifier = Modifier.testTag("video_save_stream_button")
+                            ) {
+                                Icon(
+                                    imageVector = AbirIcons.BookmarkAdd,
+                                    contentDescription = "Save stream",
+                                    tint = Color.White
+                                )
                             }
-                        },
-                        modifier = Modifier.testTag("video_info_button")
-                    ) {
-                        Icon(
-                            imageVector = AbirIcons.Info,
-                            contentDescription = "Video Information",
-                            tint = Color.White
-                        )
+                        }
+
+                        IconButton(
+                            onClick = { onShareVideo(request.uri, request.title) },
+                            modifier = Modifier.testTag("video_share_button")
+                        ) {
+                            Icon(
+                                imageVector = AbirIcons.Share,
+                                contentDescription = "Share Video",
+                                tint = Color.White
+                            )
+                        }
+
+                        IconButton(
+                            onClick = {
+                                val vFmt = runCatching { exoPlayerRef?.videoFormat }.getOrNull()
+                                val aFmt = runCatching { exoPlayerRef?.audioFormat }.getOrNull()
+                                val capturedDuration = durationMs
+                                scope.launch {
+                                    val techInfo = withContext(Dispatchers.IO) {
+                                        buildVideoTechnicalInfo(context, vFmt, aFmt, request, capturedDuration)
+                                    }
+                                    videoInfoToShow = techInfo
+                                }
+                            },
+                            modifier = Modifier.testTag("video_info_button")
+                        ) {
+                            Icon(
+                                imageVector = AbirIcons.Info,
+                                contentDescription = "Video Information",
+                                tint = Color.White
+                            )
+                        }
                     }
                 }
 
@@ -1150,9 +1156,7 @@ fun VideoPlayerScreen(
                         onClick = { seekBy(-10_000L) },
                         modifier = Modifier
                             .size(56.dp)
-                            .clip(CircleShape)
-                            .background(hudSurface)
-                            .border(1.dp, hudBorder, CircleShape)
+                            .videoGlass(shape = CircleShape, elevated = true)
                             .testTag("video_rewind_10")
                     ) {
                         Icon(
@@ -1167,13 +1171,17 @@ fun VideoPlayerScreen(
                         onClick = { togglePlayPause() },
                         modifier = Modifier
                             .size(72.dp)
-                            .clip(CircleShape)
-                            .background(palette.accent)
+                            .videoGlass(
+                                shape = CircleShape,
+                                fillTopAlpha = VideoGlassDefaults.TRANSPORT_PRIMARY_FILL_TOP_ALPHA,
+                                fillBottomAlpha = VideoGlassDefaults.TRANSPORT_PRIMARY_FILL_BOTTOM_ALPHA,
+                                elevated = true
+                            )
                             .testTag("video_play_pause")
                     ) {
                         com.example.ui.components.MorphingPlayPauseIcon(
                             isPlaying = isPlaying,
-                            tint = palette.onAccent,
+                            tint = Color.White,
                             size = 38.dp
                         )
                     }
@@ -1182,9 +1190,7 @@ fun VideoPlayerScreen(
                         onClick = { seekBy(10_000L) },
                         modifier = Modifier
                             .size(56.dp)
-                            .clip(CircleShape)
-                            .background(hudSurface)
-                            .border(1.dp, hudBorder, CircleShape)
+                            .videoGlass(shape = CircleShape, elevated = true)
                             .testTag("video_forward_10")
                     ) {
                         Icon(
@@ -1196,58 +1202,36 @@ fun VideoPlayerScreen(
                     }
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = hudSurface,
-                    border = BorderStroke(1.dp, hudBorder),
+                VideoGlassSurface(
+                    shape = VideoGlassDefaults.PanelShape,
+                    elevated = true,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 14.dp)
                 ) {
-                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                        val safeDuration = durationMs.coerceAtLeast(1L)
-                        val displayedPosMs = if (isScrubbing) {
-                            scrubValue.toLong().coerceIn(0L, safeDuration)
-                        } else {
-                            currentPosMs.coerceIn(0L, safeDuration)
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = formatDuration(displayedPosMs),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            StrokedVideoTimeline(
-                                value = displayedPosMs.toFloat().coerceIn(0f, safeDuration.toFloat()),
-                                onValueChange = { next ->
-                                    isScrubbing = true
-                                    scrubValue = next.coerceIn(0f, safeDuration.toFloat())
-                                },
-                                onValueChangeFinished = {
-                                    val target = scrubValue.toLong().coerceIn(0L, safeDuration)
-                                    seekTo(target)
-                                    pendingSeekTargetMs = target
-                                    pendingSeekStartedAtMs = SystemClock.elapsedRealtime()
-                                    isScrubbing = false
-                                },
-                                valueRange = 0f..safeDuration.toFloat(),
-                                enabled = durationMs > 0L,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(horizontal = 10.dp)
-                            )
-                            Text(
-                                text = if (durationMs > 0L) formatDuration(durationMs) else "LIVE",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = if (durationMs > 0L) Color.White.copy(alpha = 0.8f) else hudAccent
-                            )
-                        }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        VideoTimelineRow(
+                            durationMs = durationMs,
+                            currentPosMs = currentPosMs,
+                            isScrubbing = isScrubbing,
+                            scrubValue = scrubValue,
+                            hudAccent = hudAccent,
+                            onScrubChange = { next ->
+                                isScrubbing = true
+                                scrubValue = next
+                            },
+                            onScrubFinished = { target ->
+                                seekTo(target)
+                                pendingSeekTargetMs = target
+                                pendingSeekStartedAtMs = SystemClock.elapsedRealtime()
+                                isScrubbing = false
+                            }
+                        )
 
                         Row(
                             modifier = Modifier
@@ -1257,25 +1241,27 @@ fun VideoPlayerScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box {
-                                Surface(
+                                VideoGlassSurface(
                                     onClick = { showSpeedMenu = true },
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = Color.White.copy(alpha = 0.08f)
+                                    shape = VideoGlassDefaults.CapsuleShape,
+                                    fillTopAlpha = 0.18f,
+                                    fillBottomAlpha = 0.06f,
+                                    modifier = Modifier.minimumInteractiveComponentSize()
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                                     ) {
                                         Icon(
                                             imageVector = AbirIcons.Speed,
                                             contentDescription = "Playback Speed",
-                                            tint = hudAccent,
+                                            tint = Color.White,
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
                                             text = "${playbackSpeed}x",
-                                            style = MaterialTheme.typography.labelMedium,
+                                            style = VideoGlassDefaults.hudTextStyle(MaterialTheme.typography.labelMedium),
                                             fontWeight = FontWeight.Bold,
                                             color = Color.White
                                         )
@@ -1283,21 +1269,39 @@ fun VideoPlayerScreen(
                                 }
                                 DropdownMenu(
                                     expanded = showSpeedMenu,
-                                    onDismissRequest = { showSpeedMenu = false }
+                                    onDismissRequest = { showSpeedMenu = false },
+                                    shape = RoundedCornerShape(20.dp),
+                                    containerColor = Color.Transparent,
+                                    tonalElevation = 0.dp,
+                                    shadowElevation = 0.dp,
+                                    modifier = Modifier.glassDropdownMenuStyle(
+                                        isDark = true,
+                                        accentColor = hudAccent,
+                                        cornerRadius = 20.dp
+                                    )
                                 ) {
                                     listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { speed ->
+                                        val isSelected = speed == playbackSpeed
                                         DropdownMenuItem(
                                             text = {
                                                 Text(
                                                     text = "${speed}x",
+                                                    style = MaterialTheme.typography.bodyMedium,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = if (speed == playbackSpeed) palette.accent else MaterialTheme.colorScheme.onSurface
+                                                    color = if (isSelected) hudAccent else Color.White
                                                 )
                                             },
                                             onClick = {
                                                 playbackSpeed = speed
                                                 showSpeedMenu = false
-                                            }
+                                            },
+                                            modifier = Modifier
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(
+                                                    if (isSelected) hudAccent.copy(alpha = 0.18f)
+                                                    else Color.White.copy(alpha = 0.08f)
+                                                )
                                         )
                                     }
                                 }
@@ -1382,20 +1386,23 @@ fun VideoPlayerScreen(
                             }
 
                             if (zoomScale > 1.05f) {
-                                Surface(
+                                VideoGlassSurface(
                                     onClick = {
                                         zoomScale = 1f
                                         panOffset = Offset.Zero
                                         zoomHudLabel = "1.0x"
                                     },
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = palette.accentContainer
+                                    shape = VideoGlassDefaults.CapsuleShape,
+                                    fillTopAlpha = 0.24f,
+                                    fillBottomAlpha = 0.08f,
+                                    borderTint = hudAccent,
+                                    modifier = Modifier.minimumInteractiveComponentSize()
                                 ) {
                                     Text(
                                         text = "${(zoomScale * 10f).roundToInt() / 10f}x Reset",
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = VideoGlassDefaults.hudTextStyle(MaterialTheme.typography.labelSmall),
                                         fontWeight = FontWeight.Bold,
-                                        color = palette.accent,
+                                        color = Color.White,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                     )
                                 }
@@ -1408,7 +1415,7 @@ fun VideoPlayerScreen(
                                 Icon(
                                     imageVector = if (isFullscreenLandscape) AbirIcons.FullscreenExit else AbirIcons.Fullscreen,
                                     contentDescription = "Toggle Fullscreen",
-                                    tint = hudAccent
+                                    tint = Color.White
                                 )
                             }
                         }
@@ -1494,6 +1501,55 @@ fun VideoPlayerScreen(
         VideoInfoDialog(
             info = info,
             onDismiss = { videoInfoToShow = null }
+        )
+    }
+}
+
+@Composable
+private fun VideoTimelineRow(
+    durationMs: Long,
+    currentPosMs: Long,
+    isScrubbing: Boolean,
+    scrubValue: Float,
+    hudAccent: Color,
+    onScrubChange: (Float) -> Unit,
+    onScrubFinished: (Long) -> Unit
+) {
+    val safeDuration = durationMs.coerceAtLeast(1L)
+    val displayedPosMs = if (isScrubbing) {
+        scrubValue.toLong().coerceIn(0L, safeDuration)
+    } else {
+        currentPosMs.coerceIn(0L, safeDuration)
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = formatDuration(displayedPosMs),
+            style = VideoGlassDefaults.hudTextStyle(MaterialTheme.typography.labelMedium),
+            fontWeight = FontWeight.Bold,
+            color = Color.White
+        )
+        StrokedVideoTimeline(
+            value = displayedPosMs.toFloat().coerceIn(0f, safeDuration.toFloat()),
+            onValueChange = { next ->
+                onScrubChange(next.coerceIn(0f, safeDuration.toFloat()))
+            },
+            onValueChangeFinished = {
+                onScrubFinished(scrubValue.toLong().coerceIn(0L, safeDuration))
+            },
+            valueRange = 0f..safeDuration.toFloat(),
+            enabled = durationMs > 0L,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 10.dp)
+        )
+        Text(
+            text = if (durationMs > 0L) formatDuration(durationMs) else "LIVE",
+            style = VideoGlassDefaults.hudTextStyle(MaterialTheme.typography.labelMedium),
+            fontWeight = FontWeight.Bold,
+            color = if (durationMs > 0L) Color.White.copy(alpha = 0.85f) else hudAccent
         )
     }
 }

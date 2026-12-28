@@ -10,15 +10,21 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -51,6 +57,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -125,11 +132,11 @@ fun LiquidGlassActionDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        EnableNativeDialogBlur(blurRadiusDp = 16.dp)
+        EnableNativeDialogBlur(blurRadiusDp = 18.dp)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = (if (palette.isDark) 0.40f else 0.24f) * alphaAnim.value))
+                .background(glassDialogScrimColor(palette.isDark, alphaAnim.value))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -139,29 +146,6 @@ fun LiquidGlassActionDialog(
             contentAlignment = Alignment.Center
         ) {
             val containerShape = RoundedCornerShape(30.dp)
-            val glassGradient = Brush.verticalGradient(
-                colors = if (palette.isDark) {
-                    listOf(
-                        Color(0xC2202430),
-                        Color(0xB811131A),
-                        Color(0xCC0A0B10)
-                    )
-                } else {
-                    listOf(
-                        Color.White.copy(alpha = 0.92f),
-                        palette.glassSurfaceElevated.copy(alpha = 0.84f),
-                        palette.glassSurface.copy(alpha = 0.78f)
-                    )
-                }
-            )
-            val borderGradient = Brush.linearGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = if (palette.isDark) 0.48f else 0.96f),
-                    palette.accent.copy(alpha = if (palette.isDark) 0.34f else 0.28f),
-                    Color.White.copy(alpha = if (palette.isDark) 0.14f else 0.50f)
-                )
-            )
-
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -172,16 +156,12 @@ fun LiquidGlassActionDialog(
                         alpha = alphaAnim.value
                         translationY = shiftYAnim.value
                     }
-                    .shadow(
-                        elevation = if (palette.isDark) 24.dp else 18.dp,
-                        shape = containerShape,
-                        ambientColor = Color.Black.copy(alpha = if (palette.isDark) 0.55f else 0.20f),
-                        spotColor = Color.Black.copy(alpha = if (palette.isDark) 0.50f else 0.16f)
+                    .glassmorphismPanel(
+                        cornerRadius = 30.dp,
+                        isDark = palette.isDark,
+                        accentColor = palette.accent,
+                        elevation = if (palette.isDark) 20.dp else 14.dp
                     )
-                    .clip(containerShape)
-                    .background(glassGradient)
-                    .liquidGlassTopSheen(cornerRadius = 30.dp, alpha = if (palette.isDark) 0.36f else 0.95f, strokeWidth = 1.dp)
-                    .border(1.1.dp, borderGradient, containerShape)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -238,7 +218,7 @@ fun LiquidGlassActionDialog(
                             Text(
                                 text = subtitle,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = palette.textSecondary,
+                                color = glassDialogSecondaryTextColor(palette.isDark),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -256,7 +236,7 @@ fun LiquidGlassActionDialog(
                         Icon(
                             imageVector = AbirIcons.Close,
                             contentDescription = "Close options",
-                            tint = palette.textSecondary
+                            tint = glassDialogSecondaryTextColor(palette.isDark)
                         )
                     }
                 }
@@ -266,7 +246,7 @@ fun LiquidGlassActionDialog(
                     Text(
                         text = message,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = palette.textSecondary
+                        color = glassDialogSecondaryTextColor(palette.isDark)
                     )
                 }
 
@@ -288,31 +268,31 @@ fun LiquidGlassActionDialog(
                         val rowBg = when {
                             option.isDestructive -> Brush.verticalGradient(
                                 listOf(
-                                    ErrorCoral.copy(alpha = if (palette.isDark) 0.18f else 0.12f),
-                                    ErrorCoral.copy(alpha = if (palette.isDark) 0.10f else 0.06f)
+                                    ErrorCoral.copy(alpha = if (palette.isDark) 0.22f else 0.16f),
+                                    ErrorCoral.copy(alpha = if (palette.isDark) 0.10f else 0.08f)
                                 )
                             )
                             palette.isDark -> Brush.verticalGradient(
                                 listOf(
-                                    Color.White.copy(alpha = 0.10f),
-                                    Color.White.copy(alpha = 0.055f)
+                                    Color.White.copy(alpha = 0.18f),
+                                    Color.White.copy(alpha = 0.10f)
                                 )
                             )
                             else -> Brush.verticalGradient(
                                 listOf(
-                                    palette.glassSurfaceElevated,
-                                    palette.glassSurface
+                                    Color.White.copy(alpha = 0.80f),
+                                    Color.White.copy(alpha = 0.64f)
                                 )
                             )
                         }
                         val rowBorderBrush = when {
                             option.isDestructive -> Brush.verticalGradient(
-                                listOf(ErrorCoral.copy(alpha = 0.55f), ErrorCoral.copy(alpha = 0.22f))
+                                listOf(ErrorCoral.copy(alpha = 0.62f), ErrorCoral.copy(alpha = 0.26f))
                             )
                             else -> Brush.verticalGradient(
                                 listOf(
-                                    Color.White.copy(alpha = if (palette.isDark) 0.32f else 0.95f),
-                                    rowTint.copy(alpha = if (palette.isDark) 0.24f else 0.20f)
+                                    Color.White.copy(alpha = if (palette.isDark) 0.40f else 0.94f),
+                                    rowTint.copy(alpha = if (palette.isDark) 0.24f else 0.22f)
                                 )
                             )
                         }
@@ -372,7 +352,7 @@ fun LiquidGlassActionDialog(
                                         Text(
                                             text = option.subtitle,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = palette.textSecondary,
+                                            color = glassDialogSecondaryTextColor(palette.isDark),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -406,24 +386,18 @@ fun MultiSelectGlassBar(
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val shape = RoundedCornerShape(24.dp)
-    val bgBrush = Brush.horizontalGradient(
-        colors = if (palette.isDark) {
-            listOf(Color(0xE01E1E26), Color(0xE014141A))
-        } else {
-            listOf(
-                palette.accentContainer.copy(alpha = 0.42f),
-                palette.glassSurfaceElevated.copy(alpha = 0.94f),
-                palette.glassSurface.copy(alpha = 0.92f)
-            )
-        }
-    )
+    val pillShape = RoundedCornerShape(16.dp)
 
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .abirGlass(
+                shape = shape,
+                strength = AbirGlassStrength.Strong,
+                elevated = true,
+                isDark = palette.isDark
+            )
             .clip(shape)
-            .background(bgBrush)
-            .border(1.dp, palette.glassHighlight, shape)
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag("multi_select_bar")
     ) {
@@ -440,11 +414,24 @@ fun MultiSelectGlassBar(
                     .size(48.dp)
                     .testTag("multi_select_close")
             ) {
-                Icon(
-                    imageVector = AbirIcons.Close,
-                    contentDescription = "Exit multi-select",
-                    tint = palette.textPrimary
-                )
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .abirGlass(
+                            shape = CircleShape,
+                            strength = AbirGlassStrength.Normal,
+                            isDark = palette.isDark
+                        )
+                        .clip(CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = AbirIcons.Close,
+                        contentDescription = "Exit multi-select",
+                        tint = palette.textPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -459,29 +446,36 @@ fun MultiSelectGlassBar(
                     color = palette.textSecondary
                 )
             }
-            OutlinedButton(
+            AbirGlassSurface(
                 onClick = {
                     performTapVibration(context, haptics)
                     onToggleSelectAll()
                 },
-                border = BorderStroke(1.dp, palette.glassHighlight),
-                shape = RoundedCornerShape(16.dp),
+                shape = pillShape,
+                strength = AbirGlassStrength.Normal,
                 modifier = Modifier
                     .defaultMinSize(minHeight = 48.dp)
                     .testTag("multi_select_toggle_all")
             ) {
-                Icon(
-                    imageVector = AbirIcons.SelectAll,
-                    contentDescription = null,
-                    tint = palette.textPrimary,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = if (allSelected) "Clear" else "All",
-                    color = palette.textPrimary,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    Icon(
+                        imageVector = AbirIcons.SelectAll,
+                        contentDescription = null,
+                        tint = palette.textPrimary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (allSelected) "Clear" else "All",
+                        color = palette.textPrimary,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
 
@@ -492,90 +486,118 @@ fun MultiSelectGlassBar(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (secondaryActionLabel != null && onSecondaryAction != null) {
-                    OutlinedButton(
+                    AbirGlassSurface(
                         onClick = {
                             performTapVibration(context, haptics)
                             onSecondaryAction()
                         },
-                        border = BorderStroke(1.dp, palette.glassBorder),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = pillShape,
+                        strength = AbirGlassStrength.Normal,
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("multi_select_secondary_action")
                     ) {
-                        if (secondaryActionIcon != null) {
-                            Icon(
-                                imageVector = secondaryActionIcon,
-                                contentDescription = null,
-                                tint = palette.textPrimary,
-                                modifier = Modifier.size(16.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
+                        ) {
+                            if (secondaryActionIcon != null) {
+                                Icon(
+                                    imageVector = secondaryActionIcon,
+                                    contentDescription = null,
+                                    tint = palette.textPrimary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                            }
+                            Text(
+                                text = secondaryActionLabel,
+                                color = palette.textPrimary,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
                         }
-                        Text(
-                            text = secondaryActionLabel,
-                            color = palette.textPrimary,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
                 }
                 if (tertiaryActionLabel != null && onTertiaryAction != null) {
-                    OutlinedButton(
+                    AbirGlassSurface(
                         onClick = {
                             performTapVibration(context, haptics)
                             onTertiaryAction()
                         },
-                        border = BorderStroke(1.dp, palette.glassBorder),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = pillShape,
+                        strength = AbirGlassStrength.Normal,
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("multi_select_tertiary_action")
                     ) {
-                        if (tertiaryActionIcon != null) {
-                            Icon(
-                                imageVector = tertiaryActionIcon,
-                                contentDescription = null,
-                                tint = palette.textPrimary,
-                                modifier = Modifier.size(16.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
+                        ) {
+                            if (tertiaryActionIcon != null) {
+                                Icon(
+                                    imageVector = tertiaryActionIcon,
+                                    contentDescription = null,
+                                    tint = palette.textPrimary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                            }
+                            Text(
+                                text = tertiaryActionLabel,
+                                color = palette.textPrimary,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
                         }
-                        Text(
-                            text = tertiaryActionLabel,
-                            color = palette.textPrimary,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
                 }
                 if (onDeleteSelected != null) {
-                    Button(
+                    AbirGlassSurface(
                         onClick = {
                             performMenuVibration(context, haptics)
                             onDeleteSelected()
                         },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = ErrorCoral,
-                            contentColor = Color.White
-                        ),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = pillShape,
+                        strength = AbirGlassStrength.Normal,
+                        accentTint = ErrorCoral,
+                        accentFillAlpha = 0.72f,
+                        borderTint = ErrorCoral,
+                        borderBrighter = true,
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
                             .testTag("multi_select_delete")
                     ) {
-                        Icon(
-                            imageVector = AbirIcons.DeleteOutline,
-                            contentDescription = "Delete selected",
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Delete ($selectedCount)", fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
+                        ) {
+                            Icon(
+                                imageVector = AbirIcons.DeleteOutline,
+                                contentDescription = "Delete selected",
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Delete ($selectedCount)",
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
@@ -594,24 +616,109 @@ fun ConfirmDeleteGlassDialog(
     val palette = LocalAbirPalette.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
+
+    LaunchedEffect(title) {
+        performMenuVibration(context, haptics)
+    }
+
+    LiquidGlassDialogFrame(
+        title = title,
+        headerIcon = AbirIcons.DeleteOutline,
+        onDismiss = onDismiss,
+        bottomButtons = {
+            GlassDialogPillButton(
+                text = "Cancel",
+                onClick = {
+                    performTapVibration(context, haptics)
+                    onDismiss()
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("confirm_delete_cancel")
+            )
+            GlassDialogPillButton(
+                text = confirmLabel,
+                destructive = true,
+                onClick = {
+                    performMenuVibration(context, haptics)
+                    onConfirm()
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("confirm_delete_proceed")
+            )
+        }
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = glassDialogSecondaryTextColor(palette.isDark)
+        )
+    }
+}
+
+/**
+ * Shared frosted glass dialog frame reusing the exact open animation, blur, dim,
+ * rounded panel styling, header row, and theme awareness of [LiquidGlassActionDialog].
+ */
+@Composable
+fun LiquidGlassDialogFrame(
+    title: String,
+    onDismiss: () -> Unit,
+    subtitle: String? = null,
+    headerIcon: ImageVector? = null,
+    headerBadgeBrush: Brush? = null,
+    headerTrailing: (@Composable () -> Unit)? = null,
+    dismissOnBackdropClick: Boolean = true,
+    showCloseButton: Boolean = true,
+    forceDarkGlass: Boolean = false,
+    scrollable: Boolean = true,
+    maxHeightFraction: Float? = null,
+    scrollState: ScrollState = rememberScrollState(),
+    bottomButtons: (@Composable RowScope.() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val palette = LocalAbirPalette.current
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val reduceMotion = rememberReduceMotionEnabled()
+    val isDarkGlass = forceDarkGlass || palette.isDark
+    val accentLum = 0.299f * palette.accent.red + 0.587f * palette.accent.green + 0.114f * palette.accent.blue
+    val effectiveAccent = if (isDarkGlass && accentLum < 0.35f) Color.White else palette.accent
+    val titleColor = if (isDarkGlass) Color.White else palette.textPrimary
+    val subtitleColor = glassDialogSecondaryTextColor(isDarkGlass)
 
     TrackGlassOverlayBackdrop()
 
-    val scaleAnim = remember { Animatable(if (reduceMotion) 1f else 0.90f) }
+    val scaleAnim = remember { Animatable(if (reduceMotion) 1f else 0.88f) }
     val alphaAnim = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    val shiftYAnim = remember { Animatable(if (reduceMotion) 0f else 28f) }
 
     LaunchedEffect(title, reduceMotion) {
-        performMenuVibration(context, haptics)
         if (reduceMotion) {
             alphaAnim.snapTo(1f)
             scaleAnim.snapTo(1f)
+            shiftYAnim.snapTo(0f)
         } else {
-            launch { alphaAnim.animateTo(1f, tween(160, easing = FastOutSlowInEasing)) }
+            launch {
+                alphaAnim.animateTo(1f, tween(170, easing = FastOutSlowInEasing))
+            }
             launch {
                 scaleAnim.animateTo(
-                    1f,
-                    spring(dampingRatio = 0.74f, stiffness = Spring.StiffnessMedium)
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = 0.74f,
+                        stiffness = Spring.StiffnessMedium
+                    )
+                )
+            }
+            launch {
+                shiftYAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(
+                        dampingRatio = 0.80f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
                 )
             }
         }
@@ -621,133 +728,386 @@ fun ConfirmDeleteGlassDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        EnableNativeDialogBlur(blurRadiusDp = 14.dp)
-        Box(
+        EnableNativeDialogBlur(blurRadiusDp = 18.dp)
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = (if (palette.isDark) 0.40f else 0.24f) * alphaAnim.value))
+                .background(glassDialogScrimColor(isDarkGlass, alphaAnim.value))
+                .imePadding()
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = onDismiss
+                    onClick = { if (dismissOnBackdropClick) onDismiss() }
                 )
-                .padding(24.dp),
+                .padding(horizontal = 16.dp, vertical = 20.dp),
             contentAlignment = Alignment.Center
         ) {
-            val shape = RoundedCornerShape(28.dp)
+            val resolvedMaxHeight = maxHeight * (maxHeightFraction ?: 0.88f)
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .fillMaxWidth(0.92f)
                     .widthIn(max = 420.dp)
+                    .heightIn(max = resolvedMaxHeight)
                     .graphicsLayer {
                         scaleX = scaleAnim.value
                         scaleY = scaleAnim.value
                         alpha = alphaAnim.value
+                        translationY = shiftYAnim.value
                     }
-                    .shadow(
-                        elevation = if (palette.isDark) 22.dp else 16.dp,
-                        shape = shape,
-                        ambientColor = Color.Black.copy(alpha = if (palette.isDark) 0.55f else 0.18f),
-                        spotColor = Color.Black.copy(alpha = if (palette.isDark) 0.50f else 0.14f)
-                    )
-                    .clip(shape)
-                    .background(
-                        Brush.verticalGradient(
-                            if (palette.isDark) {
-                                listOf(Color(0xD2252530), Color(0xC614141B))
-                            } else {
-                                listOf(
-                                    Color.White.copy(alpha = 0.94f),
-                                    palette.glassSurface.copy(alpha = 0.88f)
-                                )
-                            }
-                        )
-                    )
-                    .liquidGlassTopSheen(cornerRadius = 28.dp, alpha = if (palette.isDark) 0.32f else 0.95f, strokeWidth = 1.dp)
-                    .border(
-                        1.1.dp,
-                        Brush.linearGradient(
-                            listOf(
-                                Color.White.copy(alpha = if (palette.isDark) 0.42f else 0.95f),
-                                ErrorCoral.copy(alpha = 0.54f),
-                                ErrorCoral.copy(alpha = 0.24f)
-                            )
-                        ),
-                        shape
+                    .glassmorphismPanel(
+                        cornerRadius = 30.dp,
+                        isDark = isDarkGlass,
+                        accentColor = effectiveAccent,
+                        elevation = if (isDarkGlass) 20.dp else 14.dp
                     )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = {}
                     )
-                    .padding(20.dp)
+                    .padding(18.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(ErrorCoral.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = AbirIcons.DeleteOutline,
-                            contentDescription = null,
-                            tint = ErrorCoral
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = palette.textPrimary
-                    )
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = palette.textSecondary
-                )
-                Spacer(modifier = Modifier.height(18.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OutlinedButton(
-                        onClick = {
-                            performTapVibration(context, haptics)
-                            onDismiss()
-                        },
-                        border = BorderStroke(1.dp, palette.glassBorder),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("confirm_delete_cancel")
-                    ) {
-                        Text("Cancel", color = palette.textPrimary, fontWeight = FontWeight.Bold)
+                    if (headerIcon != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .let { base ->
+                                    if (headerBadgeBrush != null) {
+                                        base.background(headerBadgeBrush)
+                                    } else {
+                                        base
+                                            .background(
+                                                if (isDarkGlass) Color.White.copy(alpha = 0.10f) else palette.accentGlow
+                                            )
+                                            .border(
+                                                0.9.dp,
+                                                Color.White.copy(alpha = if (isDarkGlass) 0.18f else 0.4f),
+                                                RoundedCornerShape(14.dp)
+                                            )
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = headerIcon,
+                                contentDescription = null,
+                                tint = if (headerBadgeBrush != null || isDarkGlass) Color.White else palette.accent,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
                     }
-                    Button(
-                        onClick = {
-                            performMenuVibration(context, haptics)
-                            onConfirm()
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = ErrorCoral,
-                            contentColor = Color.White
-                        ),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("confirm_delete_proceed")
-                    ) {
-                        Text(confirmLabel, fontWeight = FontWeight.ExtraBold)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = titleColor,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (!subtitle.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = subtitleColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
+                    if (headerTrailing != null) {
+                        headerTrailing()
+                    }
+                    if (showCloseButton) {
+                        IconButton(
+                            onClick = {
+                                performTapVibration(context, haptics)
+                                onDismiss()
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("glass_dialog_close")
+                        ) {
+                            Icon(
+                                imageVector = AbirIcons.Close,
+                                contentDescription = "Close",
+                                tint = subtitleColor
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .let { base -> if (scrollable) base.verticalScroll(scrollState) else base },
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    content = content
+                )
+
+                if (bottomButtons != null) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                        content = bottomButtons
+                    )
                 }
             }
         }
     }
+}
+
+/**
+ * Rounded glass pill action button for [LiquidGlassDialogFrame] bottom rows.
+ */
+@Composable
+fun GlassDialogPillButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false,
+    destructive: Boolean = false,
+    enabled: Boolean = true,
+    forceDarkGlass: Boolean = false,
+    icon: ImageVector? = null
+) {
+    val palette = LocalAbirPalette.current
+    val isDarkGlass = forceDarkGlass || palette.isDark
+    val shape = RoundedCornerShape(18.dp)
+    val accentLum = 0.299f * palette.accent.red + 0.587f * palette.accent.green + 0.114f * palette.accent.blue
+    val primaryBg = if (isDarkGlass && accentLum < 0.35f) Color.White else palette.accent
+    val primaryFg = if (isDarkGlass && accentLum < 0.35f) Color.Black else palette.onAccent
+
+    when {
+        destructive -> {
+            Button(
+                onClick = onClick,
+                enabled = enabled,
+                shape = shape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ErrorCoral,
+                    contentColor = Color.White
+                ),
+                modifier = modifier.defaultMinSize(minHeight = 48.dp)
+            ) {
+                if (icon != null) {
+                    Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+                Text(text = text, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        primary -> {
+            Button(
+                onClick = onClick,
+                enabled = enabled,
+                shape = shape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = primaryBg,
+                    contentColor = primaryFg
+                ),
+                modifier = modifier.defaultMinSize(minHeight = 48.dp)
+            ) {
+                if (icon != null) {
+                    Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+                Text(text = text, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        else -> {
+            OutlinedButton(
+                onClick = onClick,
+                enabled = enabled,
+                shape = shape,
+                border = BorderStroke(
+                    1.dp,
+                    if (isDarkGlass) Color.White.copy(alpha = 0.36f) else Color.White.copy(alpha = 0.90f)
+                ),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = if (isDarkGlass) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.72f),
+                    contentColor = if (isDarkGlass) Color.White else palette.textPrimary
+                ),
+                modifier = modifier.defaultMinSize(minHeight = 48.dp)
+            ) {
+                if (icon != null) {
+                    Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+                Text(text = text, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/**
+ * Rounded pill content row matching [LiquidGlassActionDialog] option pills.
+ */
+@Composable
+fun GlassDialogOptionRow(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    forceDarkGlass: Boolean = false,
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit
+) {
+    val palette = LocalAbirPalette.current
+    val isDarkGlass = forceDarkGlass || palette.isDark
+    val accentLum = 0.299f * palette.accent.red + 0.587f * palette.accent.green + 0.114f * palette.accent.blue
+    val effectiveAccent = if (isDarkGlass && accentLum < 0.35f) Color.White else palette.accent
+    val shape = RoundedCornerShape(18.dp)
+    val interaction = remember { MutableInteractionSource() }
+
+    val rowBg = when {
+        selected && isDarkGlass -> Brush.verticalGradient(
+            listOf(effectiveAccent.copy(alpha = 0.30f), effectiveAccent.copy(alpha = 0.14f))
+        )
+        selected -> Brush.verticalGradient(
+            listOf(palette.accent.copy(alpha = 0.20f), palette.accent.copy(alpha = 0.10f))
+        )
+        isDarkGlass -> Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.10f))
+        )
+        else -> Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.80f), Color.White.copy(alpha = 0.64f))
+        )
+    }
+    val rowBorder = Brush.verticalGradient(
+        listOf(
+            if (selected) effectiveAccent.copy(alpha = 0.85f)
+            else Color.White.copy(alpha = if (isDarkGlass) 0.40f else 0.94f),
+            if (selected) effectiveAccent.copy(alpha = 0.45f)
+            else effectiveAccent.copy(alpha = if (isDarkGlass) 0.22f else 0.20f)
+        )
+    )
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .springPressScale(interaction, pressedScale = 0.97f)
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(shape)
+            .background(rowBg)
+            .border(0.95.dp, rowBorder, shape)
+            .clickable(
+                interactionSource = interaction,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            )
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content
+    )
+}
+
+/**
+ * Shared readable secondary text color for glass popups and dropdowns:
+ * - Light theme: slate gray [Color(0xFF424754)] for >= 4.5:1 contrast on light glass panels.
+ * - Dark theme: white at 0.78 alpha.
+ */
+fun glassDialogSecondaryTextColor(isDark: Boolean): Color {
+    return if (isDark) Color.White.copy(alpha = 0.78f) else Color(0xFF424754)
+}
+
+/**
+ * Translucent scrim behind frosted glass popups so the blurred app stays luminous.
+ */
+fun glassDialogScrimColor(isDark: Boolean, alphaMultiplier: Float = 1f): Color {
+    return Color.Black.copy(alpha = (if (isDark) 0.28f else 0.14f) * alphaMultiplier)
+}
+
+/**
+ * True Glassmorphism container modifier shared across all dialogs and popups:
+ * light & even translucent white gradient (light: 0.82 -> 0.66; dark: 0.22 -> 0.14),
+ * crisp glass rim border, soft top sheen line, and light outer shadow.
+ */
+fun Modifier.glassmorphismPanel(
+    cornerRadius: Dp = 30.dp,
+    isDark: Boolean,
+    accentColor: Color,
+    elevation: Dp = if (isDark) 20.dp else 14.dp
+): Modifier {
+    val shape = RoundedCornerShape(cornerRadius)
+    val baseGlassBrush = Brush.verticalGradient(
+        colors = if (isDark) {
+            listOf(
+                Color.White.copy(alpha = 0.22f),
+                Color.White.copy(alpha = 0.14f)
+            )
+        } else {
+            listOf(
+                Color.White.copy(alpha = 0.82f),
+                Color.White.copy(alpha = 0.66f)
+            )
+        }
+    )
+    val borderBrush = Brush.linearGradient(
+        colors = listOf(
+            Color.White.copy(alpha = if (isDark) 0.60f else 0.96f),
+            accentColor.copy(alpha = if (isDark) 0.34f else 0.22f),
+            Color.White.copy(alpha = if (isDark) 0.20f else 0.64f)
+        )
+    )
+    return this
+        .shadow(
+            elevation = elevation,
+            shape = shape,
+            ambientColor = Color.Black.copy(alpha = if (isDark) 0.28f else 0.12f),
+            spotColor = Color.Black.copy(alpha = if (isDark) 0.24f else 0.10f)
+        )
+        .clip(shape)
+        .background(baseGlassBrush)
+        .liquidGlassTopSheen(
+            cornerRadius = cornerRadius,
+            alpha = if (isDark) 0.50f else 0.96f,
+            strokeWidth = 1.dp
+        )
+        .border(1.1.dp, borderBrush, shape)
+}
+
+/**
+ * Applies the same frosted translucent Glassmorphism style to DropdownMenu popovers
+ * without altering their native open/close animation.
+ */
+fun Modifier.glassDropdownMenuStyle(
+    isDark: Boolean,
+    accentColor: Color,
+    cornerRadius: Dp = 20.dp
+): Modifier {
+    val shape = RoundedCornerShape(cornerRadius)
+    val bgBrush = Brush.verticalGradient(
+        colors = if (isDark) {
+            listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.14f))
+        } else {
+            listOf(Color.White.copy(alpha = 0.82f), Color.White.copy(alpha = 0.66f))
+        }
+    )
+    val borderBrush = Brush.linearGradient(
+        colors = listOf(
+            Color.White.copy(alpha = if (isDark) 0.58f else 0.96f),
+            accentColor.copy(alpha = if (isDark) 0.34f else 0.22f),
+            Color.White.copy(alpha = if (isDark) 0.18f else 0.62f)
+        )
+    )
+    return this
+        .clip(shape)
+        .background(bgBrush)
+        .liquidGlassTopSheen(
+            cornerRadius = cornerRadius,
+            alpha = if (isDark) 0.48f else 0.95f,
+            strokeWidth = 1.dp
+        )
+        .border(1.1.dp, borderBrush, shape)
 }

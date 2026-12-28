@@ -97,7 +97,13 @@ import com.example.model.AudioTrack
 import com.example.model.PlaybackEngine
 import com.example.model.StreamProtocol
 import com.example.model.VideoItem
+import com.example.ui.components.AbirGlassStrength
+import com.example.ui.components.AbirGlassSurface
 import com.example.ui.components.AbirIcons
+import com.example.ui.components.abirGlass
+import com.example.ui.components.TrackGlassOverlayBackdrop
+import com.example.ui.components.glassDialogScrimColor
+import com.example.ui.components.glassmorphismPanel
 import com.example.ui.components.ArtworkThumbnail
 import com.example.ui.components.CompactGlassSearchBar
 import com.example.ui.components.ConfirmDeleteGlassDialog
@@ -108,7 +114,9 @@ import com.example.ui.components.FrostedCircleIconButton
 import com.example.ui.components.GlassMenuOption
 import com.example.ui.components.LiquidGlassActionDialog
 import com.example.ui.components.LiquidGlassCard
+import com.example.ui.components.LiquidGlassDialogFrame
 import com.example.ui.components.MainTab
+import com.example.ui.components.glassDialogSecondaryTextColor
 import com.example.ui.components.performMenuVibration
 import com.example.ui.components.performTapVibration
 import com.example.ui.components.rememberBoundaryVibrationState
@@ -294,9 +302,12 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .size(40.dp)
                                     .tvFocusOutline(cornerRadius = 20.dp)
+                                    .abirGlass(
+                                        shape = CircleShape,
+                                        strength = AbirGlassStrength.Normal,
+                                        isDark = palette.isDark
+                                    )
                                     .clip(CircleShape)
-                                    .background(palette.glassSurface)
-                                    .border(1.dp, palette.divider, CircleShape)
                                     .clickable {
                                         performTapVibration(context, haptics)
                                         onNavigateTab(MainTab.MUSIC)
@@ -389,15 +400,16 @@ fun HomeScreen(
                     // Unified Search Trigger Bar (compact 48.dp pill)
                     val searchShape = remember { RoundedCornerShape(16.dp) }
                     val searchInteraction = remember { MutableInteractionSource() }
-                    Surface(
+                    AbirGlassSurface(
                         onClick = {
                             performTapVibration(context, haptics)
                             showSearchDialog = true
                         },
                         interactionSource = searchInteraction,
                         shape = searchShape,
-                        color = palette.glassSurface,
-                        border = BorderStroke(1.dp, palette.divider),
+                        strength = AbirGlassStrength.Soft,
+                        drawShadow = false,
+                        contentAlignment = Alignment.CenterStart,
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
@@ -439,6 +451,9 @@ fun HomeScreen(
                         LiquidGlassCard(
                             cornerRadius = 20.dp,
                             highlighted = true,
+                            glassStrength = AbirGlassStrength.Normal,
+                            drawShadow = true,
+                            selectedBrightGlass = true,
                             onClick = {
                                 val topRecent = recentAudioTracks.firstOrNull()
                                 if (topRecent != null) {
@@ -489,14 +504,22 @@ fun HomeScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(44.dp)
-                                        .clip(CircleShape)
-                                        .background(palette.accent),
+                                        .abirGlass(
+                                            shape = CircleShape,
+                                            strength = AbirGlassStrength.Normal,
+                                            isDark = palette.isDark,
+                                            accentTint = palette.accent,
+                                            accentFillAlpha = 0.22f,
+                                            borderTint = palette.accent,
+                                            borderBrighter = true
+                                        )
+                                        .clip(CircleShape),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = AbirIcons.PlayArrow,
                                         contentDescription = "Play",
-                                        tint = palette.onAccent,
+                                        tint = palette.textPrimary,
                                         modifier = Modifier.size(22.dp)
                                     )
                                 }
@@ -680,6 +703,8 @@ fun HomeScreen(
                                         .width(236.dp)
                                         .aumsSpringPress(cardInteraction, reduceMotion, pressedScale = 0.97f),
                                     cornerRadius = 18.dp,
+                                    glassStrength = AbirGlassStrength.Normal,
+                                    drawShadow = true,
                                     onClick = { onResumeVideo(progress) },
                                     onLongClick = { activeMenuTarget = HomeMenuTarget.RecentVideo(progress) },
                                     interactionSource = cardInteraction
@@ -816,6 +841,8 @@ fun HomeScreen(
                                         .width(152.dp)
                                         .aumsSpringPress(cardInteraction, reduceMotion, pressedScale = 0.97f),
                                     cornerRadius = 18.dp,
+                                    glassStrength = AbirGlassStrength.Normal,
+                                    drawShadow = false,
                                     onClick = { onPlayFavorite(recentAudioTracks, index) },
                                     interactionSource = cardInteraction
                                 ) {
@@ -900,6 +927,8 @@ fun HomeScreen(
                                         .width(164.dp)
                                         .aumsSpringPress(cardInteraction, reduceMotion, pressedScale = 0.97f),
                                     cornerRadius = 18.dp,
+                                    glassStrength = AbirGlassStrength.Soft,
+                                    drawShadow = false,
                                     onClick = {
                                         when (entry) {
                                             is RecentlyAddedEntry.Audio -> onPlayTrack(entry.track)
@@ -1008,7 +1037,11 @@ fun HomeScreen(
                         )
                     } else {
                         val quickPicks = remember(favoriteTracks) { favoriteTracks.take(6) }
-                        LiquidGlassCard(cornerRadius = 18.dp) {
+                        LiquidGlassCard(
+                            cornerRadius = 18.dp,
+                            glassStrength = AbirGlassStrength.Normal,
+                            drawShadow = false
+                        ) {
                             Column {
                                 quickPicks.forEachIndexed { idx, track ->
                                     key(track.uri) {
@@ -1098,6 +1131,8 @@ fun HomeScreen(
                                     }
                                     LiquidGlassCard(
                                         cornerRadius = 18.dp,
+                                        glassStrength = AbirGlassStrength.Normal,
+                                        drawShadow = false,
                                         onClick = { onPlayStream(stream) },
                                         onLongClick = { activeMenuTarget = HomeMenuTarget.RecentStream(stream) }
                                     ) {
@@ -1359,19 +1394,26 @@ private fun QuickAccessShortcutCard(
     val shape = remember { RoundedCornerShape(18.dp) }
 
     val resolvedTint = if (item.useSecondaryAccent) palette.secondaryAccent else palette.accent
-    Surface(
-        onClick = {
-            performTapVibration(context, haptics)
-            item.onClick()
-        },
-        interactionSource = interaction,
-        shape = shape,
-        color = palette.glassSurface,
-        border = BorderStroke(1.dp, palette.divider),
+    Box(
         modifier = modifier
             .aumsSpringPress(interaction, reduceMotion, pressedScale = 0.97f)
             .tvFocusOutline(cornerRadius = 18.dp)
             .defaultMinSize(minHeight = 92.dp)
+            .abirGlass(
+                shape = shape,
+                strength = AbirGlassStrength.Normal,
+                isDark = palette.isDark,
+                drawShadow = true
+            )
+            .clip(shape)
+            .clickable(
+                interactionSource = interaction,
+                indication = androidx.compose.material3.ripple(),
+                onClick = {
+                    performTapVibration(context, haptics)
+                    item.onClick()
+                }
+            )
             .let { if (item.testTag != null) it.testTag(item.testTag) else it }
     ) {
         Column(
@@ -1525,108 +1567,31 @@ private fun HomeUnifiedSearchDialog(
         }.take(10)
     }
 
-    val reduceMotion = rememberReduceMotionEnabled()
-    val alphaAnim = remember { Animatable(if (reduceMotion) 1f else 0f) }
-    val scaleAnim = remember { Animatable(if (reduceMotion) 1f else 0.92f) }
+    val secondaryText = glassDialogSecondaryTextColor(palette.isDark)
 
-    LaunchedEffect(reduceMotion) {
-        if (reduceMotion) {
-            alphaAnim.snapTo(1f)
-            scaleAnim.snapTo(1f)
-        } else {
-            launch { alphaAnim.animateTo(1f, tween(170, easing = FastOutSlowInEasing)) }
-            launch {
-                scaleAnim.animateTo(
-                    1f,
-                    spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMedium)
-                )
-            }
-        }
-    }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+    LiquidGlassDialogFrame(
+        title = "Search Library",
+        headerIcon = AbirIcons.Search,
+        onDismiss = onDismiss,
+        scrollable = false,
+        maxHeightFraction = 0.85f
     ) {
-        EnableNativeDialogBlur(blurRadiusDp = 14.dp)
-        Box(
+        CompactGlassSearchBar(
+            query = query,
+            onQueryChange = { query = it },
+            placeholder = "Songs, videos, channels...",
+            inputTestTag = "home_search_input"
+        )
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        Column(
             modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = (if (palette.isDark) 0.40f else 0.24f) * alphaAnim.value))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss
-                )
-                .padding(horizontal = 20.dp, vertical = 24.dp),
-            contentAlignment = Alignment.Center
-        ) {
-        LiquidGlassCard(
-            cornerRadius = 28.dp,
-            highlighted = false,
-            modifier = Modifier
-                .widthIn(max = 520.dp)
                 .fillMaxWidth()
-                .graphicsLayer {
-                    scaleX = scaleAnim.value
-                    scaleY = scaleAnim.value
-                    alpha = alphaAnim.value
-                }
-                .shadow(
-                    elevation = if (palette.isDark) 22.dp else 16.dp,
-                    shape = RoundedCornerShape(28.dp),
-                    ambientColor = Color.Black.copy(alpha = if (palette.isDark) 0.55f else 0.18f),
-                    spotColor = Color.Black.copy(alpha = if (palette.isDark) 0.50f else 0.14f)
-                )
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {}
-                )
+                .heightIn(max = 280.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = AbirIcons.Search,
-                        contentDescription = null,
-                        tint = palette.accent,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Search Library",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = palette.textPrimary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(onClick = onDismiss) {
-                        Text("Close", fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                    }
-                }
-
-                CompactGlassSearchBar(
-                    query = query,
-                    onQueryChange = { query = it },
-                    placeholder = "Songs, videos, channels...",
-                    inputTestTag = "home_search_input"
-                )
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 280.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
                     if (matchedTracks.isNotEmpty()) {
                         Text(
                             text = "Songs (${matchedTracks.size})",
@@ -1661,7 +1626,7 @@ private fun HomeUnifiedSearchDialog(
                                     Text(
                                         text = track.artist,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = palette.textSecondary,
+                                        color = secondaryText,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -1704,7 +1669,7 @@ private fun HomeUnifiedSearchDialog(
                                     Text(
                                         text = "${video.folderName} • ${formatDuration(video.durationMs)}",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = palette.textSecondary,
+                                        color = secondaryText,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -1783,7 +1748,7 @@ private fun HomeUnifiedSearchDialog(
                                         Text(
                                             text = channel.category,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = palette.textSecondary,
+                                            color = secondaryText,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -1797,13 +1762,10 @@ private fun HomeUnifiedSearchDialog(
                         Text(
                             text = "No matching media found.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = palette.textSecondary,
+                            color = secondaryText,
                             modifier = Modifier.padding(vertical = 12.dp)
                         )
                     }
-                }
-            }
-        }
         }
     }
 }
@@ -1825,9 +1787,13 @@ private fun QuickPillChip(
             .tvFocusOutline(cornerRadius = 16.dp)
             .springPressScale(interactionSource, pressedScale = 0.94f)
             .defaultMinSize(minHeight = 48.dp)
+            .abirGlass(
+                shape = shape,
+                strength = AbirGlassStrength.Soft,
+                isDark = palette.isDark,
+                drawShadow = false
+            )
             .clip(shape)
-            .background(palette.glassSurface)
-            .border(width = 1.dp, color = palette.divider, shape = shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(),

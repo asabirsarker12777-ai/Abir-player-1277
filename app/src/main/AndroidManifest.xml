@@ -23,6 +23,9 @@
     <!-- Optional overlay permission for Dynamic Island floating music pill -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
+    <!-- Optional battery optimization exemption to keep Dynamic Island accessibility service running -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
     <!-- Runtime media scanning permissions requested only when user scans local media -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />

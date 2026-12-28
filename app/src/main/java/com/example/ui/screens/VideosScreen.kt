@@ -76,6 +76,7 @@ import com.example.data.mediastore.VideoThumbnailKey
 import com.example.model.SortField
 import com.example.model.VideoFolderSummary
 import com.example.model.VideoItem
+import com.example.ui.components.AbirGlassStrength
 import com.example.ui.components.AbirIcons
 import com.example.ui.components.CompactGlassSearchBar
 import com.example.ui.components.ConfirmDeleteGlassDialog
@@ -443,6 +444,8 @@ fun VideosScreen(
                                     LiquidGlassCard(
                                         modifier = Modifier.defaultMinSize(minHeight = 72.dp),
                                         cornerRadius = 18.dp,
+                                        glassStrength = AbirGlassStrength.Soft,
+                                        drawShadow = false,
                                         onClick = { selectedFolder = folder }
                                     ) {
                                         Row(
@@ -538,6 +541,8 @@ fun VideosScreen(
                                                 LiquidGlassCard(
                                                     modifier = Modifier.width(190.dp),
                                                     cornerRadius = 16.dp,
+                                                    glassStrength = AbirGlassStrength.Soft,
+                                                    drawShadow = false,
                                                     onClick = { onResumeRecentVideo(progress) }
                                                 ) {
                                                     Column(modifier = Modifier.padding(10.dp)) {
@@ -726,6 +731,9 @@ private fun VideoItemCard(
         modifier = modifier.aumsSpringPress(interactionSource, reduceMotion, pressedScale = 0.97f),
         cornerRadius = 18.dp,
         highlighted = isSelected,
+        glassStrength = AbirGlassStrength.Soft,
+        drawShadow = false,
+        selectedBrightGlass = true,
         onClick = onClick,
         onLongClick = onOpenMenu,
         interactionSource = interactionSource
@@ -945,6 +953,9 @@ private fun VideoListRow(
         modifier = modifier.aumsSpringPress(interactionSource, reduceMotion, pressedScale = 0.97f),
         cornerRadius = 16.dp,
         highlighted = isSelected,
+        glassStrength = AbirGlassStrength.Soft,
+        drawShadow = false,
+        selectedBrightGlass = true,
         onClick = onClick,
         onLongClick = onOpenMenu,
         interactionSource = interactionSource

@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
 /**
  * Minimal AccessibilityService used ONLY as a host window to draw the existing Dynamic Island
  * overlay above the system status bar using TYPE_ACCESSIBILITY_OVERLAY.
- * Listens to no events and does not retrieve or read screen content.
+ * Listens to no events, does not retrieve or read screen content, and never calls disableSelf().
  */
 class AbirIslandAccessibilityService : AccessibilityService() {
 
@@ -32,6 +32,14 @@ class AbirIslandAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         activeInstanceRef = WeakReference(this)
         _isConnectedFlow.value = true
+        runCatching { IslandSetupPrompter.cancelDisconnectNotification(this) }
+
+        val wm = runCatching {
+            getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+        }.getOrNull()
+        if (wm != null) {
+            runCatching { onConnectedListener?.invoke(wm) }
+        }
 
         serviceScope.launch {
             val enabled = runCatching {
@@ -64,7 +72,7 @@ class AbirIslandAccessibilityService : AccessibilityService() {
     private fun handleDisconnect() {
         val wasConnected = _isConnectedFlow.value || activeInstanceRef?.get() != null
         if (wasConnected) {
-            onBeforeDisconnectListener?.invoke()
+            runCatching { onBeforeDisconnectListener?.invoke() }
             activeInstanceRef = null
             _isConnectedFlow.value = false
         }
@@ -78,10 +86,15 @@ class AbirIslandAccessibilityService : AccessibilityService() {
         private var activeInstanceRef: WeakReference<AbirIslandAccessibilityService>? = null
 
         @Volatile
+        var onConnectedListener: ((WindowManager) -> Unit)? = null
+
+        @Volatile
         var onBeforeDisconnectListener: (() -> Unit)? = null
 
         fun getActiveWindowManager(): WindowManager? =
-            activeInstanceRef?.get()?.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+            runCatching {
+                activeInstanceRef?.get()?.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+            }.getOrNull()
 
         fun isEnabledInSettings(context: Context): Boolean {
             val raw = runCatching {
@@ -99,7 +112,7 @@ class AbirIslandAccessibilityService : AccessibilityService() {
                 val trimmed = entry.trim()
                 trimmed.equals(expectedFlat, ignoreCase = true) ||
                     trimmed.equals(expectedShort, ignoreCase = true) ||
-                    ComponentName.unflattenFromString(trimmed) == expected
+                    runCatching { ComponentName.unflattenFromString(trimmed) == expected }.getOrDefault(false)
             }
         }
 

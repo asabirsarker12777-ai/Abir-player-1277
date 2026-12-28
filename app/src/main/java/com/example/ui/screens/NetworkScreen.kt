@@ -82,7 +82,10 @@ import com.example.model.StreamProtocol
 import com.example.model.XtreamBrowserState
 import com.example.model.XtreamContentType
 import com.example.model.XtreamStreamItem
+import com.example.ui.components.AbirGlassDefaults
+import com.example.ui.components.AbirGlassStrength
 import com.example.ui.components.AbirIcons
+import com.example.ui.components.abirGlass
 import com.example.ui.components.ArtworkThumbnail
 import com.example.ui.components.CompactGlassSearchBar
 import com.example.ui.components.ConfirmDeleteGlassDialog
@@ -575,9 +578,12 @@ fun NetworkScreen(
                                             Box(
                                                 modifier = Modifier
                                                     .size(48.dp)
+                                                    .abirGlass(
+                                                        shape = CircleShape,
+                                                        strength = AbirGlassStrength.Normal,
+                                                        isDark = palette.isDark
+                                                    )
                                                     .clip(CircleShape)
-                                                    .background(palette.glassSurface)
-                                                    .border(1.dp, palette.divider, CircleShape)
                                                     .clickable(enabled = !isImportingM3u) {
                                                         performTapVibration(context, haptics)
                                                         onRefreshStreamPlaylist(selectedPlaylist.playlist.id)
@@ -652,6 +658,9 @@ fun NetworkScreen(
                                     LiquidGlassCard(
                                         cornerRadius = 20.dp,
                                         highlighted = isSelected,
+                                        glassStrength = AbirGlassStrength.Soft,
+                                        drawShadow = false,
+                                        selectedBrightGlass = true,
                                         onClick = {
                                             if (isMultiSelectMode) {
                                                 performTapVibration(context, haptics)
@@ -728,9 +737,13 @@ fun NetworkScreen(
                                                 }
                                             }
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Surface(
-                                                shape = RoundedCornerShape(10.dp),
-                                                color = if (palette.isDark) palette.glassSurfaceElevated else palette.accentGlow
+                                            Box(
+                                                modifier = Modifier.abirGlass(
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    strength = AbirGlassStrength.Soft,
+                                                    isDark = palette.isDark,
+                                                    drawShadow = false
+                                                )
                                             ) {
                                                 Text(
                                                     text = proto.badge,
@@ -844,6 +857,8 @@ fun NetworkScreen(
                                                 LiquidGlassCard(
                                                     modifier = Modifier.width(176.dp),
                                                     cornerRadius = 16.dp,
+                                                    glassStrength = AbirGlassStrength.Soft,
+                                                    drawShadow = false,
                                                     onClick = {
                                                         val engine = runCatching { PlaybackEngine.valueOf(stream.preferredEngine) }
                                                             .getOrDefault(defaultEngine)
@@ -892,6 +907,9 @@ fun NetworkScreen(
                                     LiquidGlassCard(
                                         cornerRadius = 22.dp,
                                         highlighted = isSelected,
+                                        glassStrength = AbirGlassStrength.Soft,
+                                        drawShadow = false,
+                                        selectedBrightGlass = true,
                                         onClick = {
                                             if (isMultiSelectMode) {
                                                 performTapVibration(context, haptics)
@@ -1059,7 +1077,11 @@ fun NetworkScreen(
                         else -> {
                             if (!isMultiSelectMode) {
                                 item {
-                                    LiquidGlassCard(cornerRadius = 24.dp) {
+                                    LiquidGlassCard(
+                                        cornerRadius = 24.dp,
+                                        glassStrength = AbirGlassStrength.Normal,
+                                        drawShadow = true
+                                    ) {
                                         Column(modifier = Modifier.padding(18.dp)) {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
                                                 Box(
@@ -1103,19 +1125,25 @@ fun NetworkScreen(
                                             ) {
                                                 items(StreamProtocol.entries, key = { it.name }) { proto ->
                                                     val isMatched = detectedProto == proto
-                                                    Surface(
-                                                        shape = RoundedCornerShape(10.dp),
-                                                        color = if (isMatched) palette.accentContainer else palette.glassSurface,
-                                                        border = BorderStroke(
-                                                            1.dp,
-                                                            if (isMatched) palette.accent else palette.divider
+                                                    val darkAccent = AbirGlassDefaults.isDarkAccent(palette.accent)
+                                                    Box(
+                                                        modifier = Modifier.abirGlass(
+                                                            shape = RoundedCornerShape(10.dp),
+                                                            strength = if (isMatched) AbirGlassStrength.Normal else AbirGlassStrength.Soft,
+                                                            isDark = palette.isDark,
+                                                            drawShadow = false,
+                                                            borderWidth = if (isMatched) 1.5.dp else 1.dp,
+                                                            accentTint = if (isMatched && !darkAccent) palette.accent else null,
+                                                            accentFillAlpha = if (isMatched && !darkAccent) (if (palette.isDark) 0.16f else 0.11f) else 0f,
+                                                            borderTint = if (isMatched) (if (darkAccent) Color.White else palette.accent) else null,
+                                                            borderBrighter = isMatched
                                                         )
                                                     ) {
                                                         Text(
                                                             text = proto.badge,
                                                             style = MaterialTheme.typography.labelSmall,
                                                             fontWeight = if (isMatched) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                                            color = if (isMatched) palette.accent else palette.textSecondary,
+                                                            color = if (isMatched) palette.textPrimary else palette.textSecondary,
                                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                                         )
                                                     }
@@ -1124,23 +1152,25 @@ fun NetworkScreen(
 
                                             Spacer(modifier = Modifier.height(12.dp))
 
+                                            val streamFieldColors = OutlinedTextFieldDefaults.colors(
+                                                focusedTextColor = palette.textPrimary,
+                                                unfocusedTextColor = palette.textPrimary,
+                                                cursorColor = palette.accent,
+                                                focusedLabelColor = palette.accent,
+                                                unfocusedLabelColor = palette.textSecondary,
+                                                focusedBorderColor = palette.accent,
+                                                unfocusedBorderColor = Color.White.copy(alpha = if (palette.isDark) 0.38f else 0.80f),
+                                                focusedContainerColor = Color.White.copy(alpha = if (palette.isDark) 0.14f else 0.54f),
+                                                unfocusedContainerColor = Color.White.copy(alpha = if (palette.isDark) 0.10f else 0.42f)
+                                            )
+
                                             OutlinedTextField(
                                                 value = streamName,
                                                 onValueChange = { streamName = it },
                                                 label = { Text("Stream Name", fontWeight = FontWeight.SemiBold) },
                                                 singleLine = true,
                                                 shape = RoundedCornerShape(16.dp),
-                                                colors = OutlinedTextFieldDefaults.colors(
-                                                    focusedTextColor = palette.textPrimary,
-                                                    unfocusedTextColor = palette.textPrimary,
-                                                    cursorColor = palette.accent,
-                                                    focusedLabelColor = palette.accent,
-                                                    unfocusedLabelColor = palette.textSecondary,
-                                                    focusedBorderColor = palette.accent,
-                                                    unfocusedBorderColor = palette.glassBorder,
-                                                    focusedContainerColor = palette.glassSurface,
-                                                    unfocusedContainerColor = palette.glassSurface
-                                                ),
+                                                colors = streamFieldColors,
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .testTag("network_stream_name_input")
@@ -1162,17 +1192,7 @@ fun NetworkScreen(
                                                 singleLine = true,
                                                 isError = validationError != null,
                                                 shape = RoundedCornerShape(16.dp),
-                                                colors = OutlinedTextFieldDefaults.colors(
-                                                    focusedTextColor = palette.textPrimary,
-                                                    unfocusedTextColor = palette.textPrimary,
-                                                    cursorColor = palette.accent,
-                                                    focusedLabelColor = palette.accent,
-                                                    unfocusedLabelColor = palette.textSecondary,
-                                                    focusedBorderColor = palette.accent,
-                                                    unfocusedBorderColor = palette.glassBorder,
-                                                    focusedContainerColor = palette.glassSurface,
-                                                    unfocusedContainerColor = palette.glassSurface
-                                                ),
+                                                colors = streamFieldColors,
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .testTag("network_stream_url_input")
@@ -1232,30 +1252,45 @@ fun NetworkScreen(
                                                     Text("Save & Play", fontWeight = FontWeight.ExtraBold)
                                                 }
 
-                                                OutlinedButton(
-                                                    onClick = {
-                                                        val err = onSaveStreamOnly(streamUrl, streamName, selectedEngine)
-                                                        if (err != null) {
-                                                            validationError = err
-                                                        } else {
-                                                            streamUrl = ""
-                                                            streamName = ""
-                                                        }
-                                                    },
-                                                    border = BorderStroke(1.dp, palette.glassBorder),
-                                                    shape = RoundedCornerShape(24.dp),
+                                                Box(
                                                     modifier = Modifier
                                                         .defaultMinSize(minHeight = 48.dp)
-                                                        .testTag("network_save_only_button")
+                                                        .abirGlass(
+                                                            shape = RoundedCornerShape(24.dp),
+                                                            strength = AbirGlassStrength.Soft,
+                                                            isDark = palette.isDark,
+                                                            drawShadow = false,
+                                                            borderBrighter = true
+                                                        )
+                                                        .clip(RoundedCornerShape(24.dp))
+                                                        .clickable(
+                                                            onClick = {
+                                                                val err = onSaveStreamOnly(streamUrl, streamName, selectedEngine)
+                                                                if (err != null) {
+                                                                    validationError = err
+                                                                } else {
+                                                                    streamUrl = ""
+                                                                    streamName = ""
+                                                                }
+                                                            }
+                                                        )
+                                                        .padding(horizontal = 20.dp)
+                                                        .testTag("network_save_only_button"),
+                                                    contentAlignment = Alignment.Center
                                                 ) {
-                                                    Icon(
-                                                        imageVector = AbirIcons.BookmarkAdd,
-                                                        contentDescription = "Save Stream",
-                                                        tint = palette.textPrimary,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
-                                                    Spacer(modifier = Modifier.width(6.dp))
-                                                    Text("Save", fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = AbirIcons.BookmarkAdd,
+                                                            contentDescription = "Save Stream",
+                                                            tint = palette.textPrimary,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(6.dp))
+                                                        Text("Save", fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                                                    }
                                                 }
                                             }
                                         }
@@ -1679,53 +1714,47 @@ fun NetworkScreen(
     }
 
     if (showCreatePlaylistDialog) {
-        AlertDialog(
-            onDismissRequest = { showCreatePlaylistDialog = false },
-            containerColor = palette.glassSurfaceElevated,
-            titleContentColor = palette.textPrimary,
-            textContentColor = palette.textSecondary,
-            title = { Text("New Stream Playlist", fontWeight = FontWeight.Bold, color = palette.textPrimary) },
-            text = {
-                OutlinedTextField(
-                    value = newPlaylistName,
-                    onValueChange = { newPlaylistName = it },
-                    label = { Text("Playlist name") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = palette.textPrimary,
-                        unfocusedTextColor = palette.textPrimary,
-                        cursorColor = palette.accent,
-                        focusedLabelColor = palette.accent,
-                        unfocusedLabelColor = palette.textSecondary,
-                        focusedBorderColor = palette.accent,
-                        unfocusedBorderColor = palette.glassBorder,
-                        focusedContainerColor = palette.glassSurface,
-                        unfocusedContainerColor = palette.glassSurface
-                    ),
-                    modifier = Modifier.fillMaxWidth()
+        com.example.ui.components.LiquidGlassDialogFrame(
+            title = "New Stream Playlist",
+            onDismiss = { showCreatePlaylistDialog = false },
+            bottomButtons = {
+                com.example.ui.components.GlassDialogPillButton(
+                    text = "Cancel",
+                    onClick = { showCreatePlaylistDialog = false }
                 )
-            },
-            confirmButton = {
-                Button(
+                com.example.ui.components.GlassDialogPillButton(
+                    text = "Create",
+                    primary = true,
                     onClick = {
                         if (newPlaylistName.isNotBlank()) {
                             onCreateStreamPlaylist(newPlaylistName.trim())
                             newPlaylistName = ""
                             showCreatePlaylistDialog = false
                         }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent)
-                ) {
-                    Text("Create", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCreatePlaylistDialog = false }) {
-                    Text("Cancel", fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                }
+                    }
+                )
             }
-        )
+        ) {
+            OutlinedTextField(
+                value = newPlaylistName,
+                onValueChange = { newPlaylistName = it },
+                label = { Text("Playlist name") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = palette.textPrimary,
+                    unfocusedTextColor = palette.textPrimary,
+                    cursorColor = palette.accent,
+                    focusedLabelColor = palette.accent,
+                    unfocusedLabelColor = com.example.ui.components.glassDialogSecondaryTextColor(palette.isDark),
+                    focusedBorderColor = palette.accent,
+                    unfocusedBorderColor = palette.glassBorder,
+                    focusedContainerColor = palette.glassSurface,
+                    unfocusedContainerColor = palette.glassSurface
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 
     if (showImportM3uDialog) {
@@ -1734,118 +1763,101 @@ fun NetworkScreen(
             unfocusedTextColor = palette.textPrimary,
             cursorColor = palette.accent,
             focusedLabelColor = palette.accent,
-            unfocusedLabelColor = palette.textSecondary,
+            unfocusedLabelColor = com.example.ui.components.glassDialogSecondaryTextColor(palette.isDark),
             focusedBorderColor = palette.accent,
             unfocusedBorderColor = palette.glassBorder,
             focusedContainerColor = palette.glassSurface,
             unfocusedContainerColor = palette.glassSurface
         )
-        AlertDialog(
-            onDismissRequest = { showImportM3uDialog = false },
-            containerColor = palette.glassSurfaceElevated,
-            titleContentColor = palette.textPrimary,
-            textContentColor = palette.textSecondary,
-            title = { Text("Import M3U Playlist", fontWeight = FontWeight.Bold, color = palette.textPrimary) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = m3uPlaylistName,
-                        onValueChange = { m3uPlaylistName = it },
-                        label = { Text("Playlist Name") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = dlgFieldColors,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = m3uPlaylistUrl,
-                        onValueChange = { m3uPlaylistUrl = it },
-                        label = { Text("M3U / M3U8 URL") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = dlgFieldColors,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
+        com.example.ui.components.LiquidGlassDialogFrame(
+            title = "Import M3U Playlist",
+            onDismiss = { showImportM3uDialog = false },
+            bottomButtons = {
+                com.example.ui.components.GlassDialogPillButton(
+                    text = "Cancel",
+                    onClick = { showImportM3uDialog = false }
+                )
+                com.example.ui.components.GlassDialogPillButton(
+                    text = "Import",
+                    primary = true,
                     onClick = {
                         onImportM3uUrl(m3uPlaylistName, m3uPlaylistUrl, selectedEngine)
                         m3uPlaylistName = ""
                         m3uPlaylistUrl = ""
                         showImportM3uDialog = false
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent)
-                ) {
-                    Text("Import", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showImportM3uDialog = false }) {
-                    Text("Cancel", fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                }
+                    }
+                )
             }
-        )
+        ) {
+            OutlinedTextField(
+                value = m3uPlaylistName,
+                onValueChange = { m3uPlaylistName = it },
+                label = { Text("Playlist Name") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = dlgFieldColors,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = m3uPlaylistUrl,
+                onValueChange = { m3uPlaylistUrl = it },
+                label = { Text("M3U / M3U8 URL") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = dlgFieldColors,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 
     streamPendingPlaylist?.let { stream ->
-        AlertDialog(
-            onDismissRequest = { streamPendingPlaylist = null },
-            containerColor = palette.glassSurfaceElevated,
-            titleContentColor = palette.textPrimary,
-            textContentColor = palette.textSecondary,
-            title = { Text("Add to Playlist", fontWeight = FontWeight.Bold, color = palette.textPrimary) },
-            text = {
-                if (streamPlaylists.isEmpty()) {
-                    Text("No stream playlists yet", fontWeight = FontWeight.Bold, color = palette.textSecondary)
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        streamPlaylists.forEach { pl ->
-                            Surface(
-                                onClick = {
-                                    val engine = runCatching { PlaybackEngine.valueOf(stream.preferredEngine) }
-                                        .getOrDefault(defaultEngine)
-                                    onAddStreamToPlaylist(pl.playlist.id, stream.name, stream.url, engine)
-                                    streamPendingPlaylist = null
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                color = palette.glassSurface,
-                                border = BorderStroke(0.9.dp, palette.glassBorder),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(AbirIcons.QueueMusic, contentDescription = null, tint = palette.accent)
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Text(
-                                        text = pl.playlist.name,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = palette.textPrimary
-                                    )
-                                }
-                            }
+        com.example.ui.components.LiquidGlassDialogFrame(
+            title = "Add to Playlist",
+            headerIcon = AbirIcons.QueueMusic,
+            onDismiss = { streamPendingPlaylist = null },
+            bottomButtons = {
+                com.example.ui.components.GlassDialogPillButton(
+                    text = "Close",
+                    onClick = { streamPendingPlaylist = null }
+                )
+                com.example.ui.components.GlassDialogPillButton(
+                    text = "New Playlist",
+                    primary = true,
+                    onClick = {
+                        streamPendingPlaylist = null
+                        showCreatePlaylistDialog = true
+                    }
+                )
+            }
+        ) {
+            if (streamPlaylists.isEmpty()) {
+                Text(
+                    text = "No stream playlists yet",
+                    fontWeight = FontWeight.Bold,
+                    color = com.example.ui.components.glassDialogSecondaryTextColor(palette.isDark)
+                )
+            } else {
+                streamPlaylists.forEach { pl ->
+                    com.example.ui.components.GlassDialogOptionRow(
+                        onClick = {
+                            val engine = runCatching { PlaybackEngine.valueOf(stream.preferredEngine) }
+                                .getOrDefault(defaultEngine)
+                            onAddStreamToPlaylist(pl.playlist.id, stream.name, stream.url, engine)
+                            streamPendingPlaylist = null
                         }
+                    ) {
+                        Icon(AbirIcons.QueueMusic, contentDescription = null, tint = palette.accent)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = pl.playlist.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.textPrimary
+                        )
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    streamPendingPlaylist = null
-                    showCreatePlaylistDialog = true
-                }) {
-                    Text("New Playlist", color = palette.accent, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { streamPendingPlaylist = null }) {
-                    Text("Close", fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                }
             }
-        )
+        }
     }
 
     if (showAddToPlaylistDialog && selectedPlaylist != null) {
@@ -1854,42 +1866,23 @@ fun NetworkScreen(
             unfocusedTextColor = palette.textPrimary,
             cursorColor = palette.accent,
             focusedLabelColor = palette.accent,
-            unfocusedLabelColor = palette.textSecondary,
+            unfocusedLabelColor = com.example.ui.components.glassDialogSecondaryTextColor(palette.isDark),
             focusedBorderColor = palette.accent,
             unfocusedBorderColor = palette.glassBorder,
             focusedContainerColor = palette.glassSurface,
             unfocusedContainerColor = palette.glassSurface
         )
-        AlertDialog(
-            onDismissRequest = { showAddToPlaylistDialog = false },
-            containerColor = palette.glassSurfaceElevated,
-            titleContentColor = palette.textPrimary,
-            textContentColor = palette.textSecondary,
-            title = { Text("Add Stream to Playlist", fontWeight = FontWeight.Bold, color = palette.textPrimary) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = playlistItemNameInput,
-                        onValueChange = { playlistItemNameInput = it },
-                        label = { Text("Title (Optional)") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = addFieldColors,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = playlistItemUrlInput,
-                        onValueChange = { playlistItemUrlInput = it },
-                        label = { Text("Video / Stream URL") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = addFieldColors,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
+        com.example.ui.components.LiquidGlassDialogFrame(
+            title = "Add Stream to Playlist",
+            onDismiss = { showAddToPlaylistDialog = false },
+            bottomButtons = {
+                com.example.ui.components.GlassDialogPillButton(
+                    text = "Cancel",
+                    onClick = { showAddToPlaylistDialog = false }
+                )
+                com.example.ui.components.GlassDialogPillButton(
+                    text = "Add",
+                    primary = true,
                     onClick = {
                         val trimmed = playlistItemUrlInput.trim()
                         if (trimmed.isNotEmpty()) {
@@ -1903,21 +1896,29 @@ fun NetworkScreen(
                             playlistItemUrlInput = ""
                             showAddToPlaylistDialog = false
                         }
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = palette.accent,
-                        contentColor = palette.onAccent
-                    )
-                ) {
-                    Text("Add", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAddToPlaylistDialog = false }) {
-                    Text("Cancel", fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                }
+                    }
+                )
             }
-        )
+        ) {
+            OutlinedTextField(
+                value = playlistItemNameInput,
+                onValueChange = { playlistItemNameInput = it },
+                label = { Text("Title (Optional)") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = addFieldColors,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = playlistItemUrlInput,
+                onValueChange = { playlistItemUrlInput = it },
+                label = { Text("Video / Stream URL") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = addFieldColors,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 
     xtreamState.selectedSeries?.let { seriesDetail ->
@@ -1949,6 +1950,9 @@ private fun StreamRowCard(
     LiquidGlassCard(
         cornerRadius = 22.dp,
         highlighted = isSelected,
+        glassStrength = AbirGlassStrength.Soft,
+        drawShadow = false,
+        selectedBrightGlass = true,
         onClick = {
             if (isMultiSelectMode) {
                 performTapVibration(context, haptics)
@@ -2007,9 +2011,13 @@ private fun StreamRowCard(
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (palette.isDark) palette.glassSurfaceElevated else palette.accentGlow
+                    Box(
+                        modifier = Modifier.abirGlass(
+                            shape = RoundedCornerShape(10.dp),
+                            strength = AbirGlassStrength.Soft,
+                            isDark = palette.isDark,
+                            drawShadow = false
+                        )
                     ) {
                         Text(
                             text = protocol.badge,
@@ -2066,10 +2074,17 @@ private fun NetworkModeGlassCard(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalAbirPalette.current
+    val cardShape = remember { RoundedCornerShape(18.dp) }
+    val darkAccent = remember(palette.accent) { AbirGlassDefaults.isDarkAccent(palette.accent) }
+
     LiquidGlassCard(
         modifier = modifier,
         cornerRadius = 18.dp,
         highlighted = selected,
+        glassStrength = if (selected) AbirGlassStrength.Normal else AbirGlassStrength.Soft,
+        drawShadow = selected,
+        borderWidth = if (selected) 1.5.dp else 1.dp,
+        selectedBrightGlass = true,
         onClick = onClick
     ) {
         Column(
@@ -2082,13 +2097,23 @@ private fun NetworkModeGlassCard(
                 modifier = Modifier
                     .size(34.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(if (selected) palette.accent else palette.accentContainer),
+                    .background(
+                        when {
+                            selected && !darkAccent -> palette.accent
+                            selected -> Color.White.copy(alpha = if (palette.isDark) 0.28f else 0.78f)
+                            else -> palette.accentContainer
+                        }
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = title,
-                    tint = if (selected) palette.onAccent else palette.accent,
+                    tint = when {
+                        selected && !darkAccent -> palette.onAccent
+                        selected -> palette.textPrimary
+                        else -> palette.accent
+                    },
                     modifier = Modifier.size(18.dp)
                 )
             }

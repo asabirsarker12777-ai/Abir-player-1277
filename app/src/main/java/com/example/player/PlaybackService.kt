@@ -117,6 +117,11 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) {
+                    mediaSession?.let { session ->
+                        runCatching { onUpdateNotification(session, /* startInForegroundRequired = */ true) }
+                    }
+                }
                 publishDynamicIslandState(player, triggerService = true)
                 if (settingsLoaded &&
                     isPlaying &&

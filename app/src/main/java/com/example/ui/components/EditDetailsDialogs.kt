@@ -74,135 +74,12 @@ private fun GlassEditorDialogShell(
     onDismiss: () -> Unit,
     content: @Composable () -> Unit
 ) {
-    val palette = LocalAbirPalette.current
-    val context = LocalContext.current
-    val haptics = LocalHapticFeedback.current
-    val reduceMotion = rememberReduceMotionEnabled()
-
-    TrackGlassOverlayBackdrop()
-
-    val scaleAnim = remember { Animatable(if (reduceMotion) 1f else 0.91f) }
-    val alphaAnim = remember { Animatable(if (reduceMotion) 1f else 0f) }
-
-    LaunchedEffect(title, reduceMotion) {
-        if (reduceMotion) {
-            alphaAnim.snapTo(1f)
-            scaleAnim.snapTo(1f)
-        } else {
-            launch { alphaAnim.animateTo(1f, tween(170, easing = FastOutSlowInEasing)) }
-            launch {
-                scaleAnim.animateTo(
-                    1f,
-                    spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMedium)
-                )
-            }
-        }
-    }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+    LiquidGlassDialogFrame(
+        title = title,
+        subtitle = subtitle,
+        onDismiss = onDismiss
     ) {
-        EnableNativeDialogBlur(blurRadiusDp = 14.dp)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = (if (palette.isDark) 0.40f else 0.24f) * alphaAnim.value))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss
-                )
-                .padding(horizontal = 18.dp, vertical = 24.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            val shape = RoundedCornerShape(30.dp)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 480.dp)
-                    .graphicsLayer {
-                        scaleX = scaleAnim.value
-                        scaleY = scaleAnim.value
-                        alpha = alphaAnim.value
-                    }
-                    .shadow(
-                        elevation = if (palette.isDark) 22.dp else 16.dp,
-                        shape = shape,
-                        ambientColor = Color.Black.copy(alpha = if (palette.isDark) 0.55f else 0.18f),
-                        spotColor = Color.Black.copy(alpha = if (palette.isDark) 0.50f else 0.14f)
-                    )
-                    .clip(shape)
-                    .background(
-                        Brush.verticalGradient(
-                            if (palette.isDark) {
-                                listOf(Color(0xD6222633), Color(0xCE12141C))
-                            } else {
-                                listOf(
-                                    Color.White.copy(alpha = 0.94f),
-                                    palette.glassSurface.copy(alpha = 0.86f)
-                                )
-                            }
-                        )
-                    )
-                    .liquidGlassTopSheen(cornerRadius = 30.dp, alpha = if (palette.isDark) 0.34f else 0.95f, strokeWidth = 1.dp)
-                    .border(
-                        1.1.dp,
-                        Brush.linearGradient(
-                            listOf(
-                                Color.White.copy(alpha = if (palette.isDark) 0.42f else 0.95f),
-                                palette.glassBorder,
-                                Color.White.copy(alpha = if (palette.isDark) 0.12f else 0.45f)
-                            )
-                        ),
-                        shape
-                    )
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {}
-                    )
-                    .padding(20.dp)
-                    .verticalScroll(rememberScrollState())
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = palette.textPrimary
-                        )
-                        if (!subtitle.isNullOrBlank()) {
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = palette.textSecondary
-                            )
-                        }
-                    }
-                    IconButton(
-                        onClick = {
-                            performTapVibration(context, haptics)
-                            onDismiss()
-                        },
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(
-                            imageVector = AbirIcons.Close,
-                            contentDescription = "Close editor",
-                            tint = palette.textSecondary
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(14.dp))
-                content()
-            }
-        }
+        content()
     }
 }
 
@@ -274,7 +151,7 @@ fun PlaylistEditorGlassDialog(
                         },
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                     ) {
-                        Text("Remove", color = palette.textSecondary)
+                        Text("Remove", color = glassDialogSecondaryTextColor(palette.isDark))
                     }
                 }
             }
@@ -296,7 +173,7 @@ fun PlaylistEditorGlassDialog(
                 unfocusedTextColor = palette.textPrimary,
                 cursorColor = palette.accent,
                 focusedLabelColor = palette.accent,
-                unfocusedLabelColor = palette.textSecondary,
+                unfocusedLabelColor = glassDialogSecondaryTextColor(palette.isDark),
                 focusedBorderColor = palette.accent,
                 unfocusedBorderColor = palette.glassBorder,
                 focusedContainerColor = palette.glassSurface,
@@ -381,7 +258,7 @@ fun EditNetworkStreamDialog(
             unfocusedTextColor = palette.textPrimary,
             cursorColor = palette.accent,
             focusedLabelColor = palette.accent,
-            unfocusedLabelColor = palette.textSecondary,
+            unfocusedLabelColor = glassDialogSecondaryTextColor(palette.isDark),
             focusedBorderColor = palette.accent,
             unfocusedBorderColor = palette.glassBorder,
             focusedContainerColor = palette.glassSurface,
@@ -417,7 +294,7 @@ fun EditNetworkStreamDialog(
         Text(
             text = "Preferred Engine",
             style = MaterialTheme.typography.labelLarge,
-            color = palette.textSecondary,
+            color = glassDialogSecondaryTextColor(palette.isDark),
             fontWeight = FontWeight.Bold
         )
         Spacer(modifier = Modifier.height(6.dp))
@@ -496,7 +373,7 @@ fun EditStreamPlaylistDialog(
             unfocusedTextColor = palette.textPrimary,
             cursorColor = palette.accent,
             focusedLabelColor = palette.accent,
-            unfocusedLabelColor = palette.textSecondary,
+            unfocusedLabelColor = glassDialogSecondaryTextColor(palette.isDark),
             focusedBorderColor = palette.accent,
             unfocusedBorderColor = palette.glassBorder,
             focusedContainerColor = palette.glassSurface,
@@ -623,7 +500,7 @@ fun EditXtreamServerDialog(
             unfocusedTextColor = palette.textPrimary,
             cursorColor = palette.accent,
             focusedLabelColor = palette.accent,
-            unfocusedLabelColor = palette.textSecondary,
+            unfocusedLabelColor = glassDialogSecondaryTextColor(palette.isDark),
             focusedBorderColor = palette.accent,
             unfocusedBorderColor = palette.glassBorder,
             focusedContainerColor = palette.glassSurface,
@@ -690,7 +567,7 @@ fun EditXtreamServerDialog(
                     Icon(
                         imageVector = if (showPassword) AbirIcons.VisibilityOff else AbirIcons.Visibility,
                         contentDescription = if (showPassword) "Hide password" else "Show password",
-                        tint = palette.textSecondary
+                        tint = glassDialogSecondaryTextColor(palette.isDark)
                     )
                 }
             },

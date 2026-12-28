@@ -11,6 +11,7 @@ import android.graphics.PixelFormat
 import android.media.AudioManager
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
@@ -117,6 +118,8 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
     private var expandedCollapseJob: Job? = null
     private var progressPollJob: Job? = null
     private var shrinkParamsJob: Job? = null
+    private var disconnectMonitorJob: Job? = null
+    private var disconnectedPlayingSinceMs: Long? = null
     private var receiversRegistered = false
     private var audioModeListener: Any? = null
 
@@ -168,9 +171,24 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
                 removeOverlayView()
             }
         }
+        AbirIslandAccessibilityService.onConnectedListener = {
+            // Idempotent reconnect: remove any old/basic-mode island window and re-attach on status bar host
+            disconnectedPlayingSinceMs = null
+            IslandSetupPrompter.cancelDisconnectNotification(this)
+            if (composeView != null) {
+                removeOverlayView()
+            }
+            if (settingsLoaded && currentSettings.dynamicIslandEnabled) {
+                evaluateVisibility()
+            }
+        }
 
         serviceScope.launch {
             AbirIslandAccessibilityService.isConnectedFlow.collectLatest { connected ->
+                if (connected) {
+                    disconnectedPlayingSinceMs = null
+                    IslandSetupPrompter.cancelDisconnectNotification(this@DynamicIslandService)
+                }
                 if (composeView != null && attachedAsAccessibilityOverlay != connected) {
                     removeOverlayView()
                 }
@@ -184,6 +202,7 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
                     return@collectLatest
                 }
                 evaluateVisibility()
+                syncDisconnectMonitor()
             }
         }
 
@@ -201,6 +220,7 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
                 }
                 updateWindowLayoutForState(immediateShrink = true)
                 evaluateVisibility()
+                syncDisconnectMonitor()
             }
         }
 
@@ -243,6 +263,7 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
                 } else {
                     evaluateVisibility()
                 }
+                syncDisconnectMonitor()
             }
         }
     }
@@ -598,22 +619,26 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
             }
         }
 
-        val added = runCatching {
+        val added = try {
             if (lifecycleRegistry.currentState != Lifecycle.State.RESUMED) {
                 lifecycleRegistry.currentState = Lifecycle.State.RESUMED
             }
             hostWindowManager.addView(view, params)
             true
-        }.onFailure { err ->
+        } catch (err: Exception) {
             Log.e(TAG, "Failed to attach Dynamic Island overlay view (a11y=$useAccessibilityOverlay)", err)
-        }.getOrDefault(false)
+            false
+        }
 
         if (added) {
             composeView = view
             attachedWindowManager = hostWindowManager
             attachedAsAccessibilityOverlay = useAccessibilityOverlay
         } else {
-            runCatching { view.disposeComposition() }
+            try {
+                view.disposeComposition()
+            } catch (_: Exception) {
+            }
             windowParams = null
         }
     }
@@ -627,8 +652,15 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
         attachedWindowManager = null
         attachedAsAccessibilityOverlay = false
         appearSlideFraction = 0f
-        runCatching { hostWm.removeViewImmediate(view) }
-        runCatching { view.disposeComposition() }
+        try {
+            hostWm.removeViewImmediate(view)
+        } catch (err: Exception) {
+            Log.w(TAG, "Failed to remove Dynamic Island overlay view", err)
+        }
+        try {
+            view.disposeComposition()
+        } catch (_: Exception) {
+        }
         if (lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.STARTED)) {
             lifecycleRegistry.currentState = Lifecycle.State.CREATED
         }
@@ -683,7 +715,11 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
         val newY = hiddenYPx + ((targetYPx - hiddenYPx) * appearSlideFraction.coerceIn(0f, 1f)).roundToInt()
         if (params.y != newY) {
             params.y = newY
-            runCatching { hostWm.updateViewLayout(view, params) }
+            try {
+                hostWm.updateViewLayout(view, params)
+            } catch (err: Exception) {
+                Log.w(TAG, "Failed to update Dynamic Island slide position", err)
+            }
         }
     }
 
@@ -723,13 +759,65 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
                 p.width = (currentDims.width.value * density).roundToInt().coerceAtLeast(1)
                 p.height = (currentDims.height.value * density).roundToInt().coerceAtLeast(1)
                 p.y = computeTargetTopOffsetPx(attachedAsAccessibilityOverlay)
-                runCatching { currentWm.updateViewLayout(v, p) }
+                try {
+                    currentWm.updateViewLayout(v, p)
+                } catch (err: Exception) {
+                    Log.w(TAG, "Failed to shrink Dynamic Island layout", err)
+                }
             }
         } else {
             params.width = newW
             params.height = newH
             params.y = newY
-            runCatching { hostWm.updateViewLayout(view, params) }
+            try {
+                hostWm.updateViewLayout(view, params)
+            } catch (err: Exception) {
+                Log.w(TAG, "Failed to update Dynamic Island layout", err)
+            }
+        }
+    }
+
+    private fun syncDisconnectMonitor() {
+        val shouldMonitor = settingsLoaded &&
+            currentSettings.dynamicIslandEnabled &&
+            !currentSettings.dynamicIslandDontAskAgain &&
+            playbackState.isPlaying &&
+            !playbackState.isBackgroundVideo
+        if (!shouldMonitor) {
+            disconnectMonitorJob?.cancel()
+            disconnectMonitorJob = null
+            disconnectedPlayingSinceMs = null
+            return
+        }
+        if (AbirIslandAccessibilityService.isConnectedFlow.value) {
+            disconnectMonitorJob?.cancel()
+            disconnectMonitorJob = null
+            disconnectedPlayingSinceMs = null
+            IslandSetupPrompter.cancelDisconnectNotification(this)
+            return
+        }
+        if (disconnectMonitorJob?.isActive == true) return
+        disconnectMonitorJob = serviceScope.launch {
+            while (isActive) {
+                val enabledInSettings = AbirIslandAccessibilityService.isEnabledInSettings(this@DynamicIslandService)
+                val connected = AbirIslandAccessibilityService.isConnectedFlow.value
+                if (connected) {
+                    disconnectedPlayingSinceMs = null
+                    IslandSetupPrompter.cancelDisconnectNotification(this@DynamicIslandService)
+                    break
+                }
+                if (!enabledInSettings || !playbackState.isPlaying || playbackState.isBackgroundVideo || !currentSettings.dynamicIslandEnabled) {
+                    disconnectedPlayingSinceMs = null
+                    break
+                }
+                val nowElapsed = SystemClock.elapsedRealtime()
+                val since = disconnectedPlayingSinceMs ?: nowElapsed.also { disconnectedPlayingSinceMs = it }
+                if (nowElapsed - since >= DISCONNECT_NOTICE_DELAY_MS) {
+                    IslandSetupPrompter.maybePostDisconnectNotification(this@DynamicIslandService, currentSettings)
+                    break
+                }
+                delay(DISCONNECT_POLL_INTERVAL_MS)
+            }
         }
     }
 
@@ -760,8 +848,12 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
         trackBannerJob?.cancel()
         expandedCollapseJob?.cancel()
         shrinkParamsJob?.cancel()
+        disconnectMonitorJob?.cancel()
+        disconnectMonitorJob = null
+        disconnectedPlayingSinceMs = null
         unregisterSystemMonitors()
         AbirIslandAccessibilityService.onBeforeDisconnectListener = null
+        AbirIslandAccessibilityService.onConnectedListener = null
         ProcessLifecycleOwner.get().lifecycle.removeObserver(processLifecycleObserver)
         removeOverlayView()
         store.clear()
@@ -779,6 +871,8 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
         private const val EXPANDED_IDLE_COLLAPSE_MS = 5000L
         private const val PROGRESS_POLL_INTERVAL_MS = 250L
         private const val MORPH_SETTLE_MS = 380L
+        private const val DISCONNECT_NOTICE_DELAY_MS = 20_000L
+        private const val DISCONNECT_POLL_INTERVAL_MS = 2_000L
 
         fun startOrSync(context: Context) {
             if (!AbirIslandAccessibilityService.canHostDynamicIsland(context)) return

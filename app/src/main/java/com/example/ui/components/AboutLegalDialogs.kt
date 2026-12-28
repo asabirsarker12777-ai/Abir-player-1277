@@ -84,138 +84,87 @@ internal fun AboutLegalDialog(
     onDismiss: () -> Unit,
     onContactDeveloper: () -> Unit
 ) {
-    val shape = RoundedCornerShape(24.dp)
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        EnableNativeDialogBlur(blurRadiusDp = 14.dp)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.64f))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss
-                )
-                .padding(horizontal = 20.dp, vertical = 24.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
+    val secondaryText = glassDialogSecondaryTextColor(isDark = true)
+    LiquidGlassDialogFrame(
+        title = topic.title,
+        forceDarkGlass = true,
+        onDismiss = onDismiss,
+        bottomButtons = {
+            if (topic != AboutLegalTopic.OPEN_SOURCE) {
+                TextButton(
+                    onClick = {
+                        onDismiss()
+                        onContactDeveloper()
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text(
+                        text = "Contact",
+                        color = secondaryText,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+            TextButton(
+                onClick = onDismiss,
                 modifier = Modifier
-                    .widthIn(max = 520.dp)
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(Color(0xFF0E0E12).copy(alpha = 0.96f))
-                    .border(
-                        width = 1.dp,
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.20f),
-                                Color.White.copy(alpha = 0.06f)
-                            )
-                        ),
-                        shape = shape
-                    )
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {}
-                    )
-                    .padding(horizontal = 20.dp, vertical = 18.dp)
-                    .testTag(topic.testTag)
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("about_legal_dialog_close")
             ) {
                 Text(
-                    text = topic.title,
-                    style = MaterialTheme.typography.titleLarge,
+                    text = "Close",
+                    color = Color(0xFF00E5FF),
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    letterSpacing = 0.3.sp
                 )
-                Spacer(modifier = Modifier.height(12.dp))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 360.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    when (topic) {
-                        AboutLegalTopic.PRIVACY_POLICY -> {
-                            PRIVACY_SECTIONS.forEach { (heading, body) ->
-                                LegalParagraph(heading = heading, body = body)
-                            }
-                        }
-
-                        AboutLegalTopic.TERMS -> {
-                            TERMS_SECTIONS.forEach { (heading, body) ->
-                                LegalParagraph(heading = heading, body = body)
-                            }
-                        }
-
-                        AboutLegalTopic.OPEN_SOURCE -> {
-                            Text(
-                                text = "ABIR PLAYER is built using the following open-source libraries:",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.72f)
-                            )
-                            OPEN_SOURCE_DEPENDENCIES.forEachIndexed { index, dep ->
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        text = dep.name,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color.White
-                                    )
-                                    Text(
-                                        text = dep.license,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF00E5FF).copy(alpha = 0.85f)
-                                    )
-                                }
-                                if (index != OPEN_SOURCE_DEPENDENCIES.lastIndex) {
-                                    HorizontalDivider(
-                                        thickness = 0.6.dp,
-                                        color = Color.White.copy(alpha = 0.08f)
-                                    )
-                                }
-                            }
-                        }
+            }
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(topic.testTag),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            when (topic) {
+                AboutLegalTopic.PRIVACY_POLICY -> {
+                    PRIVACY_SECTIONS.forEach { (heading, body) ->
+                        LegalParagraph(heading = heading, body = body)
                     }
                 }
-                Spacer(modifier = Modifier.height(14.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (topic != AboutLegalTopic.OPEN_SOURCE) {
-                        TextButton(
-                            onClick = {
-                                onDismiss()
-                                onContactDeveloper()
-                            },
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                        ) {
+
+                AboutLegalTopic.TERMS -> {
+                    TERMS_SECTIONS.forEach { (heading, body) ->
+                        LegalParagraph(heading = heading, body = body)
+                    }
+                }
+
+                AboutLegalTopic.OPEN_SOURCE -> {
+                    Text(
+                        text = "ABIR PLAYER is built using the following open-source libraries:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = secondaryText
+                    )
+                    OPEN_SOURCE_DEPENDENCIES.forEachIndexed { index, dep ->
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = "Contact",
-                                color = Color.White.copy(alpha = 0.78f),
-                                fontWeight = FontWeight.SemiBold
+                                text = dep.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White
+                            )
+                            Text(
+                                text = dep.license,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF00E5FF).copy(alpha = 0.88f)
                             )
                         }
-                    }
-                    TextButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("about_legal_dialog_close")
-                    ) {
-                        Text(
-                            text = "Close",
-                            color = Color(0xFF00E5FF),
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.3.sp
-                        )
+                        if (index != OPEN_SOURCE_DEPENDENCIES.lastIndex) {
+                            HorizontalDivider(
+                                thickness = 0.6.dp,
+                                color = Color.White.copy(alpha = 0.14f)
+                            )
+                        }
                     }
                 }
             }
@@ -235,7 +184,7 @@ private fun LegalParagraph(heading: String, body: String) {
         Text(
             text = body,
             style = MaterialTheme.typography.bodySmall,
-            color = Color.White.copy(alpha = 0.72f),
+            color = glassDialogSecondaryTextColor(isDark = true),
             lineHeight = 19.sp
         )
     }

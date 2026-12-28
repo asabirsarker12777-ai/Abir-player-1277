@@ -67,6 +67,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -93,7 +94,11 @@ import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.MorphingFavoriteIcon
 import com.example.ui.components.MorphingPlayPauseIcon
+import com.example.ui.components.MusicGlassDefaults
+import com.example.ui.components.MusicGlassSurface
 import com.example.ui.components.RealAudioVisualizerBars
+import com.example.ui.components.TrackGlassOverlayBackdrop
+import com.example.ui.components.musicGlass
 import com.example.ui.components.performTapVibration
 import com.example.ui.components.rememberReduceMotionEnabled
 import com.example.ui.components.tvFocusOutline
@@ -287,6 +292,34 @@ fun MusicPlayerSheet(
         label = "aumsHandleWidth"
     )
 
+    TrackGlassOverlayBackdrop()
+
+    val canBlurBackdrop = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && !reduceMotion
+    val sheetScrimBrush = remember(dynamicBg.gradientColors, canBlurBackdrop) {
+        val colors = dynamicBg.gradientColors
+        if (colors.size >= 3) {
+            if (canBlurBackdrop) {
+                Brush.verticalGradient(
+                    listOf(
+                        colors[0].copy(alpha = 0.50f),
+                        colors[1].copy(alpha = 0.62f),
+                        colors[2].copy(alpha = 0.72f)
+                    )
+                )
+            } else {
+                Brush.verticalGradient(
+                    listOf(
+                        colors[0].copy(alpha = 0.90f),
+                        colors[1].copy(alpha = 0.90f),
+                        colors[2].copy(alpha = 0.90f)
+                    )
+                )
+            }
+        } else {
+            dynamicBg.scrimBrush
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -298,7 +331,7 @@ fun MusicPlayerSheet(
             }
             .clip(RoundedCornerShape(sheetCornerRadius))
             .then(surfaceSharedModifier)
-            .background(dynamicBg.scrimBrush)
+            .background(sheetScrimBrush)
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
                     onDragEnd = {
@@ -384,12 +417,19 @@ fun MusicPlayerSheet(
                             .tvFocusOutline(cornerRadius = 999.dp)
                             .testTag("music_sheet_collapse")
                     ) {
-                        Icon(
-                            imageVector = AbirIcons.KeyboardArrowDown,
-                            contentDescription = "Collapse Player",
-                            tint = palette.textPrimary,
-                            modifier = Modifier.size(28.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .musicGlass(shape = CircleShape, isDark = palette.isDark),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = AbirIcons.KeyboardArrowDown,
+                                contentDescription = "Collapse Player",
+                                tint = palette.textPrimary,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
                     }
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -436,12 +476,19 @@ fun MusicPlayerSheet(
                                 .tvFocusOutline(cornerRadius = 999.dp)
                                 .testTag("music_sheet_info")
                         ) {
-                            Icon(
-                                imageVector = AbirIcons.Info,
-                                contentDescription = "Audio Information",
-                                tint = palette.textPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .musicGlass(shape = CircleShape, isDark = palette.isDark),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = AbirIcons.Info,
+                                    contentDescription = "Audio Information",
+                                    tint = palette.textPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                         IconButton(
                             onClick = {
@@ -453,12 +500,19 @@ fun MusicPlayerSheet(
                                 .tvFocusOutline(cornerRadius = 999.dp)
                                 .testTag("music_sheet_share")
                         ) {
-                            Icon(
-                                imageVector = AbirIcons.Share,
-                                contentDescription = "Share",
-                                tint = palette.textPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .musicGlass(shape = CircleShape, isDark = palette.isDark),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = AbirIcons.Share,
+                                    contentDescription = "Share",
+                                    tint = palette.textPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                         IconButton(
                             onClick = {
@@ -472,12 +526,25 @@ fun MusicPlayerSheet(
                                 .tvFocusOutline(cornerRadius = 999.dp)
                                 .testTag("music_sheet_favorite")
                         ) {
-                            MorphingFavoriteIcon(
-                                isFavorite = isFavorite,
-                                activeTint = palette.accent,
-                                inactiveTint = palette.textPrimary,
-                                size = 21.dp
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .musicGlass(
+                                        shape = CircleShape,
+                                        isDark = palette.isDark,
+                                        accentTint = if (isFavorite) palette.accent else null,
+                                        accentFillAlpha = if (isFavorite) MusicGlassDefaults.ACTIVE_ACCENT_FILL_ALPHA else 0f,
+                                        borderTint = if (isFavorite) palette.accent else null
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                MorphingFavoriteIcon(
+                                    isFavorite = isFavorite,
+                                    activeTint = palette.accent,
+                                    inactiveTint = palette.textPrimary,
+                                    size = 21.dp
+                                )
+                            }
                         }
                     }
                 }
@@ -500,9 +567,24 @@ fun MusicPlayerSheet(
                             translationX = artworkSwipeX.value
                         }
                         .then(artworkSharedModifier)
+                        .shadow(
+                            elevation = if (palette.isDark) 18.dp else 12.dp,
+                            shape = RoundedCornerShape(28.dp),
+                            ambientColor = Color.Black.copy(alpha = if (palette.isDark) 0.28f else 0.12f),
+                            spotColor = Color.Black.copy(alpha = if (palette.isDark) 0.24f else 0.10f)
+                        )
                         .clip(RoundedCornerShape(28.dp))
-                        .background(palette.glassSurface)
-                        .border(1.1.dp, artworkBorderColor, RoundedCornerShape(28.dp))
+                        .border(
+                            1.1.dp,
+                            Brush.linearGradient(
+                                listOf(
+                                    Color.White.copy(alpha = if (palette.isDark) 0.55f else 0.90f),
+                                    artworkBorderColor,
+                                    Color.White.copy(alpha = if (palette.isDark) 0.14f else 0.28f)
+                                )
+                            ),
+                            RoundedCornerShape(28.dp)
+                        )
                         .clickable {
                             performTapVibration(context, haptics)
                             coordinator.toggleFocusVisualMode()
@@ -675,9 +757,14 @@ fun MusicPlayerSheet(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            LiquidGlassCard(
-                cornerRadius = 24.dp,
-                modifier = Modifier.fillMaxWidth()
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .musicGlass(
+                        shape = RoundedCornerShape(28.dp),
+                        elevated = true,
+                        isDark = palette.isDark
+                    )
             ) {
                 Column(
                     modifier = Modifier
@@ -742,11 +829,24 @@ fun MusicPlayerSheet(
                                 .tvFocusOutline(cornerRadius = 999.dp)
                                 .testTag("music_sheet_shuffle")
                         ) {
-                            Icon(
-                                imageVector = AbirIcons.Shuffle,
-                                contentDescription = "Shuffle",
-                                tint = shuffleTint
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .musicGlass(
+                                        shape = CircleShape,
+                                        isDark = palette.isDark,
+                                        accentTint = if (state.shuffleEnabled) palette.accent else null,
+                                        accentFillAlpha = if (state.shuffleEnabled) MusicGlassDefaults.ACTIVE_ACCENT_FILL_ALPHA else 0f,
+                                        borderTint = if (state.shuffleEnabled) palette.accent else null
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = AbirIcons.Shuffle,
+                                    contentDescription = "Shuffle",
+                                    tint = shuffleTint
+                                )
+                            }
                         }
                         IconButton(
                             onClick = {
@@ -758,9 +858,8 @@ fun MusicPlayerSheet(
                             modifier = Modifier
                                 .size(52.dp)
                                 .aumsSpringPress(prevInteraction, reduceMotion)
+                                .musicGlass(shape = CircleShape, isDark = palette.isDark)
                                 .clip(CircleShape)
-                                .background(palette.glassSurfaceElevated)
-                                .border(1.dp, palette.divider, CircleShape)
                                 .tvFocusOutline(cornerRadius = 999.dp)
                                 .testTag("music_sheet_previous")
                         ) {
@@ -778,17 +877,24 @@ fun MusicPlayerSheet(
                             },
                             interactionSource = playInteraction,
                             modifier = Modifier
-                                .size(66.dp)
+                                .size(72.dp)
                                 .aumsSpringPress(playInteraction, reduceMotion, pressedScale = 0.89f)
                                 .then(playSharedModifier)
+                                .musicGlass(
+                                    shape = CircleShape,
+                                    elevated = true,
+                                    isDark = palette.isDark,
+                                    accentTint = palette.accent,
+                                    accentFillAlpha = MusicGlassDefaults.ACTIVE_ACCENT_FILL_ALPHA,
+                                    borderTint = palette.accent
+                                )
                                 .clip(CircleShape)
-                                .background(palette.accent)
                                 .tvFocusOutline(cornerRadius = 999.dp)
                                 .testTag("music_sheet_play_pause")
                         ) {
                             MorphingPlayPauseIcon(
                                 isPlaying = state.isPlaying,
-                                tint = palette.onAccent,
+                                tint = palette.textPrimary,
                                 size = 34.dp
                             )
                         }
@@ -803,9 +909,8 @@ fun MusicPlayerSheet(
                                 .size(52.dp)
                                 .aumsSpringPress(nextInteraction, reduceMotion)
                                 .then(nextSharedModifier)
+                                .musicGlass(shape = CircleShape, isDark = palette.isDark)
                                 .clip(CircleShape)
-                                .background(palette.glassSurfaceElevated)
-                                .border(1.dp, palette.divider, CircleShape)
                                 .tvFocusOutline(cornerRadius = 999.dp)
                                 .testTag("music_sheet_next")
                         ) {
@@ -828,15 +933,29 @@ fun MusicPlayerSheet(
                                 .tvFocusOutline(cornerRadius = 999.dp)
                                 .testTag("music_sheet_repeat")
                         ) {
-                            Icon(
-                                imageVector = if (state.repeatMode == RepeatModeOption.ONE) {
-                                    AbirIcons.RepeatOne
-                                } else {
-                                    AbirIcons.Repeat
-                                },
-                                contentDescription = "Repeat Mode",
-                                tint = repeatTint
-                            )
+                            val repeatActive = state.repeatMode != RepeatModeOption.OFF
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .musicGlass(
+                                        shape = CircleShape,
+                                        isDark = palette.isDark,
+                                        accentTint = if (repeatActive) palette.accent else null,
+                                        accentFillAlpha = if (repeatActive) MusicGlassDefaults.ACTIVE_ACCENT_FILL_ALPHA else 0f,
+                                        borderTint = if (repeatActive) palette.accent else null
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (state.repeatMode == RepeatModeOption.ONE) {
+                                        AbirIcons.RepeatOne
+                                    } else {
+                                        AbirIcons.Repeat
+                                    },
+                                    contentDescription = "Repeat Mode",
+                                    tint = repeatTint
+                                )
+                            }
                         }
                     }
 
@@ -932,281 +1051,218 @@ fun MusicPlayerSheet(
 
     if (showSpeedDialog) {
         val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
-        AlertDialog(
-            onDismissRequest = { showSpeedDialog = false },
-            containerColor = palette.secondaryBackground,
-            titleContentColor = palette.textPrimary,
-            textContentColor = palette.textSecondary,
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = AbirIcons.SpeedGauge,
-                        contentDescription = null,
-                        tint = palette.accent,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Playback Speed", fontWeight = FontWeight.ExtraBold)
-                }
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    speeds.chunked(3).forEach { rowSpeeds ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            rowSpeeds.forEach { spd ->
-                                val selected = abs(state.playbackSpeed - spd) < 0.02f
-                                Surface(
-                                    onClick = {
-                                        performTapVibration(context, haptics)
-                                        onChangeSpeed(spd)
-                                        showSpeedDialog = false
-                                    },
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = if (selected) palette.accent else palette.glassSurface,
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (selected) palette.accent else palette.divider
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .defaultMinSize(minHeight = 48.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = formatSpeedLabel(spd),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (selected) palette.onAccent else palette.textPrimary
-                                        )
-                                    }
-                                }
-                            }
-                            repeat(3 - rowSpeeds.size) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { showSpeedDialog = false }) {
-                    Text("Close", fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                }
+        com.example.ui.components.LiquidGlassDialogFrame(
+            title = "Playback Speed",
+            headerIcon = AbirIcons.SpeedGauge,
+            onDismiss = { showSpeedDialog = false },
+            bottomButtons = {
+                com.example.ui.components.GlassDialogPillButton(
+                    text = "Close",
+                    onClick = { showSpeedDialog = false }
+                )
             }
-        )
-    }
-
-    if (showQueueDialog) {
-        AlertDialog(
-            onDismissRequest = { showQueueDialog = false },
-            containerColor = palette.secondaryBackground,
-            titleContentColor = palette.textPrimary,
-            textContentColor = palette.textSecondary,
-            title = {
+        ) {
+            speeds.chunked(3).forEach { rowSpeeds ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = AbirIcons.QueueMusic,
-                            contentDescription = null,
-                            tint = palette.accent,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Up Next (${state.queue.size})", fontWeight = FontWeight.ExtraBold)
-                    }
-                }
-            },
-            text = {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 360.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    itemsIndexed(state.queue, key = { idx, item -> "${idx}_${item.uri}" }) { idx, qTrack ->
-                        val isCurrent = idx == state.currentIndex
+                    rowSpeeds.forEach { spd ->
+                        val selected = abs(state.playbackSpeed - spd) < 0.02f
+                        val pillShape = RoundedCornerShape(18.dp)
                         Surface(
                             onClick = {
                                 performTapVibration(context, haptics)
-                                onSelectQueueIndex(idx)
-                                showQueueDialog = false
+                                onChangeSpeed(spd)
+                                showSpeedDialog = false
                             },
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isCurrent) palette.accentContainer else palette.glassSurface,
+                            shape = pillShape,
+                            color = if (selected) palette.accent
+                            else if (palette.isDark) Color.White.copy(alpha = 0.12f)
+                            else Color.White.copy(alpha = 0.50f),
                             border = BorderStroke(
                                 1.dp,
-                                if (isCurrent) palette.accent.copy(alpha = 0.55f) else palette.divider
+                                if (selected) palette.accent
+                                else if (palette.isDark) Color.White.copy(alpha = 0.30f)
+                                else Color.White.copy(alpha = 0.88f)
                             ),
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 52.dp)
-                                .testTag("music_queue_item_$idx")
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                ArtworkThumbnail(
-                                    artworkUri = qTrack.artworkUri,
-                                    contentDescription = qTrack.title,
-                                    modifier = Modifier.size(40.dp),
-                                    cornerRadius = 10.dp,
-                                    decodeSizeDp = 40.dp
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = qTrack.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                        color = if (isCurrent) palette.accent else palette.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = qTrack.artist,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = palette.textSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                if (isCurrent) {
-                                    Icon(
-                                        imageVector = AbirIcons.GraphicEq,
-                                        contentDescription = "Playing",
-                                        tint = palette.accent,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                } else {
-                                    Text(
-                                        text = formatDuration(qTrack.durationMs),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = palette.textSecondary
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { showQueueDialog = false }) {
-                    Text("Close", fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                }
-            }
-        )
-    }
-
-    if (showEqualizerDialog && equalizerState.isSupported) {
-        AlertDialog(
-            onDismissRequest = { showEqualizerDialog = false },
-            containerColor = palette.secondaryBackground,
-            titleContentColor = palette.textPrimary,
-            textContentColor = palette.textSecondary,
-            title = {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = AbirIcons.Sliders,
-                            contentDescription = null,
-                            tint = palette.accent,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Equalizer", fontWeight = FontWeight.ExtraBold)
-                    }
-                    Switch(
-                        checked = equalizerState.isEnabled,
-                        onCheckedChange = { onSetEqualizerEnabled(it) },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = palette.onAccent,
-                            checkedTrackColor = palette.accent
-                        ),
-                        modifier = Modifier.testTag("music_eq_toggle")
-                    )
-                }
-            },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (equalizerState.presetNames.isNotEmpty()) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            itemsIndexed(equalizerState.presetNames) { idx, presetName ->
-                                LiquidGlassChip(
-                                    label = presetName,
-                                    selected = equalizerState.currentPreset == idx,
-                                    onClick = { onSelectEqualizerPreset(idx) }
-                                )
-                            }
-                        }
-                    }
-
-                    val minVal = equalizerState.minLevelMb.toFloat()
-                    val maxVal = equalizerState.maxLevelMb.toFloat().coerceAtLeast(minVal + 100f)
-                    equalizerState.bands.forEach { band ->
-                        val dbVal = band.levelMb / 100f
-                        val dbFormatted = if (dbVal >= 0f) {
-                            "+%.1f dB".format(dbVal)
-                        } else {
-                            "%.1f dB".format(dbVal)
-                        }
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
+                            Box(contentAlignment = Alignment.Center) {
                                 Text(
-                                    text = formatEqFreq(band.centerFreqHz),
+                                    text = formatSpeedLabel(spd),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
-                                    color = palette.textPrimary
-                                )
-                                Text(
-                                    text = dbFormatted,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (equalizerState.isEnabled) palette.accent else palette.textSecondary
+                                    color = if (selected) palette.onAccent else palette.textPrimary
                                 )
                             }
-                            Slider(
-                                value = band.levelMb.toFloat().coerceIn(minVal, maxVal),
-                                onValueChange = { nextLevel ->
-                                    onSetEqualizerBand(band.bandIndex, nextLevel.roundToInt())
-                                },
-                                valueRange = minVal..maxVal,
-                                enabled = equalizerState.isEnabled,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = palette.accent,
-                                    activeTrackColor = palette.accent,
-                                    inactiveTrackColor = palette.divider
-                                )
+                        }
+                    }
+                    repeat(3 - rowSpeeds.size) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+
+    if (showQueueDialog) {
+        com.example.ui.components.LiquidGlassDialogFrame(
+            title = "Up Next (${state.queue.size})",
+            headerIcon = AbirIcons.QueueMusic,
+            onDismiss = { showQueueDialog = false },
+            scrollable = false,
+            bottomButtons = {
+                com.example.ui.components.GlassDialogPillButton(
+                    text = "Close",
+                    onClick = { showQueueDialog = false }
+                )
+            }
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                itemsIndexed(state.queue, key = { idx, item -> "${idx}_${item.uri}" }) { idx, qTrack ->
+                    val isCurrent = idx == state.currentIndex
+                    com.example.ui.components.GlassDialogOptionRow(
+                        onClick = {
+                            performTapVibration(context, haptics)
+                            onSelectQueueIndex(idx)
+                            showQueueDialog = false
+                        },
+                        selected = isCurrent,
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 52.dp)
+                            .testTag("music_queue_item_$idx")
+                    ) {
+                        ArtworkThumbnail(
+                            artworkUri = qTrack.artworkUri,
+                            contentDescription = qTrack.title,
+                            modifier = Modifier.size(40.dp),
+                            cornerRadius = 10.dp,
+                            decodeSizeDp = 40.dp
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = qTrack.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                color = if (isCurrent) palette.accent else palette.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = qTrack.artist,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = com.example.ui.components.glassDialogSecondaryTextColor(palette.isDark),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (isCurrent) {
+                            Icon(
+                                imageVector = AbirIcons.GraphicEq,
+                                contentDescription = "Playing",
+                                tint = palette.accent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        } else {
+                            Text(
+                                text = formatDuration(qTrack.durationMs),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = com.example.ui.components.glassDialogSecondaryTextColor(palette.isDark)
                             )
                         }
                     }
                 }
+            }
+        }
+    }
+
+    if (showEqualizerDialog && equalizerState.isSupported) {
+        com.example.ui.components.LiquidGlassDialogFrame(
+            title = "Equalizer",
+            headerIcon = AbirIcons.Sliders,
+            onDismiss = { showEqualizerDialog = false },
+            headerTrailing = {
+                Switch(
+                    checked = equalizerState.isEnabled,
+                    onCheckedChange = { onSetEqualizerEnabled(it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = palette.onAccent,
+                        checkedTrackColor = palette.accent
+                    ),
+                    modifier = Modifier.testTag("music_eq_toggle")
+                )
             },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { showEqualizerDialog = false }) {
-                    Text("Done", fontWeight = FontWeight.Bold, color = palette.accent)
+            bottomButtons = {
+                com.example.ui.components.GlassDialogPillButton(
+                    text = "Done",
+                    primary = true,
+                    onClick = { showEqualizerDialog = false }
+                )
+            }
+        ) {
+            if (equalizerState.presetNames.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    itemsIndexed(equalizerState.presetNames) { idx, presetName ->
+                        LiquidGlassChip(
+                            label = presetName,
+                            selected = equalizerState.currentPreset == idx,
+                            onClick = { onSelectEqualizerPreset(idx) }
+                        )
+                    }
                 }
             }
-        )
+
+            val minVal = equalizerState.minLevelMb.toFloat()
+            val maxVal = equalizerState.maxLevelMb.toFloat().coerceAtLeast(minVal + 100f)
+            equalizerState.bands.forEach { band ->
+                val dbVal = band.levelMb / 100f
+                val dbFormatted = if (dbVal >= 0f) {
+                    "+%.1f dB".format(dbVal)
+                } else {
+                    "%.1f dB".format(dbVal)
+                }
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = formatEqFreq(band.centerFreqHz),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.textPrimary
+                        )
+                        Text(
+                            text = dbFormatted,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (equalizerState.isEnabled) palette.accent else com.example.ui.components.glassDialogSecondaryTextColor(palette.isDark)
+                        )
+                    }
+                    Slider(
+                        value = band.levelMb.toFloat().coerceIn(minVal, maxVal),
+                        onValueChange = { nextLevel ->
+                            onSetEqualizerBand(band.bandIndex, nextLevel.roundToInt())
+                        },
+                        valueRange = minVal..maxVal,
+                        enabled = equalizerState.isEnabled,
+                        colors = SliderDefaults.colors(
+                            thumbColor = palette.accent,
+                            activeTrackColor = palette.accent,
+                            inactiveTrackColor = palette.divider
+                        )
+                    )
+                }
+            }
+        }
     }
 
     if (showTrackInfo) {
@@ -1220,67 +1276,53 @@ fun MusicPlayerSheet(
             "Size" to formatFileSize(track.sizeBytes).ifBlank { "Stream / Unknown" },
             "Folder" to track.folderName.ifBlank { "Device" }
         )
-        AlertDialog(
-            onDismissRequest = { showTrackInfo = false },
-            containerColor = palette.secondaryBackground,
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = AbirIcons.Info,
-                        contentDescription = null,
-                        tint = palette.accent,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Audio Information", fontWeight = FontWeight.ExtraBold)
-                }
-            },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+        com.example.ui.components.LiquidGlassDialogFrame(
+            title = "Audio Information",
+            headerIcon = AbirIcons.Info,
+            onDismiss = { showTrackInfo = false },
+            bottomButtons = {
+                com.example.ui.components.GlassDialogPillButton(
+                    text = "Close",
+                    onClick = { showTrackInfo = false }
+                )
+            }
+        ) {
+            infoRows.forEach { (label, value) ->
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = if (palette.isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.70f),
+                    border = BorderStroke(
+                        0.95.dp,
+                        if (palette.isDark) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.90f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    infoRows.forEach { (label, value) ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = palette.glassSurface,
-                            border = BorderStroke(1.dp, palette.divider),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.textSecondary
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    text = value,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.End,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = com.example.ui.components.glassDialogSecondaryTextColor(palette.isDark)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = value,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { showTrackInfo = false }) {
-                    Text("Close", fontWeight = FontWeight.Bold)
-                }
             }
-        )
+        }
     }
 }
 
@@ -1293,21 +1335,21 @@ private fun PlayerToolPill(
     onClick: () -> Unit
 ) {
     val palette = LocalAbirPalette.current
-    Surface(
+    val pillShape = RoundedCornerShape(50)
+    MusicGlassSurface(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = if (active) palette.accentContainer else palette.glassSurfaceElevated,
-        border = BorderStroke(
-            1.dp,
-            if (active) palette.accent else palette.divider
-        ),
+        shape = pillShape,
+        elevated = false,
+        accentTint = if (active) palette.accent else null,
+        accentFillAlpha = if (active) MusicGlassDefaults.ACTIVE_ACCENT_FILL_ALPHA else 0f,
+        borderTint = if (active) palette.accent else null,
         modifier = Modifier
             .defaultMinSize(minHeight = 48.dp)
-            .tvFocusOutline(cornerRadius = 14.dp)
+            .tvFocusOutline(cornerRadius = 24.dp)
             .testTag(testTag)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {

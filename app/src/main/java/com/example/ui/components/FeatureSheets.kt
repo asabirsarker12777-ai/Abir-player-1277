@@ -59,161 +59,105 @@ fun SleepTimerDialog(
     val palette = LocalAbirPalette.current
     val presets = listOf(10, 15, 30, 45, 60)
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(28.dp),
-        containerColor = palette.glassSurfaceElevated,
-        titleContentColor = palette.textPrimary,
-        textContentColor = palette.textSecondary,
-        title = {
-            EnableNativeDialogBlur(blurRadiusDp = 12.dp)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = AbirIcons.Timer,
-                    contentDescription = null,
-                    tint = palette.accent,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Sleep Timer",
-                    fontWeight = FontWeight.ExtraBold,
-                    color = palette.textPrimary
-                )
-            }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (state.isActive) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = palette.accentContainer,
-                        border = BorderStroke(1.dp, palette.accent),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .accentGlowHalo(palette.accentGlow, cornerRadius = 14.dp, spread = 4.dp)
-                    ) {
-                        Text(
-                            text = if (state.stopAtEndOfTrack) {
-                                "Active: End of Track"
-                            } else {
-                                "Remaining: ${formatDuration(state.remainingMs)}"
-                            },
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.accent,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
-                        )
-                    }
-                }
-
-                presets.forEach { mins ->
-                    val interaction = remember { MutableInteractionSource() }
-                    Surface(
-                        onClick = {
-                            onSelectMinutes(mins)
-                            onDismiss()
-                        },
-                        interactionSource = interaction,
-                        shape = RoundedCornerShape(16.dp),
-                        color = palette.glassSurface,
-                        border = BorderStroke(0.95.dp, palette.glassHighlight),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .springPressScale(interaction, pressedScale = 0.97f)
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("sleep_timer_${mins}m")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = AbirIcons.Timer,
-                                contentDescription = null,
-                                tint = palette.accent,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = "$mins Minutes",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.textPrimary
-                            )
-                        }
-                    }
-                }
-
-                val eotInteraction = remember { MutableInteractionSource() }
-                Surface(
-                    onClick = {
-                        onSelectEndOfTrack()
-                        onDismiss()
-                    },
-                    interactionSource = eotInteraction,
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (state.stopAtEndOfTrack) palette.accentContainer else palette.glassSurface,
-                    border = BorderStroke(
-                        1.dp,
-                        if (state.stopAtEndOfTrack) palette.accent else palette.glassHighlight
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .accentGlowHalo(
-                            glowColor = palette.accentGlow,
-                            enabled = state.stopAtEndOfTrack,
-                            cornerRadius = 16.dp,
-                            spread = 4.dp
-                        )
-                        .springPressScale(eotInteraction, pressedScale = 0.97f)
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("sleep_timer_end_of_track")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = AbirIcons.MusicNote,
-                            contentDescription = null,
-                            tint = palette.accent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "End of Track",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.textPrimary
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
+    LiquidGlassDialogFrame(
+        title = "Sleep Timer",
+        headerIcon = AbirIcons.Timer,
+        onDismiss = onDismiss,
+        bottomButtons = {
+            GlassDialogPillButton(
+                text = "Close",
+                onClick = onDismiss
+            )
             if (state.isActive) {
-                Button(
+                GlassDialogPillButton(
+                    text = "Turn Off",
+                    primary = true,
                     onClick = {
                         onCancelTimer()
                         onDismiss()
                     },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = palette.accent,
-                        contentColor = palette.onAccent
-                    ),
                     modifier = Modifier.testTag("sleep_timer_cancel")
-                ) {
-                    Text("Turn Off", fontWeight = FontWeight.Bold)
-                }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close", fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                )
             }
         }
-    )
+    ) {
+        if (state.isActive) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = palette.accentContainer,
+                border = BorderStroke(1.dp, palette.accent),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .accentGlowHalo(palette.accentGlow, cornerRadius = 16.dp, spread = 4.dp)
+            ) {
+                Text(
+                    text = if (state.stopAtEndOfTrack) {
+                        "Active: End of Track"
+                    } else {
+                        "Remaining: ${formatDuration(state.remainingMs)}"
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.accent,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                )
+            }
+        }
+
+        presets.forEach { mins ->
+            GlassDialogOptionRow(
+                onClick = {
+                    onSelectMinutes(mins)
+                    onDismiss()
+                },
+                modifier = Modifier.testTag("sleep_timer_${mins}m")
+            ) {
+                Icon(
+                    imageVector = AbirIcons.Timer,
+                    contentDescription = null,
+                    tint = palette.accent,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "$mins Minutes",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary
+                )
+            }
+        }
+
+        GlassDialogOptionRow(
+            selected = state.stopAtEndOfTrack,
+            onClick = {
+                onSelectEndOfTrack()
+                onDismiss()
+            },
+            modifier = Modifier
+                .accentGlowHalo(
+                    glowColor = palette.accentGlow,
+                    enabled = state.stopAtEndOfTrack,
+                    cornerRadius = 18.dp,
+                    spread = 4.dp
+                )
+                .testTag("sleep_timer_end_of_track")
+        ) {
+            Icon(
+                imageVector = AbirIcons.MusicNote,
+                contentDescription = null,
+                tint = palette.accent,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = "End of Track",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = palette.textPrimary
+            )
+        }
+    }
 }
 
 @Composable
@@ -226,114 +170,80 @@ fun AudioOutputDialog(
 ) {
     val palette = LocalAbirPalette.current
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(28.dp),
-        containerColor = palette.glassSurfaceElevated,
-        titleContentColor = palette.textPrimary,
-        textContentColor = palette.textSecondary,
-        title = {
-            EnableNativeDialogBlur(blurRadiusDp = 12.dp)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+    LiquidGlassDialogFrame(
+        title = "Audio Output",
+        headerIcon = AbirIcons.Headphones,
+        headerTrailing = {
+            IconButton(
+                onClick = onRefresh,
+                modifier = Modifier.size(48.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = AbirIcons.Refresh,
+                    contentDescription = "Refresh Audio Outputs",
+                    tint = palette.accent
+                )
+            }
+        },
+        onDismiss = onDismiss,
+        bottomButtons = {
+            GlassDialogPillButton(
+                text = "Close",
+                onClick = onDismiss
+            )
+        }
+    ) {
+        devices.forEach { device ->
+            val isSelected = (device.type == AudioOutputType.AUTO && selectedDeviceId == null) ||
+                (device.id > 0 && device.id == selectedDeviceId)
+            val icon = when (device.type) {
+                AudioOutputType.SPEAKER -> AbirIcons.Speaker
+                AudioOutputType.BLUETOOTH -> AbirIcons.Bluetooth
+                AudioOutputType.WIRED -> AbirIcons.Headphones
+                AudioOutputType.AUTO -> AbirIcons.VolumeUp
+            }
+            GlassDialogOptionRow(
+                selected = isSelected,
+                onClick = {
+                    onSelectDevice(device)
+                    onDismiss()
+                },
+                modifier = Modifier
+                    .accentGlowHalo(
+                        glowColor = palette.accentGlow,
+                        enabled = isSelected,
+                        cornerRadius = 18.dp,
+                        spread = 4.dp
+                    )
+                    .testTag("audio_output_${device.type.name.lowercase()}")
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = device.name,
+                    tint = palette.accent,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = device.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isSelected) palette.accent else palette.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (isSelected) {
                     Icon(
-                        imageVector = AbirIcons.Headphones,
-                        contentDescription = null,
+                        imageVector = AbirIcons.Check,
+                        contentDescription = "Selected",
                         tint = palette.accent,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Audio Output", fontWeight = FontWeight.ExtraBold, color = palette.textPrimary)
-                }
-                IconButton(onClick = onRefresh) {
-                    Icon(
-                        imageVector = AbirIcons.Refresh,
-                        contentDescription = "Refresh Audio Outputs",
-                        tint = palette.accent
+                        modifier = Modifier.size(18.dp)
                     )
                 }
-            }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                devices.forEach { device ->
-                    val isSelected = (device.type == AudioOutputType.AUTO && selectedDeviceId == null) ||
-                        (device.id > 0 && device.id == selectedDeviceId)
-                    val icon = when (device.type) {
-                        AudioOutputType.SPEAKER -> AbirIcons.Speaker
-                        AudioOutputType.BLUETOOTH -> AbirIcons.Bluetooth
-                        AudioOutputType.WIRED -> AbirIcons.Headphones
-                        AudioOutputType.AUTO -> AbirIcons.VolumeUp
-                    }
-                    val interaction = remember { MutableInteractionSource() }
-                    Surface(
-                        onClick = {
-                            onSelectDevice(device)
-                            onDismiss()
-                        },
-                        interactionSource = interaction,
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (isSelected) palette.accentContainer else palette.glassSurface,
-                        border = BorderStroke(
-                            1.dp,
-                            if (isSelected) palette.accent else palette.glassHighlight
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .accentGlowHalo(
-                                glowColor = palette.accentGlow,
-                                enabled = isSelected,
-                                cornerRadius = 16.dp,
-                                spread = 4.dp
-                            )
-                            .springPressScale(interaction, pressedScale = 0.97f)
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("audio_output_${device.type.name.lowercase()}")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = device.name,
-                                tint = palette.accent,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = device.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isSelected) palette.accent else palette.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (isSelected) {
-                                Icon(
-                                    imageVector = AbirIcons.Check,
-                                    contentDescription = "Selected",
-                                    tint = palette.accent,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close", fontWeight = FontWeight.Bold, color = palette.textPrimary)
             }
         }
-    )
+    }
 }
 
 @Composable
@@ -395,13 +305,16 @@ fun SortSelectorBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
                 modifier = Modifier
-                    .clip(dirShape)
-                    .background(palette.accentContainer)
-                    .border(
-                        width = 1.dp,
-                        color = palette.accent.copy(alpha = 0.45f),
-                        shape = dirShape
+                    .abirGlass(
+                        shape = dirShape,
+                        strength = AbirGlassStrength.Normal,
+                        isDark = palette.isDark,
+                        accentTint = palette.accent,
+                        accentFillAlpha = AbirGlassDefaults.ACTIVE_ACCENT_FILL_ALPHA,
+                        borderTint = palette.accent,
+                        borderBrighter = true
                     )
+                    .clip(dirShape)
                     .padding(horizontal = 10.dp, vertical = 6.dp)
             ) {
                 Icon(

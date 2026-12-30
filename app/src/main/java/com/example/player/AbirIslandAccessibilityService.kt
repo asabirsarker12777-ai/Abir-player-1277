@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Minimal AccessibilityService used ONLY as a host window to draw the existing Dynamic Island
@@ -30,51 +31,88 @@ class AbirIslandAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        activeInstanceRef = WeakReference(this)
-        _isConnectedFlow.value = true
-        runCatching { IslandSetupPrompter.cancelDisconnectNotification(this) }
+        IslandDiagnostics.logIslandEvent(this, "A11y", "onServiceConnected")
+        handleConnect()
+    }
 
-        val wm = runCatching {
-            getSystemService(Context.WINDOW_SERVICE) as? WindowManager
-        }.getOrNull()
-        if (wm != null) {
-            runCatching { onConnectedListener?.invoke(wm) }
-        }
+    override fun onRebind(intent: Intent?) {
+        super.onRebind(intent)
+        IslandDiagnostics.logIslandEvent(this, "A11y", "onRebind")
+        handleConnect()
+    }
 
-        serviceScope.launch {
-            val enabled = runCatching {
-                UserPreferencesRepository(this@AbirIslandAccessibilityService)
-                    .settingsFlow
-                    .first()
-                    .dynamicIslandEnabled
-            }.getOrDefault(false)
-            if (enabled && _isConnectedFlow.value) {
-                DynamicIslandService.startOrSync(this@AbirIslandAccessibilityService)
+    private fun handleConnect() {
+        runCatching {
+            activeInstanceRef = WeakReference(this)
+            _isConnectedFlow.value = true
+            runCatching { IslandSetupPrompter.cancelDisconnectNotification(this) }
+
+            val wm = runCatching {
+                getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+            }.getOrNull()
+            if (wm != null) {
+                runCatching { onConnectedListener?.invoke(wm) }
+            }
+
+            serviceScope.launch {
+                val settings = runCatching {
+                    withContext(Dispatchers.IO) {
+                        UserPreferencesRepository(this@AbirIslandAccessibilityService)
+                            .settingsFlow
+                            .first()
+                    }
+                }.getOrNull() ?: return@launch
+                if (activeInstanceRef?.get() === this@AbirIslandAccessibilityService && _isConnectedFlow.value) {
+                    runCatching { IslandKeepAliveService.sync(this@AbirIslandAccessibilityService, settings) }
+                    if (settings.dynamicIslandEnabled) {
+                        DynamicIslandService.startOrSync(this@AbirIslandAccessibilityService)
+                    }
+                }
             }
         }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
 
-    override fun onInterrupt() = Unit
+    override fun onInterrupt() {
+        IslandDiagnostics.logIslandEvent(this, "A11y", "onInterrupt")
+    }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        IslandDiagnostics.logIslandEvent(this, "A11y", "onUnbind")
         handleDisconnect()
-        return super.onUnbind(intent)
+        // Return true so the system can deliver onRebind() instead of leaving the service disconnected.
+        return true
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        IslandDiagnostics.logIslandEvent(this, "A11y", "onTaskRemoved")
+        super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        IslandDiagnostics.logIslandEvent(this, "A11y", "onTrimMemory", "level=$level")
+        super.onTrimMemory(level)
     }
 
     override fun onDestroy() {
+        IslandDiagnostics.logIslandEvent(this, "A11y", "onDestroy")
         handleDisconnect()
-        serviceScope.cancel()
+        runCatching { serviceScope.cancel() }
         super.onDestroy()
     }
 
     private fun handleDisconnect() {
-        val wasConnected = _isConnectedFlow.value || activeInstanceRef?.get() != null
-        if (wasConnected) {
-            runCatching { onBeforeDisconnectListener?.invoke() }
-            activeInstanceRef = null
-            _isConnectedFlow.value = false
+        runCatching {
+            val current = activeInstanceRef?.get()
+            if (current === this || current == null) {
+                val wasConnected = _isConnectedFlow.value || current != null
+                if (wasConnected) {
+                    runCatching { onBeforeDisconnectListener?.invoke() }
+                    activeInstanceRef = null
+                    _isConnectedFlow.value = false
+                }
+            }
         }
     }
 
@@ -90,6 +128,9 @@ class AbirIslandAccessibilityService : AccessibilityService() {
 
         @Volatile
         var onBeforeDisconnectListener: (() -> Unit)? = null
+
+        fun getActiveInstance(): AbirIslandAccessibilityService? =
+            activeInstanceRef?.get()
 
         fun getActiveWindowManager(): WindowManager? =
             runCatching {

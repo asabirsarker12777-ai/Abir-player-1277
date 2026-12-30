@@ -72,7 +72,8 @@ data class PlayerSettings(
     val dynamicIslandMode: DynamicIslandMode = DynamicIslandMode.SHOW_WHILE_PLAYING,
     val dynamicIslandSizePercent: Int = 100,
     val dynamicIslandTopOffsetDp: Int = 8,
-    val dynamicIslandHideInLandscape: Boolean = true
+    val dynamicIslandHideInLandscape: Boolean = true,
+    val dynamicIslandKeepAliveEnabled: Boolean = true
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -130,6 +131,7 @@ class UserPreferencesRepository(private val context: Context) {
         val DYNAMIC_ISLAND_SIZE_PERCENT = intPreferencesKey("dynamic_island_size_percent")
         val DYNAMIC_ISLAND_TOP_OFFSET_DP = intPreferencesKey("dynamic_island_top_offset_dp")
         val DYNAMIC_ISLAND_HIDE_IN_LANDSCAPE = booleanPreferencesKey("dynamic_island_hide_in_landscape")
+        val DYNAMIC_ISLAND_KEEP_ALIVE_ENABLED = booleanPreferencesKey("dynamic_island_keep_alive_enabled")
     }
 
     val settingsFlow: Flow<PlayerSettings> = context.dataStore.data.map { prefs ->
@@ -232,7 +234,8 @@ class UserPreferencesRepository(private val context: Context) {
             }.getOrDefault(DynamicIslandMode.SHOW_WHILE_PLAYING),
             dynamicIslandSizePercent = (prefs[Keys.DYNAMIC_ISLAND_SIZE_PERCENT] ?: 100).coerceIn(80, 140),
             dynamicIslandTopOffsetDp = (prefs[Keys.DYNAMIC_ISLAND_TOP_OFFSET_DP] ?: 8).coerceIn(-10, 40),
-            dynamicIslandHideInLandscape = prefs[Keys.DYNAMIC_ISLAND_HIDE_IN_LANDSCAPE] ?: true
+            dynamicIslandHideInLandscape = prefs[Keys.DYNAMIC_ISLAND_HIDE_IN_LANDSCAPE] ?: true,
+            dynamicIslandKeepAliveEnabled = prefs[Keys.DYNAMIC_ISLAND_KEEP_ALIVE_ENABLED] ?: true
         )
     }
 
@@ -479,5 +482,9 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setDynamicIslandHideInLandscape(hide: Boolean) {
         context.dataStore.edit { it[Keys.DYNAMIC_ISLAND_HIDE_IN_LANDSCAPE] = hide }
+    }
+
+    suspend fun setDynamicIslandKeepAliveEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.DYNAMIC_ISLAND_KEEP_ALIVE_ENABLED] = enabled }
     }
 }

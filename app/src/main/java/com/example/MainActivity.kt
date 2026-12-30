@@ -1341,6 +1341,7 @@ private fun AbirPlayerRoot(
                                     onChangeDynamicIslandSizePercent = { viewModel.setDynamicIslandSizePercent(it) },
                                     onChangeDynamicIslandTopOffsetDp = { viewModel.setDynamicIslandTopOffsetDp(it) },
                                     onToggleDynamicIslandHideInLandscape = { viewModel.setDynamicIslandHideInLandscape(it) },
+                                    onToggleDynamicIslandKeepAlive = { viewModel.setDynamicIslandKeepAliveEnabled(it) },
                                     onOpenIslandGuide = {
                                         navController.navigate(IslandGuideRoute) {
                                             launchSingleTop = true

@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.graphics.Color as AndroidColor
 import androidx.activity.compose.BackHandler
+import com.example.ui.components.IslandDiagnosticsDialog
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -169,6 +170,7 @@ fun SettingsScreen(
     onChangeDynamicIslandSizePercent: (Int) -> Unit = {},
     onChangeDynamicIslandTopOffsetDp: (Int) -> Unit = {},
     onToggleDynamicIslandHideInLandscape: (Boolean) -> Unit = {},
+    onToggleDynamicIslandKeepAlive: (Boolean) -> Unit = {},
     onOpenIslandGuide: () -> Unit = {},
     onResetIslandPrompts: () -> Unit = {},
     onCheckForUpdates: (String) -> Unit = {},
@@ -391,6 +393,7 @@ fun SettingsScreen(
                     onChangeDynamicIslandSizePercent = onChangeDynamicIslandSizePercent,
                     onChangeDynamicIslandTopOffsetDp = onChangeDynamicIslandTopOffsetDp,
                     onToggleDynamicIslandHideInLandscape = onToggleDynamicIslandHideInLandscape,
+                    onToggleDynamicIslandKeepAlive = onToggleDynamicIslandKeepAlive,
                     onOpenIslandGuide = onOpenIslandGuide,
                     onResetIslandPrompts = onResetIslandPrompts
                 )
@@ -464,6 +467,7 @@ private fun SettingsRootContent(
     onChangeDynamicIslandSizePercent: (Int) -> Unit,
     onChangeDynamicIslandTopOffsetDp: (Int) -> Unit,
     onToggleDynamicIslandHideInLandscape: (Boolean) -> Unit,
+    onToggleDynamicIslandKeepAlive: (Boolean) -> Unit,
     onOpenIslandGuide: () -> Unit,
     onResetIslandPrompts: () -> Unit
 ) {
@@ -472,6 +476,7 @@ private fun SettingsRootContent(
     val haptics = LocalHapticFeedback.current
     val (listState, boundaryNestedScroll) = rememberBoundaryVibrationState()
     var showOverlayPermissionDialog by remember { mutableStateOf(false) }
+    var showDiagnosticsDialog by remember { mutableStateOf(false) }
     var awaitingOverlayGrant by remember { mutableStateOf(false) }
     val isA11yConnected by AbirIslandAccessibilityService.isConnectedFlow.collectAsStateWithLifecycle()
     var isA11yEnabledInSettings by remember {
@@ -483,6 +488,12 @@ private fun SettingsRootContent(
         else -> "Basic mode (below status bar)"
     }
     val isIslandStopped = isA11yEnabledInSettings && !isA11yConnected
+    var lastExitReasonHuman by remember { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(isA11yConnected, isA11yEnabledInSettings) {
+        lastExitReasonHuman = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.example.player.IslandDiagnostics.readMostRecentExitReasonHuman(context)
+        }
+    }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.DisposableEffect(lifecycleOwner, awaitingOverlayGrant) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -635,6 +646,15 @@ private fun SettingsRootContent(
                                     else -> palette.textSecondary
                                 }
                             )
+                            if (!lastExitReasonHuman.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = lastExitReasonHuman.orEmpty(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.textSecondary,
+                                    modifier = Modifier.testTag("dynamic_island_last_exit_human")
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Icon(
@@ -657,6 +677,13 @@ private fun SettingsRootContent(
                         title = "Ask me again",
                         subtitle = "Clear snooze and setup reminder preference",
                         onClick = onResetIslandPrompts
+                    )
+                    SettingsRowDivider()
+                    SettingsMenuRow(
+                        icon = AbirIcons.InfoOutline,
+                        title = "Diagnostics",
+                        subtitle = "Exit reasons, last crash & service log",
+                        onClick = { showDiagnosticsDialog = true }
                     )
                     SettingsRowDivider()
                     Column(
@@ -767,6 +794,14 @@ private fun SettingsRootContent(
                         subtitle = "Automatically hide when rotating to landscape",
                         checked = settings.dynamicIslandHideInLandscape,
                         onCheckedChange = onToggleDynamicIslandHideInLandscape
+                    )
+                    SettingsRowDivider()
+                    SettingsVideoSwitchRow(
+                        icon = AbirIcons.Security,
+                        title = "Keep running in background (recommended on Realme, Oppo, Xiaomi, Vivo)",
+                        subtitle = "Shows a small silent notification so the phone won't stop Dynamic Island.",
+                        checked = settings.dynamicIslandKeepAliveEnabled,
+                        onCheckedChange = onToggleDynamicIslandKeepAlive
                     )
                 }
             }
@@ -886,6 +921,10 @@ private fun SettingsRootContent(
 
             item { Spacer(modifier = Modifier.height(18.dp)) }
         }
+    }
+
+    if (showDiagnosticsDialog) {
+        IslandDiagnosticsDialog(onDismiss = { showDiagnosticsDialog = false })
     }
 
     if (showOverlayPermissionDialog) {

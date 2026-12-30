@@ -18,6 +18,8 @@ import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.MediaRepository
 import com.example.data.update.UpdateCheckScheduler
 import com.example.data.update.UpdateNotificationHelper
+import com.example.player.IslandDiagnostics
+import com.example.player.IslandKeepAliveService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -35,6 +37,10 @@ class AbirPlayerApp : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        IslandDiagnostics.installCrashHandler(this)
+        appScope.launch {
+            IslandDiagnostics.recordProcessExitReasons(this@AbirPlayerApp)
+        }
         val database = AbirDatabase.getInstance(this)
         val scanner = MediaStoreScanner(this)
         val prefs = UserPreferencesRepository(this)
@@ -49,6 +55,7 @@ class AbirPlayerApp : Application(), ImageLoaderFactory {
         appScope.launch {
             val initialSettings = prefs.settingsFlow.first()
             UpdateCheckScheduler.syncSchedule(this@AbirPlayerApp, initialSettings.autoCheckUpdates)
+            IslandKeepAliveService.sync(this@AbirPlayerApp, initialSettings)
         }
         appScope.launch {
             repository.completedAudioEvents.collectLatest {

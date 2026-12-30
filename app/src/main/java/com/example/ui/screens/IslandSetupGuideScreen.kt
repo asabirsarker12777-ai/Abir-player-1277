@@ -62,16 +62,22 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.clickable
 import com.example.player.AbirIslandAccessibilityService
 import com.example.player.DynamicIslandService
+import com.example.player.IslandDiagnostics
 import com.example.player.IslandSetupPrompter
 import com.example.ui.components.AbirIcons
+import com.example.ui.components.IslandDiagnosticsDialog
 import com.example.ui.theme.LocalAbirPalette
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import java.util.Locale
 
 private val ActiveGreen = Color(0xFF22C55E)
-private const val STOPPED_WARNING_THRESHOLD_MS = 10_000L
+private val WarningAmber = Color(0xFFF59E0B)
 private const val RECHECK_INTERVAL_MS = 3_000L
 
 @Composable
@@ -98,23 +104,22 @@ fun IslandSetupGuideScreen(
     // Track how long the service has been enabled-but-disconnected while the guide screen is visible
     var disconnectedSinceMs by remember { mutableLongStateOf(0L) }
     var showStoppedWarning by remember { mutableStateOf(false) }
+    var showDiagnosticsDialog by remember { mutableStateOf(false) }
+    var lastExitHint by remember { mutableStateOf<String?>(null) }
+    var lastExitHuman by remember { mutableStateOf<String?>(null) }
 
     val isActive = isConnected
+    val isStopped = isEnabledInSettings && !isConnected
     val isAndroid13OrHigher = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    val isColorOsDevice = remember {
+        val m = Build.MANUFACTURER.lowercase(Locale.ROOT)
+        m.contains("realme") || m.contains("oppo") || m.contains("oneplus")
+    }
 
     fun refreshSystemChecks() {
         isEnabledInSettings = AbirIslandAccessibilityService.isEnabledInSettings(context)
         isIgnoringBatteryOpt = isIgnoringBatteryOptimizations(context)
-        if (isConnected || !isEnabledInSettings) {
-            disconnectedSinceMs = 0L
-            showStoppedWarning = false
-        } else {
-            val now = SystemClock.elapsedRealtime()
-            if (disconnectedSinceMs == 0L) {
-                disconnectedSinceMs = now
-            }
-            showStoppedWarning = (now - disconnectedSinceMs) > STOPPED_WARNING_THRESHOLD_MS
-        }
+        showStoppedWarning = isEnabledInSettings && !isConnected
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -127,16 +132,26 @@ fun IslandSetupGuideScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(isConnected) {
+    LaunchedEffect(isConnected, isEnabledInSettings) {
+        lastExitHuman = withContext(Dispatchers.IO) {
+            IslandDiagnostics.readMostRecentExitReasonHuman(context)
+        }
         if (isConnected) {
             disconnectedSinceMs = 0L
             showStoppedWarning = false
             IslandSetupPrompter.cancelDisconnectNotification(context)
             IslandSetupPrompter.cancelNotification(context)
+        } else {
+            showStoppedWarning = isEnabledInSettings
+            if (isEnabledInSettings) {
+                lastExitHint = withContext(Dispatchers.IO) {
+                    IslandDiagnostics.readMostRecentExitReasonHint(context)
+                }
+            }
         }
     }
 
-    // Re-check every 3 seconds while the guide screen is open so stopped warning only appears after >10s
+    // Re-check every 3 seconds while the guide screen is open so status stays current
     LaunchedEffect(lifecycleOwner) {
         while (true) {
             if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
@@ -208,12 +223,22 @@ fun IslandSetupGuideScreen(
             ) {
                 // Live status chip
                 item {
+                    val statusColor = when {
+                        isActive -> ActiveGreen
+                        isStopped -> WarningAmber
+                        else -> Color.Gray
+                    }
+                    val statusLabel = when {
+                        isActive -> "Active"
+                        isStopped -> "Stopped — Not working"
+                        else -> "Not enabled"
+                    }
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = if (isActive) ActiveGreen.copy(alpha = 0.16f) else Color.Gray.copy(alpha = 0.18f),
+                        color = statusColor.copy(alpha = 0.16f),
                         border = BorderStroke(
                             1.dp,
-                            if (isActive) ActiveGreen.copy(alpha = 0.55f) else Color.Gray.copy(alpha = 0.40f)
+                            statusColor.copy(alpha = if (isActive || isStopped) 0.55f else 0.40f)
                         ),
                         modifier = Modifier.testTag("island_guide_status_chip")
                     ) {
@@ -226,25 +251,36 @@ fun IslandSetupGuideScreen(
                                 modifier = Modifier
                                     .size(10.dp)
                                     .clip(CircleShape)
-                                    .background(if (isActive) ActiveGreen else Color.Gray)
+                                    .background(statusColor)
                             )
                             Text(
-                                text = if (isActive) "Active" else "Not enabled",
+                                text = statusLabel,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isActive) ActiveGreen else palette.textSecondary
+                                color = if (isActive || isStopped) statusColor else palette.textSecondary
                             )
                         }
                     }
+                    if (!lastExitHuman.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = lastExitHuman.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.textSecondary,
+                            modifier = Modifier
+                                .padding(horizontal = 4.dp)
+                                .testTag("island_guide_last_exit_human")
+                        )
+                    }
                 }
 
-                // False/early warning fix: show only when enabled in Settings but NOT connected for >10s
-                if (showStoppedWarning && isEnabledInSettings && !isConnected) {
+                // Show immediately when enabled in Settings but Android/OEM stopped or failed to bind the service
+                if (showStoppedWarning && isStopped) {
                     item {
                         Surface(
                             shape = RoundedCornerShape(20.dp),
                             color = palette.glassSurfaceElevated,
-                            border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.55f)),
+                            border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.55f)),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("island_guide_stopped_warning_card")
@@ -254,16 +290,79 @@ fun IslandSetupGuideScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = "Service stopped by battery saver",
+                                    text = "Service stopped (Not working)",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = palette.textPrimary
                                 )
                                 Text(
-                                    text = "Abir Player is enabled in Accessibility, but Android stopped it. Use the steps below to keep it running.",
+                                    text = "Accessibility-তে Abir Player চালু আছে, কিন্তু ফোন এটি থামিয়ে দিয়েছে। Accessibility-তে গিয়ে Abir Player একবার OFF করে ON করুন, আর নিচের Auto-launch ও Lock চালু রাখুন।",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = palette.textSecondary
                                 )
+                                Text(
+                                    text = "Abir Player is enabled in Accessibility, but Android stopped it. Toggle Abir Player OFF and ON once in Accessibility, and enable Auto-launch, Unrestricted battery, and Recents Lock below.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.textSecondary
+                                )
+                                if (!lastExitHint.isNullOrBlank()) {
+                                    Text(
+                                        text = lastExitHint.orEmpty(),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = WarningAmber,
+                                        modifier = Modifier.testTag("island_guide_last_stop_hint")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Realme / Oppo / OnePlus guide card
+                if (isColorOsDevice) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = palette.glassSurfaceElevated,
+                            border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("island_guide_coloros_card")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "Realme / Oppo / OnePlus",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.textPrimary
+                                )
+                                Text(
+                                    text = "Settings → Battery → App Quick Freeze বন্ধ করুন; Apps → Abir Player → Battery usage → Allow background activity; Auto launch চালু; Recents-এ Lock করুন; Recents থেকে swipe করবেন না।",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.textPrimary
+                                )
+                                Text(
+                                    text = "Settings → Battery → turn off App Quick Freeze; Apps → Abir Player → Battery usage → Allow background activity; turn on Auto launch; Lock in Recents; do not swipe away from Recents.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.textSecondary
+                                )
+                                OutlinedButton(
+                                    onClick = { openManufacturerAutoLaunchSettings(context) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("island_guide_coloros_autolaunch_button")
+                                ) {
+                                    Text(
+                                        text = "Open Auto-launch settings",
+                                        color = palette.textPrimary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                             }
                         }
                     }
@@ -369,9 +468,68 @@ fun IslandSetupGuideScreen(
                     }
                 }
 
+                // Diagnostics row
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = palette.glassSurface,
+                        border = BorderStroke(0.8.dp, palette.glassBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 56.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable { showDiagnosticsDialog = true }
+                            .testTag("island_guide_diagnostics_row")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = AbirIcons.InfoOutline,
+                                    contentDescription = null,
+                                    tint = palette.accent,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column {
+                                    Text(
+                                        text = "Diagnostics",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = palette.textPrimary
+                                    )
+                                    Text(
+                                        text = "Exit reasons, last crash & service log",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = palette.textSecondary
+                                    )
+                                }
+                            }
+                            Icon(
+                                imageVector = AbirIcons.ChevronRight,
+                                contentDescription = null,
+                                tint = palette.textSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+
                 item { Spacer(modifier = Modifier.height(20.dp)) }
             }
         }
+    }
+
+    if (showDiagnosticsDialog) {
+        IslandDiagnosticsDialog(onDismiss = { showDiagnosticsDialog = false })
     }
 }
 

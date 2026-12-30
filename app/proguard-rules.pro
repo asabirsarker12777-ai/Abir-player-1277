@@ -79,3 +79,14 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.openjsse.**
 -dontwarn org.bouncycastle.**
+
+# Dynamic Island R8 diagnostics keep rules
+-keepattributes SourceFile,LineNumberTable,Signature,InnerClasses,EnclosingMethod
+-dontobfuscate
+-keep class androidx.lifecycle.** { *; }
+-keep class androidx.savedstate.** { *; }
+-keep class androidx.datastore.** { *; }
+-keep class androidx.compose.ui.platform.** { *; }
+-keep class com.example.player.** { *; }
+-keep class com.example.ui.components.** { *; }
+-dontwarn androidx.lifecycle.**

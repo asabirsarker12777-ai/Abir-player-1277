@@ -100,6 +100,11 @@ class PlaybackService : MediaSessionService() {
                 } else if (!latest.dynamicIslandEnabled && prevEnabled) {
                     DynamicIslandService.stop(this@PlaybackService)
                 }
+                if (!latest.dynamicIslandEnabled || !latest.dynamicIslandKeepAliveEnabled) {
+                    IslandKeepAliveService.stop(this@PlaybackService)
+                } else if (player.isPlaying) {
+                    runCatching { IslandKeepAliveService.sync(this@PlaybackService, latest) }
+                }
             }
         }
 
@@ -120,6 +125,9 @@ class PlaybackService : MediaSessionService() {
                 if (isPlaying) {
                     mediaSession?.let { session ->
                         runCatching { onUpdateNotification(session, /* startInForegroundRequired = */ true) }
+                    }
+                    if (settingsLoaded) {
+                        runCatching { IslandKeepAliveService.sync(this@PlaybackService, latestPlayerSettings) }
                     }
                 }
                 publishDynamicIslandState(player, triggerService = true)

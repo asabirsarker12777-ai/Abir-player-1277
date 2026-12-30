@@ -2188,10 +2188,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (enabled) {
                 if (com.example.player.AbirIslandAccessibilityService.canHostDynamicIsland(app)) {
                     com.example.player.DynamicIslandService.startOrSync(app)
+                    if (settings.value.dynamicIslandKeepAliveEnabled) {
+                        com.example.player.IslandKeepAliveService.start(app)
+                    }
+                } else {
+                    com.example.player.IslandKeepAliveService.stop(app)
                 }
             } else {
                 com.example.player.DynamicIslandService.stop(app)
+                com.example.player.IslandKeepAliveService.stop(app)
                 com.example.player.IslandSetupPrompter.cancelNotification(app)
+            }
+        }
+    }
+
+    fun setDynamicIslandKeepAliveEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateDynamicIslandKeepAliveEnabled(enabled)
+            if (enabled &&
+                settings.value.dynamicIslandEnabled &&
+                com.example.player.AbirIslandAccessibilityService.canHostDynamicIsland(app)
+            ) {
+                com.example.player.IslandKeepAliveService.start(app)
+            } else {
+                com.example.player.IslandKeepAliveService.stop(app)
             }
         }
     }
@@ -2234,8 +2254,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshOverlayPermissionOnResume() {
         if (!com.example.player.AbirIslandAccessibilityService.canHostDynamicIsland(app)) {
             com.example.player.DynamicIslandService.stop(app)
+            com.example.player.IslandKeepAliveService.stop(app)
         } else if (settings.value.dynamicIslandEnabled) {
             com.example.player.DynamicIslandService.startOrSync(app)
+            com.example.player.IslandKeepAliveService.sync(app, settings.value)
+        } else {
+            com.example.player.IslandKeepAliveService.stop(app)
         }
         if (com.example.player.AbirIslandAccessibilityService.isConnectedOrEnabled(app)) {
             com.example.player.IslandSetupPrompter.cancelNotification(app)

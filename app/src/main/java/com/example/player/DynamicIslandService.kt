@@ -137,9 +137,27 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
         }
     }
 
+    private val a11yBeforeDisconnectListener: () -> Unit = {
+        if (attachedAsAccessibilityOverlay) {
+            removeOverlayView()
+        }
+    }
+
+    private val a11yConnectedListener: (WindowManager) -> Unit = {
+        // Idempotent reconnect: remove any old/basic-mode island window and re-attach on status bar host
+        disconnectedPlayingSinceMs = null
+        IslandSetupPrompter.cancelDisconnectNotification(this)
+        if (composeView != null) {
+            removeOverlayView()
+        }
+        if (settingsLoaded && currentSettings.dynamicIslandEnabled) {
+            evaluateVisibility()
+        }
+    }
+
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            isScreenLocked = keyguardManager.isKeyguardLocked
+            isScreenLocked = runCatching { keyguardManager.isKeyguardLocked }.getOrDefault(false)
             if (intent?.action == Intent.ACTION_SCREEN_OFF) {
                 isScreenLocked = true
             }
@@ -158,7 +176,7 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
         prefs = UserPreferencesRepository(this)
 
         isAppInForeground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-        isScreenLocked = keyguardManager.isKeyguardLocked
+        isScreenLocked = runCatching { keyguardManager.isKeyguardLocked }.getOrDefault(false)
         isInPhoneCall = isCallAudioMode(audioManager.mode)
         isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         lastObservedTrackSeq = PlaybackService.dynamicIslandPlaybackFlow.value.trackChangeSeq
@@ -166,22 +184,8 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
         ProcessLifecycleOwner.get().lifecycle.addObserver(processLifecycleObserver)
         registerSystemMonitors()
 
-        AbirIslandAccessibilityService.onBeforeDisconnectListener = {
-            if (attachedAsAccessibilityOverlay) {
-                removeOverlayView()
-            }
-        }
-        AbirIslandAccessibilityService.onConnectedListener = {
-            // Idempotent reconnect: remove any old/basic-mode island window and re-attach on status bar host
-            disconnectedPlayingSinceMs = null
-            IslandSetupPrompter.cancelDisconnectNotification(this)
-            if (composeView != null) {
-                removeOverlayView()
-            }
-            if (settingsLoaded && currentSettings.dynamicIslandEnabled) {
-                evaluateVisibility()
-            }
-        }
+        AbirIslandAccessibilityService.onBeforeDisconnectListener = a11yBeforeDisconnectListener
+        AbirIslandAccessibilityService.onConnectedListener = a11yConnectedListener
 
         serviceScope.launch {
             AbirIslandAccessibilityService.isConnectedFlow.collectLatest { connected ->
@@ -290,6 +294,20 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
             updateWindowLayoutForState(immediateShrink = true)
         }
         evaluateVisibility(forceImmediateHide = isLandscape && currentSettings.dynamicIslandHideInLandscape)
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        IslandDiagnostics.logIslandEvent(this, "Overlay", "onTaskRemoved")
+        super.onTaskRemoved(rootIntent)
+        // Keep the overlay service alive when swiped from Recents if Dynamic Island is enabled.
+        if (settingsLoaded && currentSettings.dynamicIslandEnabled && hasAnyHostPermission()) {
+            evaluateVisibility()
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        IslandDiagnostics.logIslandEvent(this, "Overlay", "onTrimMemory", "level=$level")
+        super.onTrimMemory(level)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -566,11 +584,19 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
         val params = createWindowParams(visualState, useAccessibilityOverlay)
         windowParams = params
 
-        val view = ComposeView(this).apply {
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-            setViewTreeLifecycleOwner(this@DynamicIslandService)
-            setViewTreeSavedStateRegistryOwner(this@DynamicIslandService)
-            setViewTreeViewModelStoreOwner(this@DynamicIslandService)
+        // Use the AccessibilityService context when attaching TYPE_ACCESSIBILITY_OVERLAY so window token and display metrics match.
+        val hostContext: Context = if (useAccessibilityOverlay) {
+            AbirIslandAccessibilityService.getActiveInstance() ?: this
+        } else {
+            this
+        }
+
+        val view = runCatching {
+            ComposeView(hostContext).apply {
+                setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+                setViewTreeLifecycleOwner(this@DynamicIslandService)
+                setViewTreeSavedStateRegistryOwner(this@DynamicIslandService)
+                setViewTreeViewModelStoreOwner(this@DynamicIslandService)
             setContent {
                 val screenW = resources.configuration.screenWidthDp
                 AbirPlayerTheme(
@@ -617,6 +643,11 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
                     )
                 }
             }
+            }
+        }.getOrElse { err ->
+            Log.e(TAG, "Failed to construct Dynamic Island ComposeView", err)
+            windowParams = null
+            return
         }
 
         val added = try {
@@ -624,9 +655,16 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
                 lifecycleRegistry.currentState = Lifecycle.State.RESUMED
             }
             hostWindowManager.addView(view, params)
+            IslandDiagnostics.logIslandEvent(this, "Overlay", "overlay_added", "a11y=$useAccessibilityOverlay")
             true
         } catch (err: Exception) {
             Log.e(TAG, "Failed to attach Dynamic Island overlay view (a11y=$useAccessibilityOverlay)", err)
+            IslandDiagnostics.logIslandEvent(
+                this,
+                "Overlay",
+                "overlay_add_failed",
+                "a11y=$useAccessibilityOverlay ${err.javaClass.simpleName}: ${err.message}"
+            )
             false
         }
 
@@ -647,15 +685,27 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
         shrinkParamsJob?.cancel()
         val view = composeView ?: return
         val hostWm = attachedWindowManager ?: windowManager
+        val wasA11y = attachedAsAccessibilityOverlay
         composeView = null
         windowParams = null
         attachedWindowManager = null
         attachedAsAccessibilityOverlay = false
         appearSlideFraction = 0f
         try {
-            hostWm.removeViewImmediate(view)
+            if (view.isAttachedToWindow) {
+                hostWm.removeViewImmediate(view)
+                IslandDiagnostics.logIslandEvent(this, "Overlay", "overlay_removed", "a11y=$wasA11y")
+            } else {
+                IslandDiagnostics.logIslandEvent(this, "Overlay", "overlay_removed_detached", "a11y=$wasA11y")
+            }
         } catch (err: Exception) {
             Log.w(TAG, "Failed to remove Dynamic Island overlay view", err)
+            IslandDiagnostics.logIslandEvent(
+                this,
+                "Overlay",
+                "overlay_remove_failed",
+                "a11y=$wasA11y ${err.javaClass.simpleName}: ${err.message}"
+            )
         }
         try {
             view.disposeComposition()
@@ -713,6 +763,7 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
         val targetYPx = computeTargetTopOffsetPx(attachedAsAccessibilityOverlay)
         val hiddenYPx = -params.height
         val newY = hiddenYPx + ((targetYPx - hiddenYPx) * appearSlideFraction.coerceIn(0f, 1f)).roundToInt()
+        if (!view.isAttachedToWindow) return
         if (params.y != newY) {
             params.y = newY
             try {
@@ -759,6 +810,7 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
                 p.width = (currentDims.width.value * density).roundToInt().coerceAtLeast(1)
                 p.height = (currentDims.height.value * density).roundToInt().coerceAtLeast(1)
                 p.y = computeTargetTopOffsetPx(attachedAsAccessibilityOverlay)
+                if (!v.isAttachedToWindow) return@launch
                 try {
                     currentWm.updateViewLayout(v, p)
                 } catch (err: Exception) {
@@ -766,6 +818,7 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
                 }
             }
         } else {
+            if (!view.isAttachedToWindow) return
             params.width = newW
             params.height = newH
             params.y = newY
@@ -812,6 +865,9 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
                 }
                 val nowElapsed = SystemClock.elapsedRealtime()
                 val since = disconnectedPlayingSinceMs ?: nowElapsed.also { disconnectedPlayingSinceMs = it }
+                if (nowElapsed - since >= BASIC_FALLBACK_DELAY_MS && hasOverlayPermission() && composeView == null) {
+                    evaluateVisibility()
+                }
                 if (nowElapsed - since >= DISCONNECT_NOTICE_DELAY_MS) {
                     IslandSetupPrompter.maybePostDisconnectNotification(this@DynamicIslandService, currentSettings)
                     break
@@ -833,16 +889,19 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
     }
 
     private fun revokeAndStop() {
+        IslandKeepAliveService.stop(this)
         removeOverlayView()
         stopSelf()
     }
 
     private fun removeOverlayAndStop() {
+        IslandKeepAliveService.stop(this)
         removeOverlayView()
         stopSelf()
     }
 
     override fun onDestroy() {
+        IslandDiagnostics.logIslandEvent(this, "Overlay", "onDestroy")
         stopProgressPolling()
         pauseHideJob?.cancel()
         trackBannerJob?.cancel()
@@ -852,8 +911,12 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
         disconnectMonitorJob = null
         disconnectedPlayingSinceMs = null
         unregisterSystemMonitors()
-        AbirIslandAccessibilityService.onBeforeDisconnectListener = null
-        AbirIslandAccessibilityService.onConnectedListener = null
+        if (AbirIslandAccessibilityService.onBeforeDisconnectListener === a11yBeforeDisconnectListener) {
+            AbirIslandAccessibilityService.onBeforeDisconnectListener = null
+        }
+        if (AbirIslandAccessibilityService.onConnectedListener === a11yConnectedListener) {
+            AbirIslandAccessibilityService.onConnectedListener = null
+        }
         ProcessLifecycleOwner.get().lifecycle.removeObserver(processLifecycleObserver)
         removeOverlayView()
         store.clear()
@@ -871,6 +934,7 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
         private const val EXPANDED_IDLE_COLLAPSE_MS = 5000L
         private const val PROGRESS_POLL_INTERVAL_MS = 250L
         private const val MORPH_SETTLE_MS = 380L
+        private const val BASIC_FALLBACK_DELAY_MS = 10_000L
         private const val DISCONNECT_NOTICE_DELAY_MS = 20_000L
         private const val DISCONNECT_POLL_INTERVAL_MS = 2_000L
 

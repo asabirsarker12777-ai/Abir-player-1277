@@ -479,17 +479,21 @@ private fun SettingsRootContent(
     var showDiagnosticsDialog by remember { mutableStateOf(false) }
     var awaitingOverlayGrant by remember { mutableStateOf(false) }
     val isA11yConnected by AbirIslandAccessibilityService.isConnectedFlow.collectAsStateWithLifecycle()
+    var hasOverlayPermission by remember {
+        mutableStateOf(runCatching { android.provider.Settings.canDrawOverlays(context) }.getOrDefault(false))
+    }
     var isA11yEnabledInSettings by remember {
         mutableStateOf(AbirIslandAccessibilityService.isEnabledInSettings(context))
     }
+    val isAboveStatusBarActive = settings.dynamicIslandAboveStatusBar && isA11yConnected
     val islandStatusText = when {
-        isA11yConnected -> "Active (above status bar)"
-        isA11yEnabledInSettings -> "Service stopped. Tap to fix"
-        else -> "Basic mode (below status bar)"
+        isAboveStatusBarActive -> "Active (above status bar)"
+        hasOverlayPermission -> "Active (below status bar)"
+        else -> "Needs permission, tap to fix"
     }
-    val isIslandStopped = isA11yEnabledInSettings && !isA11yConnected
+    val needsIslandPermission = !isAboveStatusBarActive && !hasOverlayPermission
     var lastExitReasonHuman by remember { mutableStateOf<String?>(null) }
-    androidx.compose.runtime.LaunchedEffect(isA11yConnected, isA11yEnabledInSettings) {
+    androidx.compose.runtime.LaunchedEffect(isA11yConnected, hasOverlayPermission, settings.dynamicIslandAboveStatusBar) {
         lastExitReasonHuman = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             com.example.player.IslandDiagnostics.readMostRecentExitReasonHuman(context)
         }
@@ -498,11 +502,20 @@ private fun SettingsRootContent(
     androidx.compose.runtime.DisposableEffect(lifecycleOwner, awaitingOverlayGrant) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                hasOverlayPermission = runCatching { android.provider.Settings.canDrawOverlays(context) }.getOrDefault(false)
                 isA11yEnabledInSettings = AbirIslandAccessibilityService.isEnabledInSettings(context)
                 if (awaitingOverlayGrant) {
                     awaitingOverlayGrant = false
-                    val granted = AbirIslandAccessibilityService.canHostDynamicIsland(context)
-                    onToggleDynamicIsland(granted)
+                    if (hasOverlayPermission) {
+                        onToggleDynamicIsland(true)
+                        android.widget.Toast.makeText(
+                            context,
+                            "Dynamic Island is ready",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        onToggleDynamicIsland(false)
+                    }
                 }
             }
         }
@@ -602,8 +615,8 @@ private fun SettingsRootContent(
                         checked = settings.dynamicIslandEnabled,
                         onCheckedChange = { enabled ->
                             if (enabled) {
-                                val canHost = AbirIslandAccessibilityService.canHostDynamicIsland(context)
-                                if (canHost) {
+                                val overlayGranted = runCatching { android.provider.Settings.canDrawOverlays(context) }.getOrDefault(false)
+                                if (overlayGranted || isAboveStatusBarActive) {
                                     onToggleDynamicIsland(true)
                                 } else {
                                     showOverlayPermissionDialog = true
@@ -630,7 +643,7 @@ private fun SettingsRootContent(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Show above status bar (recommended)",
+                                text = "Status",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = palette.textPrimary
@@ -639,10 +652,10 @@ private fun SettingsRootContent(
                             Text(
                                 text = islandStatusText,
                                 style = MaterialTheme.typography.bodySmall,
-                                fontWeight = if (isA11yConnected || isIslandStopped) FontWeight.SemiBold else FontWeight.Normal,
+                                fontWeight = if (isAboveStatusBarActive || hasOverlayPermission || needsIslandPermission) FontWeight.SemiBold else FontWeight.Normal,
                                 color = when {
-                                    isA11yConnected -> palette.accent
-                                    isIslandStopped -> Color(0xFFF59E0B)
+                                    isAboveStatusBarActive || hasOverlayPermission -> palette.accent
+                                    needsIslandPermission -> Color(0xFFF59E0B)
                                     else -> palette.textSecondary
                                 }
                             )
@@ -778,8 +791,8 @@ private fun SettingsRootContent(
                         }
                         Slider(
                             value = settings.dynamicIslandTopOffsetDp.toFloat(),
-                            onValueChange = { onChangeDynamicIslandTopOffsetDp(it.roundToInt().coerceIn(-10, 40)) },
-                            valueRange = -10f..40f,
+                            onValueChange = { onChangeDynamicIslandTopOffsetDp(it.roundToInt().coerceIn(-24, 60)) },
+                            valueRange = -24f..60f,
                             colors = SliderDefaults.colors(
                                 thumbColor = palette.accent,
                                 activeTrackColor = palette.accent,

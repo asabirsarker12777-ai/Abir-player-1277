@@ -63,8 +63,8 @@ class AbirIslandAccessibilityService : AccessibilityService() {
                     }
                 }.getOrNull() ?: return@launch
                 if (activeInstanceRef?.get() === this@AbirIslandAccessibilityService && _isConnectedFlow.value) {
-                    runCatching { IslandKeepAliveService.sync(this@AbirIslandAccessibilityService, settings) }
-                    if (settings.dynamicIslandEnabled) {
+                    if (settings.dynamicIslandEnabled && settings.dynamicIslandAboveStatusBar) {
+                        runCatching { IslandKeepAliveService.sync(this@AbirIslandAccessibilityService, settings) }
                         DynamicIslandService.startOrSync(this@AbirIslandAccessibilityService)
                     }
                 }

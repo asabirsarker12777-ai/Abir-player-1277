@@ -2207,12 +2207,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             repository.updateDynamicIslandKeepAliveEnabled(enabled)
             if (enabled &&
                 settings.value.dynamicIslandEnabled &&
-                com.example.player.AbirIslandAccessibilityService.canHostDynamicIsland(app)
+                (android.provider.Settings.canDrawOverlays(app) ||
+                    com.example.player.AbirIslandAccessibilityService.isConnectedFlow.value)
             ) {
                 com.example.player.IslandKeepAliveService.start(app)
             } else {
                 com.example.player.IslandKeepAliveService.stop(app)
             }
+        }
+    }
+
+    fun setDynamicIslandAboveStatusBar(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateDynamicIslandAboveStatusBar(enabled)
+            if (settings.value.dynamicIslandEnabled &&
+                com.example.player.AbirIslandAccessibilityService.canHostDynamicIsland(app)
+            ) {
+                com.example.player.DynamicIslandService.startOrSync(app)
+            }
+            com.example.player.IslandKeepAliveService.sync(
+                app,
+                settings.value.copy(dynamicIslandAboveStatusBar = enabled)
+            )
         }
     }
 
@@ -2252,7 +2268,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshOverlayPermissionOnResume() {
-        if (!com.example.player.AbirIslandAccessibilityService.canHostDynamicIsland(app)) {
+        val hasOverlay = runCatching { android.provider.Settings.canDrawOverlays(app) }.getOrDefault(false)
+        val a11yReady = settings.value.dynamicIslandAboveStatusBar &&
+            com.example.player.AbirIslandAccessibilityService.isConnectedOrEnabled(app)
+        if (!hasOverlay && !a11yReady) {
             com.example.player.DynamicIslandService.stop(app)
             com.example.player.IslandKeepAliveService.stop(app)
         } else if (settings.value.dynamicIslandEnabled) {
@@ -2261,7 +2280,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             com.example.player.IslandKeepAliveService.stop(app)
         }
-        if (com.example.player.AbirIslandAccessibilityService.isConnectedOrEnabled(app)) {
+        if (hasOverlay) {
             com.example.player.IslandSetupPrompter.cancelNotification(app)
         }
     }

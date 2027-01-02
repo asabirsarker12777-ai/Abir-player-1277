@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.example.MainActivity
@@ -37,6 +38,9 @@ object IslandSetupPrompter {
     @Volatile
     private var dialogShownThisSession = false
 
+    fun isOverlayReady(context: Context): Boolean =
+        runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
+
     fun isAccessibilityReady(context: Context): Boolean =
         AbirIslandAccessibilityService.isConnectedOrEnabled(context)
 
@@ -46,7 +50,7 @@ object IslandSetupPrompter {
         nowMs: Long = System.currentTimeMillis()
     ): Boolean {
         if (!settings.dynamicIslandEnabled) return false
-        if (isAccessibilityReady(context)) return false
+        if (isOverlayReady(context)) return false
         if (settings.dynamicIslandDontAskAgain) return false
         if (nowMs < settings.dynamicIslandSnoozeUntilMs) return false
         return true
@@ -57,7 +61,7 @@ object IslandSetupPrompter {
         settings: PlayerSettings,
         force: Boolean = false
     ): Boolean {
-        if (isAccessibilityReady(context)) {
+        if (isOverlayReady(context)) {
             cancelNotification(context)
             return false
         }
@@ -116,8 +120,8 @@ object IslandSetupPrompter {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_play)
-            .setContentTitle("Turn on Dynamic Island")
-            .setContentText("Tap to set up in 1 minute")
+            .setContentTitle("Dynamic Island চালু করুন / Turn on Dynamic Island")
+            .setContentText("Allow Abir Player to display over other apps")
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
@@ -135,6 +139,7 @@ object IslandSetupPrompter {
         nowMs: Long = System.currentTimeMillis()
     ): Boolean {
         if (!settings.dynamicIslandEnabled) return false
+        if (!settings.dynamicIslandAboveStatusBar) return false
         if (settings.dynamicIslandDontAskAgain) return false
         if (AbirIslandAccessibilityService.isConnectedFlow.value) return false
         if (!AbirIslandAccessibilityService.isEnabledInSettings(context)) return false

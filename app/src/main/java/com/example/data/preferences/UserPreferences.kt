@@ -71,9 +71,10 @@ data class PlayerSettings(
     val dynamicIslandLastNotifMs: Long = 0L,
     val dynamicIslandMode: DynamicIslandMode = DynamicIslandMode.SHOW_WHILE_PLAYING,
     val dynamicIslandSizePercent: Int = 100,
-    val dynamicIslandTopOffsetDp: Int = 8,
+    val dynamicIslandTopOffsetDp: Int = 4,
     val dynamicIslandHideInLandscape: Boolean = true,
-    val dynamicIslandKeepAliveEnabled: Boolean = true
+    val dynamicIslandKeepAliveEnabled: Boolean = true,
+    val dynamicIslandAboveStatusBar: Boolean = false
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -132,6 +133,7 @@ class UserPreferencesRepository(private val context: Context) {
         val DYNAMIC_ISLAND_TOP_OFFSET_DP = intPreferencesKey("dynamic_island_top_offset_dp")
         val DYNAMIC_ISLAND_HIDE_IN_LANDSCAPE = booleanPreferencesKey("dynamic_island_hide_in_landscape")
         val DYNAMIC_ISLAND_KEEP_ALIVE_ENABLED = booleanPreferencesKey("dynamic_island_keep_alive_enabled")
+        val DYNAMIC_ISLAND_ABOVE_STATUS_BAR = booleanPreferencesKey("dynamic_island_above_status_bar")
     }
 
     val settingsFlow: Flow<PlayerSettings> = context.dataStore.data.map { prefs ->
@@ -233,9 +235,10 @@ class UserPreferencesRepository(private val context: Context) {
                 )
             }.getOrDefault(DynamicIslandMode.SHOW_WHILE_PLAYING),
             dynamicIslandSizePercent = (prefs[Keys.DYNAMIC_ISLAND_SIZE_PERCENT] ?: 100).coerceIn(80, 140),
-            dynamicIslandTopOffsetDp = (prefs[Keys.DYNAMIC_ISLAND_TOP_OFFSET_DP] ?: 8).coerceIn(-10, 40),
+            dynamicIslandTopOffsetDp = (prefs[Keys.DYNAMIC_ISLAND_TOP_OFFSET_DP] ?: 4).coerceIn(-24, 60),
             dynamicIslandHideInLandscape = prefs[Keys.DYNAMIC_ISLAND_HIDE_IN_LANDSCAPE] ?: true,
-            dynamicIslandKeepAliveEnabled = prefs[Keys.DYNAMIC_ISLAND_KEEP_ALIVE_ENABLED] ?: true
+            dynamicIslandKeepAliveEnabled = prefs[Keys.DYNAMIC_ISLAND_KEEP_ALIVE_ENABLED] ?: true,
+            dynamicIslandAboveStatusBar = prefs[Keys.DYNAMIC_ISLAND_ABOVE_STATUS_BAR] ?: false
         )
     }
 
@@ -477,7 +480,7 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setDynamicIslandTopOffsetDp(offsetDp: Int) {
-        context.dataStore.edit { it[Keys.DYNAMIC_ISLAND_TOP_OFFSET_DP] = offsetDp.coerceIn(-10, 40) }
+        context.dataStore.edit { it[Keys.DYNAMIC_ISLAND_TOP_OFFSET_DP] = offsetDp.coerceIn(-24, 60) }
     }
 
     suspend fun setDynamicIslandHideInLandscape(hide: Boolean) {
@@ -486,5 +489,9 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setDynamicIslandKeepAliveEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.DYNAMIC_ISLAND_KEEP_ALIVE_ENABLED] = enabled }
+    }
+
+    suspend fun setDynamicIslandAboveStatusBar(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.DYNAMIC_ISLAND_ABOVE_STATUS_BAR] = enabled }
     }
 }

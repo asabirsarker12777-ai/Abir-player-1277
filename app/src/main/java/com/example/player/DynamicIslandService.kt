@@ -144,13 +144,13 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
     }
 
     private val a11yConnectedListener: (WindowManager) -> Unit = {
-        // Idempotent reconnect: remove any old/basic-mode island window and re-attach on status bar host
+        // Idempotent reconnect: only switch above status bar when advanced mode is explicitly enabled
         disconnectedPlayingSinceMs = null
         IslandSetupPrompter.cancelDisconnectNotification(this)
-        if (composeView != null) {
-            removeOverlayView()
-        }
-        if (settingsLoaded && currentSettings.dynamicIslandEnabled) {
+        if (settingsLoaded && currentSettings.dynamicIslandEnabled && currentSettings.dynamicIslandAboveStatusBar) {
+            if (composeView != null) {
+                removeOverlayView()
+            }
             evaluateVisibility()
         }
     }
@@ -193,10 +193,11 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
                     disconnectedPlayingSinceMs = null
                     IslandSetupPrompter.cancelDisconnectNotification(this@DynamicIslandService)
                 }
-                if (composeView != null && attachedAsAccessibilityOverlay != connected) {
+                if (!settingsLoaded) return@collectLatest
+                val wantA11y = currentSettings.dynamicIslandAboveStatusBar && connected
+                if (composeView != null && attachedAsAccessibilityOverlay != wantA11y) {
                     removeOverlayView()
                 }
-                if (!settingsLoaded) return@collectLatest
                 if (!currentSettings.dynamicIslandEnabled) {
                     removeOverlayAndStop()
                     return@collectLatest
@@ -221,6 +222,10 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
                 if (!hasAnyHostPermission()) {
                     revokeAndStop()
                     return@collectLatest
+                }
+                val wantA11y = settings.dynamicIslandAboveStatusBar && AbirIslandAccessibilityService.isConnectedFlow.value
+                if (composeView != null && attachedAsAccessibilityOverlay != wantA11y) {
+                    removeOverlayView()
                 }
                 updateWindowLayoutForState(immediateShrink = true)
                 evaluateVisibility()
@@ -353,10 +358,11 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
         runCatching { Settings.canDrawOverlays(this) }.getOrDefault(false)
 
     private fun hasAnyHostPermission(): Boolean =
-        AbirIslandAccessibilityService.isConnectedOrEnabled(this) || hasOverlayPermission()
+        hasOverlayPermission() ||
+            (currentSettings.dynamicIslandAboveStatusBar && AbirIslandAccessibilityService.isConnectedOrEnabled(this))
 
     private fun resolveTargetHost(): Pair<WindowManager, Boolean>? {
-        if (AbirIslandAccessibilityService.isConnectedFlow.value) {
+        if (currentSettings.dynamicIslandAboveStatusBar && AbirIslandAccessibilityService.isConnectedFlow.value) {
             val a11yWm = AbirIslandAccessibilityService.getActiveWindowManager()
             if (a11yWm != null) return a11yWm to true
         }
@@ -833,6 +839,7 @@ class DynamicIslandService : Service(), LifecycleOwner, SavedStateRegistryOwner,
     private fun syncDisconnectMonitor() {
         val shouldMonitor = settingsLoaded &&
             currentSettings.dynamicIslandEnabled &&
+            currentSettings.dynamicIslandAboveStatusBar &&
             !currentSettings.dynamicIslandDontAskAgain &&
             playbackState.isPlaying &&
             !playbackState.isBackgroundVideo

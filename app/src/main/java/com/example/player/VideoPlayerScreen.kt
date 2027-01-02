@@ -4,11 +4,20 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.graphics.Bitmap
+import android.graphics.Rect
+import android.graphics.drawable.ColorDrawable
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.view.LayoutInflater
+import android.view.PixelCopy
+import android.view.SurfaceView
+import android.view.TextureView
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -35,6 +44,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -75,6 +85,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.positionChanged
@@ -128,7 +139,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -237,6 +250,9 @@ fun VideoPlayerScreen(
     }
 
     var exoPlayerRef by remember { mutableStateOf<ExoPlayer?>(null) }
+    var playerViewHost by remember { mutableStateOf<PlayerView?>(null) }
+    var isTopBandBright by remember(request) { mutableStateOf(false) }
+    var isBottomBandBright by remember(request) { mutableStateOf(false) }
     val latestDurationMs by rememberUpdatedState(durationMs)
     val latestCurrentPosMs by rememberUpdatedState(currentPosMs)
     val latestExoPlayer by rememberUpdatedState(exoPlayerRef)
@@ -272,11 +288,37 @@ fun VideoPlayerScreen(
         }
     }
 
+    DisposableEffect(activity) {
+        val window = activity?.window
+        val previousBackground = window?.decorView?.background
+        val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        val prevLightStatus = controller?.isAppearanceLightStatusBars
+        val prevLightNav = controller?.isAppearanceLightNavigationBars
+        if (window != null) {
+            window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.BLACK))
+            controller?.isAppearanceLightStatusBars = false
+            controller?.isAppearanceLightNavigationBars = false
+        }
+        onDispose {
+            if (window != null) {
+                window.setBackgroundDrawable(previousBackground)
+                if (prevLightStatus != null) {
+                    controller?.isAppearanceLightStatusBars = prevLightStatus
+                }
+                if (prevLightNav != null) {
+                    controller?.isAppearanceLightNavigationBars = prevLightNav
+                }
+            }
+        }
+    }
+
     DisposableEffect(activity, isFullscreenLandscape) {
         val window = activity?.window
         if (window != null) {
             val controller = WindowCompat.getInsetsController(window, window.decorView)
             controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.isAppearanceLightStatusBars = false
+            controller.isAppearanceLightNavigationBars = false
             controller.hide(WindowInsetsCompat.Type.systemBars())
             activity.requestedOrientation = if (isFullscreenLandscape) {
                 ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -349,6 +391,21 @@ fun VideoPlayerScreen(
         if (showControls && isPlaying) {
             delay(3800L)
             showControls = false
+        }
+    }
+
+    // Sample top & bottom video band luminance every 1.5s while controls are visible
+    LaunchedEffect(showControls, isTouchLocked, errorMessage, playerViewHost) {
+        if (!showControls || isTouchLocked || errorMessage != null) return@LaunchedEffect
+        val pv = playerViewHost ?: return@LaunchedEffect
+        while (true) {
+            val sampled = sampleVideoBandLuminance(pv)
+            if (sampled != null) {
+                val (topLum, bottomLum) = sampled
+                isTopBandBright = updateBrightBandState(isTopBandBright, topLum)
+                isBottomBandBright = updateBrightBandState(isBottomBandBright, bottomLum)
+            }
+            delay(VIDEO_LUMINANCE_SAMPLE_INTERVAL_MS)
         }
     }
 
@@ -467,7 +524,7 @@ fun VideoPlayerScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AmoledBlack)
+            .background(Color.Black)
     ) {
         Box(
             modifier = Modifier
@@ -492,6 +549,7 @@ fun VideoPlayerScreen(
                 selectedAudioDeviceId = selectedAudioDeviceId,
                 startPositionMs = currentPosMs,
                 keepScreenOn = keepScreenOn,
+                onPlayerViewReady = { playerViewHost = it },
                 onPlayerReady = { player ->
                     exoPlayerRef = player
                     isPlaying = player.isPlaying
@@ -999,6 +1057,7 @@ fun VideoPlayerScreen(
                 VideoGlassSurface(
                     shape = VideoGlassDefaults.CapsuleShape,
                     elevated = true,
+                    brightBackdrop = isTopBandBright,
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
@@ -1014,16 +1073,20 @@ fun VideoPlayerScreen(
                             onClick = { exitPlayer() },
                             modifier = Modifier.testTag("video_back_button")
                         ) {
-                            Icon(
+                            HudIcon(
                                 imageVector = AbirIcons.ArrowBack,
                                 contentDescription = "Back",
-                                tint = Color.White
+                                tint = Color.White,
+                                highContrast = isTopBandBright
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = request.title,
-                                style = VideoGlassDefaults.hudTextStyle(MaterialTheme.typography.titleMedium),
+                                style = VideoGlassDefaults.hudTextStyle(
+                                    MaterialTheme.typography.titleMedium,
+                                    highContrast = isTopBandBright
+                                ),
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
                                 maxLines = 1,
@@ -1036,7 +1099,10 @@ fun VideoPlayerScreen(
                                     } else {
                                         "Media3"
                                     },
-                                    style = VideoGlassDefaults.hudTextStyle(MaterialTheme.typography.labelSmall),
+                                    style = VideoGlassDefaults.hudTextStyle(
+                                        MaterialTheme.typography.labelSmall,
+                                        highContrast = isTopBandBright
+                                    ),
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White.copy(alpha = 0.85f)
                                 )
@@ -1045,7 +1111,10 @@ fun VideoPlayerScreen(
                                     Text(
                                         text = if (sleepTimerState.stopAtEndOfTrack) "End of Track"
                                         else formatDuration(sleepTimerState.remainingMs),
-                                        style = VideoGlassDefaults.hudTextStyle(MaterialTheme.typography.labelSmall),
+                                        style = VideoGlassDefaults.hudTextStyle(
+                                            MaterialTheme.typography.labelSmall,
+                                            highContrast = isTopBandBright
+                                        ),
                                         fontWeight = FontWeight.Bold,
                                         color = hudAccent
                                     )
@@ -1065,7 +1134,10 @@ fun VideoPlayerScreen(
                             ) {
                                 Text(
                                     text = if (forceRtspTcp) "TCP" else "UDP",
-                                    style = VideoGlassDefaults.hudTextStyle(MaterialTheme.typography.labelMedium),
+                                    style = VideoGlassDefaults.hudTextStyle(
+                                        MaterialTheme.typography.labelMedium,
+                                        highContrast = isTopBandBright
+                                    ),
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -1082,10 +1154,11 @@ fun VideoPlayerScreen(
                             },
                             modifier = Modifier.testTag("video_player_touch_lock_button")
                         ) {
-                            Icon(
+                            HudIcon(
                                 imageVector = AbirIcons.TouchLock,
                                 contentDescription = "Touch Lock",
-                                tint = Color.White
+                                tint = Color.White,
+                                highContrast = isTopBandBright
                             )
                         }
 
@@ -1093,10 +1166,11 @@ fun VideoPlayerScreen(
                             onClick = { triggerBackgroundHandoff() },
                             modifier = Modifier.testTag("video_bg_play_button")
                         ) {
-                            Icon(
+                            HudIcon(
                                 imageVector = AbirIcons.Headphones,
                                 contentDescription = "Background Play",
-                                tint = Color.White
+                                tint = Color.White,
+                                highContrast = isTopBandBright
                             )
                         }
 
@@ -1105,10 +1179,11 @@ fun VideoPlayerScreen(
                                 onClick = onSaveStream,
                                 modifier = Modifier.testTag("video_save_stream_button")
                             ) {
-                                Icon(
+                                HudIcon(
                                     imageVector = AbirIcons.BookmarkAdd,
                                     contentDescription = "Save stream",
-                                    tint = Color.White
+                                    tint = Color.White,
+                                    highContrast = isTopBandBright
                                 )
                             }
                         }
@@ -1117,10 +1192,11 @@ fun VideoPlayerScreen(
                             onClick = { onShareVideo(request.uri, request.title) },
                             modifier = Modifier.testTag("video_share_button")
                         ) {
-                            Icon(
+                            HudIcon(
                                 imageVector = AbirIcons.Share,
                                 contentDescription = "Share Video",
-                                tint = Color.White
+                                tint = Color.White,
+                                highContrast = isTopBandBright
                             )
                         }
 
@@ -1138,10 +1214,11 @@ fun VideoPlayerScreen(
                             },
                             modifier = Modifier.testTag("video_info_button")
                         ) {
-                            Icon(
+                            HudIcon(
                                 imageVector = AbirIcons.Info,
                                 contentDescription = "Video Information",
-                                tint = Color.White
+                                tint = Color.White,
+                                highContrast = isTopBandBright
                             )
                         }
                     }
@@ -1205,6 +1282,7 @@ fun VideoPlayerScreen(
                 VideoGlassSurface(
                     shape = VideoGlassDefaults.PanelShape,
                     elevated = true,
+                    brightBackdrop = isBottomBandBright,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
@@ -1221,6 +1299,7 @@ fun VideoPlayerScreen(
                             isScrubbing = isScrubbing,
                             scrubValue = scrubValue,
                             hudAccent = hudAccent,
+                            highContrast = isBottomBandBright,
                             onScrubChange = { next ->
                                 isScrubbing = true
                                 scrubValue = next
@@ -1252,16 +1331,20 @@ fun VideoPlayerScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                                     ) {
-                                        Icon(
+                                        HudIcon(
                                             imageVector = AbirIcons.Speed,
                                             contentDescription = "Playback Speed",
                                             tint = Color.White,
+                                            highContrast = isBottomBandBright,
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
                                             text = "${playbackSpeed}x",
-                                            style = VideoGlassDefaults.hudTextStyle(MaterialTheme.typography.labelMedium),
+                                            style = VideoGlassDefaults.hudTextStyle(
+                                                MaterialTheme.typography.labelMedium,
+                                                highContrast = isBottomBandBright
+                                            ),
                                             fontWeight = FontWeight.Bold,
                                             color = Color.White
                                         )
@@ -1314,10 +1397,11 @@ fun VideoPlayerScreen(
                                 },
                                 modifier = Modifier.testTag("video_audio_tracks_button")
                             ) {
-                                Icon(
+                                HudIcon(
                                     imageVector = AbirIcons.Audiotrack,
                                     contentDescription = "Audio Track",
-                                    tint = if (audioTracks.size > 1) hudAccent else Color.White
+                                    tint = if (audioTracks.size > 1) hudAccent else Color.White,
+                                    highContrast = isBottomBandBright
                                 )
                             }
 
@@ -1328,14 +1412,15 @@ fun VideoPlayerScreen(
                                 },
                                 modifier = Modifier.testTag("video_subtitles_button")
                             ) {
-                                Icon(
+                                HudIcon(
                                     imageVector = if (subtitlesEnabled) AbirIcons.Subtitles else AbirIcons.ClosedCaptionDisabled,
                                     contentDescription = "Subtitles",
                                     tint = if (subtitlesEnabled && (subtitleTracks.isNotEmpty() || subtitleFiles.isNotEmpty())) {
                                         hudAccent
                                     } else {
                                         Color.White
-                                    }
+                                    },
+                                    highContrast = isBottomBandBright
                                 )
                             }
 
@@ -1346,10 +1431,11 @@ fun VideoPlayerScreen(
                                 },
                                 modifier = Modifier.testTag("video_quality_button")
                             ) {
-                                Icon(
+                                HudIcon(
                                     imageVector = AbirIcons.Tune,
                                     contentDescription = "Stream Quality",
-                                    tint = if (!isAutoQuality) hudAccent else Color.White
+                                    tint = if (!isAutoQuality) hudAccent else Color.White,
+                                    highContrast = isBottomBandBright
                                 )
                             }
 
@@ -1357,10 +1443,11 @@ fun VideoPlayerScreen(
                                 onClick = onOpenAudioOutput,
                                 modifier = Modifier.testTag("video_audio_output_button")
                             ) {
-                                Icon(
+                                HudIcon(
                                     imageVector = AbirIcons.Speaker,
                                     contentDescription = "Audio Output",
-                                    tint = if (selectedAudioDeviceId != null) hudAccent else Color.White
+                                    tint = if (selectedAudioDeviceId != null) hudAccent else Color.White,
+                                    highContrast = isBottomBandBright
                                 )
                             }
 
@@ -1368,20 +1455,22 @@ fun VideoPlayerScreen(
                                 onClick = onOpenSleepTimer,
                                 modifier = Modifier.testTag("video_sleep_timer_button")
                             ) {
-                                Icon(
+                                HudIcon(
                                     imageVector = AbirIcons.Timer,
                                     contentDescription = "Sleep Timer",
-                                    tint = if (sleepTimerState.isActive) hudAccent else Color.White
+                                    tint = if (sleepTimerState.isActive) hudAccent else Color.White,
+                                    highContrast = isBottomBandBright
                                 )
                             }
 
                             IconButton(
                                 onClick = { resizeModeIndex = (resizeModeIndex + 1) % 3 }
                             ) {
-                                Icon(
+                                HudIcon(
                                     imageVector = AbirIcons.AspectRatio,
                                     contentDescription = "Cycle Aspect Ratio",
-                                    tint = Color.White
+                                    tint = Color.White,
+                                    highContrast = isBottomBandBright
                                 )
                             }
 
@@ -1400,7 +1489,10 @@ fun VideoPlayerScreen(
                                 ) {
                                     Text(
                                         text = "${(zoomScale * 10f).roundToInt() / 10f}x Reset",
-                                        style = VideoGlassDefaults.hudTextStyle(MaterialTheme.typography.labelSmall),
+                                        style = VideoGlassDefaults.hudTextStyle(
+                                            MaterialTheme.typography.labelSmall,
+                                            highContrast = isBottomBandBright
+                                        ),
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -1412,10 +1504,11 @@ fun VideoPlayerScreen(
                                 onClick = { isFullscreenLandscape = !isFullscreenLandscape },
                                 modifier = Modifier.testTag("video_fullscreen_toggle")
                             ) {
-                                Icon(
+                                HudIcon(
                                     imageVector = if (isFullscreenLandscape) AbirIcons.FullscreenExit else AbirIcons.Fullscreen,
                                     contentDescription = "Toggle Fullscreen",
-                                    tint = Color.White
+                                    tint = Color.White,
+                                    highContrast = isBottomBandBright
                                 )
                             }
                         }
@@ -1505,6 +1598,165 @@ fun VideoPlayerScreen(
     }
 }
 
+private const val VIDEO_LUMINANCE_SAMPLE_INTERVAL_MS = 1500L
+private const val BRIGHT_LUMINANCE_THRESHOLD = 0.62f
+private const val BRIGHT_LUMINANCE_HYSTERESIS = 0.08f
+private const val SAMPLE_BITMAP_SIZE = 32
+
+private fun updateBrightBandState(currentlyBright: Boolean, luminance: Float): Boolean =
+    if (currentlyBright) {
+        luminance >= (BRIGHT_LUMINANCE_THRESHOLD - BRIGHT_LUMINANCE_HYSTERESIS)
+    } else {
+        luminance > BRIGHT_LUMINANCE_THRESHOLD
+    }
+
+private fun averageLuminanceOfBitmapRegion(
+    bitmap: Bitmap,
+    startY: Int,
+    endY: Int
+): Float {
+    val w = bitmap.width
+    val safeStartY = startY.coerceIn(0, bitmap.height)
+    val safeEndY = endY.coerceIn(safeStartY, bitmap.height)
+    if (w <= 0 || safeEndY <= safeStartY) return 0f
+    var sum = 0.0
+    var count = 0
+    for (y in safeStartY until safeEndY) {
+        for (x in 0 until w) {
+            val px = bitmap.getPixel(x, y)
+            val r = (px shr 16) and 0xFF
+            val g = (px shr 8) and 0xFF
+            val b = px and 0xFF
+            sum += (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0
+            count++
+        }
+    }
+    return if (count > 0) (sum / count).toFloat() else 0f
+}
+
+private suspend fun pixelCopyBandLuminance(
+    surfaceView: SurfaceView,
+    srcRect: Rect,
+    handler: Handler
+): Float? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
+    val holderSurface = surfaceView.holder?.surface ?: return null
+    if (!holderSurface.isValid || srcRect.width() <= 0 || srcRect.height() <= 0) return null
+    val bitmap = Bitmap.createBitmap(SAMPLE_BITMAP_SIZE, SAMPLE_BITMAP_SIZE, Bitmap.Config.ARGB_8888)
+    val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+    val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+    return try {
+        val result = suspendCancellableCoroutine<Int> { cont ->
+            cont.invokeOnCancellation {
+                cancelled.set(true)
+            }
+            runCatching {
+                PixelCopy.request(
+                    surfaceView,
+                    srcRect,
+                    bitmap,
+                    { copyResult ->
+                        finished.set(true)
+                        if (cont.isActive) {
+                            cont.resume(copyResult)
+                        } else if (!bitmap.isRecycled) {
+                            bitmap.recycle()
+                        }
+                    },
+                    handler
+                )
+            }.onFailure {
+                finished.set(true)
+                if (cont.isActive) cont.resume(PixelCopy.ERROR_UNKNOWN)
+            }
+        }
+        if (result == PixelCopy.SUCCESS) {
+            averageLuminanceOfBitmapRegion(bitmap, 0, bitmap.height)
+        } else {
+            null
+        }
+    } finally {
+        if (finished.get() && !bitmap.isRecycled) {
+            bitmap.recycle()
+        } else if (!cancelled.get() && !bitmap.isRecycled) {
+            bitmap.recycle()
+        }
+    }
+}
+
+private suspend fun sampleVideoBandLuminance(playerView: PlayerView): Pair<Float, Float>? {
+    val surface = playerView.videoSurfaceView ?: return null
+    return when (surface) {
+        is TextureView -> {
+            if (!surface.isAvailable || surface.width <= 0 || surface.height <= 0) return null
+            val bitmap = runCatching {
+                surface.getBitmap(SAMPLE_BITMAP_SIZE, SAMPLE_BITMAP_SIZE)
+            }.getOrNull() ?: return null
+            try {
+                val bandRows = (bitmap.height / 4).coerceAtLeast(1)
+                val topLum = averageLuminanceOfBitmapRegion(bitmap, 0, bandRows)
+                val bottomLum = averageLuminanceOfBitmapRegion(bitmap, bitmap.height - bandRows, bitmap.height)
+                topLum to bottomLum
+            } finally {
+                bitmap.recycle()
+            }
+        }
+        is SurfaceView -> {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
+            val w = surface.width
+            val h = surface.height
+            if (w <= 0 || h <= 0) return null
+            val bandHeight = (h * 0.25f).roundToInt().coerceAtLeast(1)
+            val topRect = Rect(0, 0, w, bandHeight)
+            val bottomRect = Rect(0, (h - bandHeight).coerceAtLeast(0), w, h)
+            val handler = Handler(Looper.getMainLooper())
+            val topLum = pixelCopyBandLuminance(surface, topRect, handler) ?: return null
+            val bottomLum = pixelCopyBandLuminance(surface, bottomRect, handler) ?: return null
+            topLum to bottomLum
+        }
+        else -> null
+    }
+}
+
+@Composable
+private fun HudIcon(
+    imageVector: ImageVector,
+    contentDescription: String?,
+    tint: Color,
+    highContrast: Boolean,
+    modifier: Modifier = Modifier
+) {
+    if (!highContrast) {
+        Icon(
+            imageVector = imageVector,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = modifier
+        )
+    } else {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = imageVector,
+                contentDescription = null,
+                tint = Color.Black.copy(alpha = 0.85f),
+                modifier = modifier.offset(y = 1.5.dp)
+            )
+            Icon(
+                imageVector = imageVector,
+                contentDescription = null,
+                tint = Color.Black.copy(alpha = 0.48f),
+                modifier = modifier.offset(y = 0.5.dp)
+            )
+            Icon(
+                imageVector = imageVector,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = modifier
+            )
+        }
+    }
+}
+
 @Composable
 private fun VideoTimelineRow(
     durationMs: Long,
@@ -1512,6 +1764,7 @@ private fun VideoTimelineRow(
     isScrubbing: Boolean,
     scrubValue: Float,
     hudAccent: Color,
+    highContrast: Boolean,
     onScrubChange: (Float) -> Unit,
     onScrubFinished: (Long) -> Unit
 ) {
@@ -1527,7 +1780,10 @@ private fun VideoTimelineRow(
     ) {
         Text(
             text = formatDuration(displayedPosMs),
-            style = VideoGlassDefaults.hudTextStyle(MaterialTheme.typography.labelMedium),
+            style = VideoGlassDefaults.hudTextStyle(
+                MaterialTheme.typography.labelMedium,
+                highContrast = highContrast
+            ),
             fontWeight = FontWeight.Bold,
             color = Color.White
         )
@@ -1547,7 +1803,10 @@ private fun VideoTimelineRow(
         )
         Text(
             text = if (durationMs > 0L) formatDuration(durationMs) else "LIVE",
-            style = VideoGlassDefaults.hudTextStyle(MaterialTheme.typography.labelMedium),
+            style = VideoGlassDefaults.hudTextStyle(
+                MaterialTheme.typography.labelMedium,
+                highContrast = highContrast
+            ),
             fontWeight = FontWeight.Bold,
             color = if (durationMs > 0L) Color.White.copy(alpha = 0.85f) else hudAccent
         )
@@ -1620,6 +1879,7 @@ private fun ExoVideoSurface(
     selectedAudioDeviceId: Int?,
     startPositionMs: Long,
     keepScreenOn: Boolean,
+    onPlayerViewReady: (PlayerView?) -> Unit,
     onPlayerReady: (ExoPlayer) -> Unit,
     onIsPlayingChanged: (Boolean) -> Unit,
     onTracksChanged: (ExoPlayer, Tracks) -> Unit,
@@ -1653,6 +1913,7 @@ private fun ExoVideoSurface(
         mutableStateOf(subtitleKey)
     }
 
+    val latestOnPlayerViewReady by rememberUpdatedState(onPlayerViewReady)
     val latestOnPlayerReady by rememberUpdatedState(onPlayerReady)
     val latestOnIsPlayingChanged by rememberUpdatedState(onIsPlayingChanged)
     val latestOnTracksChanged by rememberUpdatedState(onTracksChanged)
@@ -1827,6 +2088,9 @@ private fun ExoVideoSurface(
             }
             inflated.apply {
                 useController = false
+                setBackgroundColor(android.graphics.Color.BLACK)
+                setShutterBackgroundColor(android.graphics.Color.BLACK)
+                setKeepContentOnPlayerReset(true)
                 setKeepScreenOn(keepScreenOn)
                 layoutParams = FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1834,10 +2098,15 @@ private fun ExoVideoSurface(
                 )
                 this.player = player
                 playerViewRef = this
+                latestOnPlayerViewReady(this)
             }
         },
         update = { view ->
             playerViewRef = view
+            latestOnPlayerViewReady(view)
+            view.setBackgroundColor(android.graphics.Color.BLACK)
+            view.setShutterBackgroundColor(android.graphics.Color.BLACK)
+            view.setKeepContentOnPlayerReset(true)
             view.player = player
             view.keepScreenOn = keepScreenOn
             view.resizeMode = when (resizeModeIndex) {
@@ -1846,7 +2115,13 @@ private fun ExoVideoSurface(
                 else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
             }
         },
-        modifier = Modifier.fillMaxSize()
+        onRelease = {
+            playerViewRef = null
+            latestOnPlayerViewReady(null)
+        },
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
     )
 }
 

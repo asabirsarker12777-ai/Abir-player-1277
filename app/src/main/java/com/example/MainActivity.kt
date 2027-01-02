@@ -87,19 +87,24 @@ import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
@@ -200,17 +205,19 @@ class MainActivity : FragmentActivity() {
         }
         setContent {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
+            val activeVideoRequest by viewModel.activeVideoRequest.collectAsStateWithLifecycle()
             val isDark = when (settings.themeMode) {
                 AppThemeMode.DARK -> true
                 AppThemeMode.WHITE -> false
                 AppThemeMode.SYSTEM -> isSystemInDarkTheme()
             }
+            val isVideoPlayerOpen = activeVideoRequest != null
 
             val view = LocalView.current
             SideEffect {
                 val controller = WindowCompat.getInsetsController(window, view)
-                controller.isAppearanceLightStatusBars = !isDark
-                controller.isAppearanceLightNavigationBars = !isDark
+                controller.isAppearanceLightStatusBars = !isDark && !isVideoPlayerOpen
+                controller.isAppearanceLightNavigationBars = !isDark && !isVideoPlayerOpen
             }
 
             val hasCustomBg = !settings.customBackgroundPath.isNullOrBlank() &&
@@ -391,8 +398,26 @@ private fun AbirPlayerRoot(
                 if (awaitingBasicModeOverlayGrant) {
                     awaitingBasicModeOverlayGrant = false
                     if (android.provider.Settings.canDrawOverlays(context)) {
+                        showIslandSetupDialog = false
+                        com.example.player.IslandSetupPrompter.cancelNotification(context)
                         com.example.player.DynamicIslandService.startOrSync(context)
+                        com.example.player.IslandKeepAliveService.sync(context, settings)
+                        android.widget.Toast.makeText(
+                            context,
+                            "Dynamic Island is ready",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
                     }
+                } else if (showIslandSetupDialog && android.provider.Settings.canDrawOverlays(context)) {
+                    showIslandSetupDialog = false
+                    com.example.player.IslandSetupPrompter.cancelNotification(context)
+                    com.example.player.DynamicIslandService.startOrSync(context)
+                    com.example.player.IslandKeepAliveService.sync(context, settings)
+                    android.widget.Toast.makeText(
+                        context,
+                        "Dynamic Island is ready",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
                 }
                 if (islandSettingsLoaded && !showIslandSetupDialog) {
                     if (com.example.player.IslandSetupPrompter.tryConsumeForegroundDialog(context, settings)) {
@@ -810,15 +835,23 @@ private fun AbirPlayerRoot(
         Brush.linearGradient(palette.backgroundGradient)
     }
 
+    val isVideoPlayerOpen = activeVideoRequest != null
+
     CompositionLocalProvider(LocalGlassOverlayTracker provides overlayTracker) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(rootBgBrush)
+                .then(
+                    if (isVideoPlayerOpen) {
+                        Modifier.background(Color.Black)
+                    } else {
+                        Modifier.background(rootBgBrush)
+                    }
+                )
         ) {
             val shouldBlurBackdrop = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
                 overlayTracker.activeOverlayCount > 0 &&
-                activeVideoRequest == null &&
+                !isVideoPlayerOpen &&
                 !reduceMotion
             val backdropBlurRadius = when {
                 !shouldBlurBackdrop -> 0.dp
@@ -835,6 +868,24 @@ private fun AbirPlayerRoot(
                             base
                         }
                     }
+                    .then(
+                        if (isVideoPlayerOpen) {
+                            Modifier
+                                .drawWithContent { /* Suppress underlying screens while player is open */ }
+                                .clearAndSetSemantics { }
+                                .pointerInput(Unit) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            awaitPointerEvent(PointerEventPass.Initial).changes.forEach {
+                                                it.consume()
+                                            }
+                                        }
+                                    }
+                                }
+                        } else {
+                            Modifier
+                        }
+                    )
             ) {
                 if (customBgFile != null) {
                     val customBgRequest = remember(customBgFile) {
@@ -1359,6 +1410,10 @@ private fun AbirPlayerRoot(
                             composable<IslandGuideRoute> {
                                 com.example.ui.screens.IslandSetupGuideScreen(
                                     onBack = { navController.popBackStack() },
+                                    aboveStatusBarEnabled = settings.dynamicIslandAboveStatusBar,
+                                    onToggleAboveStatusBar = { enabled ->
+                                        viewModel.setDynamicIslandAboveStatusBar(enabled)
+                                    },
                                     onUseBasicMode = {
                                         if (android.provider.Settings.canDrawOverlays(context)) {
                                             com.example.player.DynamicIslandService.startOrSync(context)
@@ -1551,52 +1606,61 @@ private fun AbirPlayerRoot(
 
             // Fullscreen Video & Network Stream Player
             activeVideoRequest?.let { videoReq ->
-                val sleepTimerState by viewModel.sleepTimerState.collectAsStateWithLifecycle()
-                VideoPlayerScreen(
-                    request = videoReq,
-                    defaultSpeed = settings.defaultVideoSpeed,
-                    vlcHwAccel = settings.vlcHardwareAcceleration,
-                    gestureControlsEnabled = settings.gestureControlsEnabled,
-                    resumePlaybackEnabled = settings.resumeVideoPlayback,
-                    backgroundPlayEnabled = settings.videoBackgroundPlay,
-                    selectedAudioDeviceId = selectedAudioDeviceId,
-                    sleepTimerState = sleepTimerState,
-                    sleepStopEvents = viewModel.sleepStopEvents,
-                    onSaveProgress = { uri, title, isStream, pos, dur ->
-                        viewModel.saveVideoProgress(uri, title, isStream, pos, dur)
-                    },
-                    onStreamStatus = { url, name, engine, error ->
-                        viewModel.recordStreamStatus(url, name, engine, error)
-                    },
-                    onSwitchToBackground = { posMs, speed ->
-                        requestNotificationPermissionIfNeeded()
-                        viewModel.switchVideoToBackgroundAudio(videoReq, posMs, speed)
-                    },
-                    onShareVideo = { uri, title ->
-                        ShareUtils.shareMedia(context, title, uri, "video/*")
-                    },
-                    onOpenAudioOutput = {
-                        viewModel.refreshAudioDevices()
-                        showAudioOutputDialog = true
-                    },
-                    onOpenSleepTimer = { showSleepTimerDialog = true },
-                    onSaveStream = {
-                        val err = viewModel.saveStreamOnly(
-                            rawUrl = videoReq.uri,
-                            rawName = videoReq.title,
-                            engine = videoReq.preferredEngine
+                androidx.compose.runtime.key(videoReq.uri) {
+                    val sleepTimerState by viewModel.sleepTimerState.collectAsStateWithLifecycle()
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black)
+                            .zIndex(10f)
+                    ) {
+                        VideoPlayerScreen(
+                            request = videoReq,
+                            defaultSpeed = settings.defaultVideoSpeed,
+                            vlcHwAccel = settings.vlcHardwareAcceleration,
+                            gestureControlsEnabled = settings.gestureControlsEnabled,
+                            resumePlaybackEnabled = settings.resumeVideoPlayback,
+                            backgroundPlayEnabled = settings.videoBackgroundPlay,
+                            selectedAudioDeviceId = selectedAudioDeviceId,
+                            sleepTimerState = sleepTimerState,
+                            sleepStopEvents = viewModel.sleepStopEvents,
+                            onSaveProgress = { uri, title, isStream, pos, dur ->
+                                viewModel.saveVideoProgress(uri, title, isStream, pos, dur)
+                            },
+                            onStreamStatus = { url, name, engine, error ->
+                                viewModel.recordStreamStatus(url, name, engine, error)
+                            },
+                            onSwitchToBackground = { posMs, speed ->
+                                requestNotificationPermissionIfNeeded()
+                                viewModel.switchVideoToBackgroundAudio(videoReq, posMs, speed)
+                            },
+                            onShareVideo = { uri, title ->
+                                ShareUtils.shareMedia(context, title, uri, "video/*")
+                            },
+                            onOpenAudioOutput = {
+                                viewModel.refreshAudioDevices()
+                                showAudioOutputDialog = true
+                            },
+                            onOpenSleepTimer = { showSleepTimerDialog = true },
+                            onSaveStream = {
+                                val err = viewModel.saveStreamOnly(
+                                    rawUrl = videoReq.uri,
+                                    rawName = videoReq.title,
+                                    engine = videoReq.preferredEngine
+                                )
+                                if (err != null) viewModel.showMessage(err)
+                            },
+                            onClose = {
+                                val shouldFinish = launchedExternallyForPlayback
+                                viewModel.clearExternalLaunchFlag()
+                                viewModel.closeVideoPlayer()
+                                if (shouldFinish) {
+                                    (context as? Activity)?.finish()
+                                }
+                            }
                         )
-                        if (err != null) viewModel.showMessage(err)
-                    },
-                    onClose = {
-                        val shouldFinish = launchedExternallyForPlayback
-                        viewModel.clearExternalLaunchFlag()
-                        viewModel.closeVideoPlayer()
-                        if (shouldFinish) {
-                            (context as? Activity)?.finish()
-                        }
                     }
-                )
+                }
             }
 
             if (showSleepTimerDialog) {
@@ -1769,65 +1833,59 @@ private fun AbirPlayerRoot(
             }
 
             if (showIslandSetupDialog) {
-                com.example.ui.components.LiquidGlassActionDialog(
-                    title = "Dynamic Island চালু করুন",
-                    subtitle = "Turn on Dynamic Island",
-                    message = "Abir Player screen পড়ে না, শুধু উপরে গানের pill আঁকে। / It only draws the music pill. It never reads your screen.",
-                    headerIcon = com.example.ui.components.AbirIcons.GraphicEq,
-                    options = listOf(
-                        com.example.ui.components.GlassMenuOption(
-                            label = "Set up now",
-                            subtitle = "Show above status bar (recommended)",
-                            icon = com.example.ui.components.AbirIcons.ChevronRight,
-                            accentTint = palette.accent,
-                            testTag = "island_setup_now_button",
-                            onClick = {
-                                showIslandSetupDialog = false
-                                navController.navigate(IslandGuideRoute) {
-                                    launchSingleTop = true
-                                }
-                            }
-                        ),
-                        com.example.ui.components.GlassMenuOption(
-                            label = "Use basic mode",
-                            subtitle = "Show just below the status bar",
-                            icon = com.example.ui.components.AbirIcons.GridView,
-                            testTag = "island_setup_basic_mode_button",
-                            onClick = {
-                                showIslandSetupDialog = false
-                                if (android.provider.Settings.canDrawOverlays(context)) {
-                                    com.example.player.DynamicIslandService.startOrSync(context)
-                                } else {
-                                    showIslandBasicModeOverlayDialog = true
-                                }
-                            }
-                        ),
-                        com.example.ui.components.GlassMenuOption(
-                            label = "Not now",
-                            subtitle = "Remind me in 24 hours",
-                            icon = com.example.ui.components.AbirIcons.Clock,
-                            testTag = "island_setup_not_now_button",
-                            onClick = {
-                                showIslandSetupDialog = false
-                                viewModel.snoozeDynamicIslandPrompt()
-                            }
-                        ),
-                        com.example.ui.components.GlassMenuOption(
-                            label = "Don't ask again",
-                            subtitle = "You can always set it up in Settings",
-                            icon = com.example.ui.components.AbirIcons.VisibilityOff,
-                            testTag = "island_setup_dont_ask_button",
-                            onClick = {
-                                showIslandSetupDialog = false
-                                viewModel.setDynamicIslandDontAskAgain()
-                            }
-                        )
-                    ),
+                com.example.ui.components.LiquidGlassDialogFrame(
+                    title = "Dynamic Island চালু করুন / Turn on Dynamic Island",
                     onDismiss = {
                         showIslandSetupDialog = false
                         viewModel.snoozeDynamicIslandPrompt()
+                    },
+                    bottomButtons = {
+                        com.example.ui.components.GlassDialogPillButton(
+                            text = "Don't ask again",
+                            onClick = {
+                                showIslandSetupDialog = false
+                                viewModel.setDynamicIslandDontAskAgain()
+                            },
+                            modifier = Modifier.testTag("island_setup_dont_ask_button")
+                        )
+                        com.example.ui.components.GlassDialogPillButton(
+                            text = "Not now",
+                            onClick = {
+                                showIslandSetupDialog = false
+                                viewModel.snoozeDynamicIslandPrompt()
+                            },
+                            modifier = Modifier.testTag("island_setup_not_now_button")
+                        )
+                        com.example.ui.components.GlassDialogPillButton(
+                            text = "Allow",
+                            primary = true,
+                            onClick = {
+                                awaitingBasicModeOverlayGrant = true
+                                showIslandSetupDialog = false
+                                val intent = android.content.Intent(
+                                    android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    android.net.Uri.parse("package:${context.packageName}")
+                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                val opened = runCatching { context.startActivity(intent) }.isSuccess
+                                if (!opened) {
+                                    awaitingBasicModeOverlayGrant = false
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "Could not open overlay settings",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            },
+                            modifier = Modifier.testTag("island_setup_allow_button")
+                        )
                     }
-                )
+                ) {
+                    Text(
+                        text = "Abir Player-কে অন্য app-এর উপরে দেখানোর অনুমতি দিন / Allow Abir Player to display over other apps",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = com.example.ui.components.glassDialogSecondaryTextColor(palette.isDark)
+                    )
+                }
             }
 
             if (showIslandBasicModeOverlayDialog) {

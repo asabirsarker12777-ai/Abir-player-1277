@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
@@ -58,7 +59,7 @@ class IslandKeepAliveService : Service() {
             return START_NOT_STICKY
         }
 
-        if (!AbirIslandAccessibilityService.canHostDynamicIsland(this)) {
+        if (!hasKeepAliveHost(this)) {
             stopForegroundCompat()
             stopSelf()
             return START_NOT_STICKY
@@ -90,10 +91,14 @@ class IslandKeepAliveService : Service() {
         private const val CHANNEL_NAME = "Dynamic Island background status"
         private const val NOTIFICATION_ID = 4401
 
+        private fun hasKeepAliveHost(context: Context): Boolean =
+            runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false) ||
+                AbirIslandAccessibilityService.isConnectedFlow.value
+
         fun shouldRun(context: Context, settings: PlayerSettings): Boolean =
             settings.dynamicIslandEnabled &&
                 settings.dynamicIslandKeepAliveEnabled &&
-                AbirIslandAccessibilityService.canHostDynamicIsland(context)
+                hasKeepAliveHost(context)
 
         fun sync(context: Context, settings: PlayerSettings) {
             if (shouldRun(context, settings)) {
@@ -104,7 +109,7 @@ class IslandKeepAliveService : Service() {
         }
 
         fun start(context: Context) {
-            if (!AbirIslandAccessibilityService.canHostDynamicIsland(context)) return
+            if (!hasKeepAliveHost(context)) return
             val intent = Intent(context, IslandKeepAliveService::class.java)
             runCatching {
                 ContextCompat.startForegroundService(context, intent)

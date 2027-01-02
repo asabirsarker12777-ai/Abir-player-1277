@@ -683,6 +683,7 @@ class MediaRepository(
     suspend fun updateDynamicIslandTopOffsetDp(offsetDp: Int) = prefs.setDynamicIslandTopOffsetDp(offsetDp)
     suspend fun updateDynamicIslandHideInLandscape(hide: Boolean) = prefs.setDynamicIslandHideInLandscape(hide)
     suspend fun updateDynamicIslandKeepAliveEnabled(enabled: Boolean) = prefs.setDynamicIslandKeepAliveEnabled(enabled)
+    suspend fun updateDynamicIslandAboveStatusBar(enabled: Boolean) = prefs.setDynamicIslandAboveStatusBar(enabled)
 
     companion object {
         private val ATTR_LOGO_REGEX = Regex("""tvg-logo\s*=\s*"([^"]*)"""", RegexOption.IGNORE_CASE)

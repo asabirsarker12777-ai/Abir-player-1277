@@ -7,12 +7,12 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
-import android.os.SystemClock
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,12 +40,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -62,7 +63,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.foundation.clickable
 import com.example.player.AbirIslandAccessibilityService
 import com.example.player.DynamicIslandService
 import com.example.player.IslandDiagnostics
@@ -72,7 +72,6 @@ import com.example.ui.components.IslandDiagnosticsDialog
 import com.example.ui.theme.LocalAbirPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
@@ -83,6 +82,9 @@ private const val RECHECK_INTERVAL_MS = 3_000L
 @Composable
 fun IslandSetupGuideScreen(
     onBack: () -> Unit,
+    aboveStatusBarEnabled: Boolean = false,
+    onToggleAboveStatusBar: (Boolean) -> Unit = {},
+    @Suppress("UNUSED_PARAMETER")
     onUseBasicMode: () -> Unit = {}
 ) {
     val palette = LocalAbirPalette.current
@@ -90,26 +92,23 @@ fun IslandSetupGuideScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val isConnected by AbirIslandAccessibilityService.isConnectedFlow.collectAsStateWithLifecycle()
+    var hasOverlayPermission by remember {
+        mutableStateOf(runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false))
+    }
     var isEnabledInSettings by remember {
         mutableStateOf(AbirIslandAccessibilityService.isEnabledInSettings(context))
     }
     var isIgnoringBatteryOpt by remember {
         mutableStateOf(isIgnoringBatteryOptimizations(context))
     }
-    var initiallyActive by remember {
-        mutableStateOf(AbirIslandAccessibilityService.isConnectedOrEnabled(context))
-    }
-    var completedHandled by remember { mutableStateOf(false) }
-
-    // Track how long the service has been enabled-but-disconnected while the guide screen is visible
-    var disconnectedSinceMs by remember { mutableLongStateOf(0L) }
-    var showStoppedWarning by remember { mutableStateOf(false) }
+    var awaitingOverlayGrant by remember { mutableStateOf(false) }
+    var advancedExpanded by remember { mutableStateOf(false) }
     var showDiagnosticsDialog by remember { mutableStateOf(false) }
-    var lastExitHint by remember { mutableStateOf<String?>(null) }
     var lastExitHuman by remember { mutableStateOf<String?>(null) }
+    var lastExitHint by remember { mutableStateOf<String?>(null) }
 
-    val isActive = isConnected
-    val isStopped = isEnabledInSettings && !isConnected
+    val isAboveStatusBarActive = aboveStatusBarEnabled && isConnected
+    val isAdvancedStopped = aboveStatusBarEnabled && isEnabledInSettings && !isConnected
     val isAndroid13OrHigher = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     val isColorOsDevice = remember {
         val m = Build.MANUFACTURER.lowercase(Locale.ROOT)
@@ -117,61 +116,54 @@ fun IslandSetupGuideScreen(
     }
 
     fun refreshSystemChecks() {
+        hasOverlayPermission = runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
         isEnabledInSettings = AbirIslandAccessibilityService.isEnabledInSettings(context)
         isIgnoringBatteryOpt = isIgnoringBatteryOptimizations(context)
-        showStoppedWarning = isEnabledInSettings && !isConnected
     }
 
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, awaitingOverlayGrant) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 refreshSystemChecks()
+                if (awaitingOverlayGrant) {
+                    awaitingOverlayGrant = false
+                    if (hasOverlayPermission) {
+                        IslandSetupPrompter.cancelNotification(context)
+                        DynamicIslandService.startOrSync(context)
+                        Toast.makeText(context, "Dynamic Island is ready", Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(isConnected, isEnabledInSettings) {
+    LaunchedEffect(hasOverlayPermission, isConnected, aboveStatusBarEnabled, isEnabledInSettings) {
+        if (hasOverlayPermission) {
+            IslandSetupPrompter.cancelNotification(context)
+        }
+        if (isConnected) {
+            IslandSetupPrompter.cancelDisconnectNotification(context)
+        }
         lastExitHuman = withContext(Dispatchers.IO) {
             IslandDiagnostics.readMostRecentExitReasonHuman(context)
         }
-        if (isConnected) {
-            disconnectedSinceMs = 0L
-            showStoppedWarning = false
-            IslandSetupPrompter.cancelDisconnectNotification(context)
-            IslandSetupPrompter.cancelNotification(context)
-        } else {
-            showStoppedWarning = isEnabledInSettings
-            if (isEnabledInSettings) {
-                lastExitHint = withContext(Dispatchers.IO) {
-                    IslandDiagnostics.readMostRecentExitReasonHint(context)
-                }
+        lastExitHint = if (aboveStatusBarEnabled && isEnabledInSettings && !isConnected) {
+            withContext(Dispatchers.IO) {
+                IslandDiagnostics.readMostRecentExitReasonHint(context)
             }
+        } else {
+            null
         }
     }
 
-    // Re-check every 3 seconds while the guide screen is open so status stays current
     LaunchedEffect(lifecycleOwner) {
         while (true) {
             if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                 refreshSystemChecks()
             }
             delay(RECHECK_INTERVAL_MS)
-        }
-    }
-
-    LaunchedEffect(isActive) {
-        if (isActive && !initiallyActive && !completedHandled) {
-            completedHandled = true
-            IslandSetupPrompter.cancelNotification(context)
-            IslandSetupPrompter.cancelDisconnectNotification(context)
-            DynamicIslandService.startOrSync(context)
-            Toast.makeText(context, "Dynamic Island is ready", Toast.LENGTH_SHORT).show()
-            onBack()
-        } else if (isActive) {
-            IslandSetupPrompter.cancelNotification(context)
-            IslandSetupPrompter.cancelDisconnectNotification(context)
         }
     }
 
@@ -224,13 +216,12 @@ fun IslandSetupGuideScreen(
                 // Live status chip
                 item {
                     val statusColor = when {
-                        isActive -> ActiveGreen
-                        isStopped -> WarningAmber
+                        isAboveStatusBarActive || hasOverlayPermission -> ActiveGreen
                         else -> Color.Gray
                     }
                     val statusLabel = when {
-                        isActive -> "Active"
-                        isStopped -> "Stopped — Not working"
+                        isAboveStatusBarActive -> "Active (above status bar)"
+                        hasOverlayPermission -> "Active (below status bar)"
                         else -> "Not enabled"
                     }
                     Surface(
@@ -238,7 +229,7 @@ fun IslandSetupGuideScreen(
                         color = statusColor.copy(alpha = 0.16f),
                         border = BorderStroke(
                             1.dp,
-                            statusColor.copy(alpha = if (isActive || isStopped) 0.55f else 0.40f)
+                            statusColor.copy(alpha = if (hasOverlayPermission || isAboveStatusBarActive) 0.55f else 0.40f)
                         ),
                         modifier = Modifier.testTag("island_guide_status_chip")
                     ) {
@@ -257,7 +248,7 @@ fun IslandSetupGuideScreen(
                                 text = statusLabel,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isActive || isStopped) statusColor else palette.textSecondary
+                                color = if (hasOverlayPermission || isAboveStatusBarActive) statusColor else palette.textSecondary
                             )
                         }
                     }
@@ -274,52 +265,29 @@ fun IslandSetupGuideScreen(
                     }
                 }
 
-                // Show immediately when enabled in Settings but Android/OEM stopped or failed to bind the service
-                if (showStoppedWarning && isStopped) {
-                    item {
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = palette.glassSurfaceElevated,
-                            border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.55f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("island_guide_stopped_warning_card")
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = "Service stopped (Not working)",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.textPrimary
-                                )
-                                Text(
-                                    text = "Accessibility-তে Abir Player চালু আছে, কিন্তু ফোন এটি থামিয়ে দিয়েছে। Accessibility-তে গিয়ে Abir Player একবার OFF করে ON করুন, আর নিচের Auto-launch ও Lock চালু রাখুন।",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = palette.textSecondary
-                                )
-                                Text(
-                                    text = "Abir Player is enabled in Accessibility, but Android stopped it. Toggle Abir Player OFF and ON once in Accessibility, and enable Auto-launch, Unrestricted battery, and Recents Lock below.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = palette.textSecondary
-                                )
-                                if (!lastExitHint.isNullOrBlank()) {
-                                    Text(
-                                        text = lastExitHint.orEmpty(),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = WarningAmber,
-                                        modifier = Modifier.testTag("island_guide_last_stop_hint")
-                                    )
-                                }
+                // Primary Step 1: Display over other apps
+                item {
+                    GuideStepCard(
+                        stepLabel = "Step 1",
+                        noteText = null,
+                        bengaliText = "Abir Player-কে অন্য app-এর উপরে দেখানোর অনুমতি দিন।",
+                        englishText = "Allow Display over other apps",
+                        hintText = "Settings → Apps → Special app access → Display over other apps → Abir Player",
+                        buttonLabel = if (hasOverlayPermission) "Allowed" else "Allow Display over other apps",
+                        buttonEnabled = !hasOverlayPermission,
+                        buttonTestTag = "island_guide_overlay_button",
+                        onButtonClick = {
+                            awaitingOverlayGrant = true
+                            val opened = openOverlayPermissionSettings(context)
+                            if (!opened) {
+                                awaitingOverlayGrant = false
+                                Toast.makeText(context, "Could not open overlay settings", Toast.LENGTH_SHORT).show()
                             }
                         }
-                    }
+                    )
                 }
 
-                // Realme / Oppo / OnePlus guide card
+                // Realme / Oppo / OnePlus tips card
                 if (isColorOsDevice) {
                     item {
                         Surface(
@@ -368,102 +336,198 @@ fun IslandSetupGuideScreen(
                     }
                 }
 
-                // Keep it running / চালু রাখুন card
+                // Collapsed Advanced section: Show above status bar (needs Accessibility)
                 item {
-                    KeepRunningCard(
-                        isIgnoringBatteryOpt = isIgnoringBatteryOpt,
-                        onAllowBackgroundRunning = {
-                            if (!isIgnoringBatteryOptimizations(context)) {
-                                requestIgnoreBatteryOptimizations(context)
-                            }
-                        },
-                        onOpenAutoLaunchSettings = {
-                            openManufacturerAutoLaunchSettings(context)
-                        }
-                    )
-                }
-
-                // Step 1 — Accessibility settings first
-                item {
-                    GuideStepCard(
-                        stepLabel = "Step 1",
-                        noteText = null,
-                        bengaliText = "Settings → Accessibility → Installed apps / Downloaded apps (Samsung: Installed apps, Xiaomi: Downloaded services, Oppo/Realme/Vivo: Downloaded apps) → Abir Player → চালু করুন (switch on) → Allow চাপুন। চালু হয়ে গেলে Step 3-এ যান।",
-                        englishText = "Settings → Accessibility → Installed apps / Downloaded apps (Samsung: Installed apps, Xiaomi: Downloaded services, Oppo/Realme/Vivo: Downloaded apps) → Abir Player → switch on → tap Allow. Once enabled, go to Step 3.",
-                        hintText = null,
-                        buttonLabel = "Open Accessibility settings",
-                        buttonTestTag = "island_guide_accessibility_button",
-                        onButtonClick = { openAccessibilitySettings(context) }
-                    )
-                }
-
-                // Step 2 — Android 13+ only (plain text, NO App info button)
-                if (isAndroid13OrHigher) {
-                    item {
-                        GuideStepCard(
-                            stepLabel = "Step 2 — Only if step 1 was blocked / শুধু Step 1 আটকে গেলে",
-                            noteText = null,
-                            bengaliText = "Android যদি 'Restricted setting' বা 'এই সেটিং এখন পাওয়া যাচ্ছে না' দেখায়, OK চাপুন। তারপর ফোনের Settings → Apps → Abir Player (App info) খুলুন। উপরে ডানে ⋮ (তিন ডট) চাপলে 'Allow restricted settings' পাবেন। কিছু ফোনে (Oppo, Realme, Xiaomi) তিন ডট থাকে না, তখন পেজ নিচে scroll করে 'Restricted settings' বা 'Allow restricted settings' সারি খুঁজুন। চাপুন, PIN বা আঙুলের ছাপ দিন, তারপর আবার Step 1 করুন।",
-                            englishText = "If Android shows 'Restricted setting' or 'This setting is currently unavailable', tap OK. Then open your phone's Settings → Apps → Abir Player (App info). Tap the three dots (⋮) at the top right to find 'Allow restricted settings'. On some phones (Oppo, Realme, Xiaomi) there are no three dots — scroll down to find 'Restricted settings' or 'Allow restricted settings'. Tap it, confirm with your PIN or fingerprint, then do Step 1 again.",
-                            hintText = "Settings → Apps → search 'Abir Player' → open it.",
-                            buttonLabel = null,
-                            buttonTestTag = null,
-                            onButtonClick = {}
-                        )
-                    }
-                }
-
-                // Step 3
-                item {
-                    GuideStepCard(
-                        stepLabel = "Step 3",
-                        noteText = null,
-                        bengaliText = "Abir Player-এ ফিরে 'Active' দেখলে কাজ শেষ।",
-                        englishText = "Come back and you should see Active.",
-                        hintText = null,
-                        buttonLabel = null,
-                        buttonTestTag = null,
-                        onButtonClick = {}
-                    )
-                }
-
-                // Can't do it? -> Use basic mode
-                item {
-                    GuideStepCard(
-                        stepLabel = "পারছেন না? / Can't do it?",
-                        noteText = null,
-                        bengaliText = "Accessibility ছাড়াই Dynamic Island চালানো যায়: 'Use basic mode' বেছে নিন। তখন pill status bar-এর ঠিক নিচে বসবে।",
-                        englishText = "You can use Dynamic Island without Accessibility: choose Use basic mode. The pill will sit just below the status bar.",
-                        hintText = null,
-                        buttonLabel = "Use basic mode",
-                        buttonTestTag = "island_guide_basic_mode_button",
-                        onButtonClick = onUseBasicMode
-                    )
-                }
-
-                // Why do I see a warning?
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = palette.glassSurface,
-                        border = BorderStroke(0.8.dp, palette.glassBorder),
-                        modifier = Modifier.fillMaxWidth()
+                    val shape = RoundedCornerShape(22.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shape)
+                            .background(palette.glassSurface)
+                            .border(1.dp, palette.glassBorder, shape)
+                            .testTag("island_guide_advanced_section")
                     ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 56.dp)
+                                .clickable { advancedExpanded = !advancedExpanded }
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .testTag("island_guide_advanced_header"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                text = "Why do I see a warning?",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.textPrimary
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Advanced: show above status bar",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.textPrimary
+                                )
+                                Text(
+                                    text = if (aboveStatusBarEnabled) {
+                                        if (isConnected) "Active (above status bar)" else "Needs Accessibility"
+                                    } else {
+                                        "Optional • uses Accessibility"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (isAdvancedStopped) WarningAmber else palette.textSecondary
+                                )
+                            }
+                            Icon(
+                                imageVector = if (advancedExpanded) AbirIcons.KeyboardArrowDown else AbirIcons.ChevronRight,
+                                contentDescription = if (advancedExpanded) "Collapse" else "Expand",
+                                tint = palette.textSecondary,
+                                modifier = Modifier.size(22.dp)
                             )
-                            Text(
-                                text = "Android shows a standard warning for every accessibility app. Abir Player only draws the music pill above the status bar — it never reads your screen.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = palette.textSecondary
-                            )
+                        }
+
+                        if (advancedExpanded) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Advanced: show above status bar (needs Accessibility)",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = palette.textPrimary
+                                        )
+                                        Text(
+                                            text = "Optional mode to place the pill over the status bar cutout.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = palette.textSecondary
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Switch(
+                                        checked = aboveStatusBarEnabled,
+                                        onCheckedChange = onToggleAboveStatusBar,
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = palette.onAccent,
+                                            checkedTrackColor = palette.accent
+                                        ),
+                                        modifier = Modifier.testTag("island_guide_advanced_toggle")
+                                    )
+                                }
+
+                                // Only show stopped warning when user explicitly turned on Advanced mode
+                                if (isAdvancedStopped) {
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = palette.glassSurfaceElevated,
+                                        border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.55f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("island_guide_stopped_warning_card")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = "Service stopped (Not working)",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = palette.textPrimary
+                                            )
+                                            Text(
+                                                text = "Accessibility-তে Abir Player চালু আছে, কিন্তু ফোন এটি থামিয়ে দিয়েছে। Accessibility-তে গিয়ে Abir Player একবার OFF করে ON করুন, আর নিচের Auto-launch ও Lock চালু রাখুন।",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = palette.textSecondary
+                                            )
+                                            if (!lastExitHint.isNullOrBlank()) {
+                                                Text(
+                                                    text = lastExitHint.orEmpty(),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = WarningAmber,
+                                                    modifier = Modifier.testTag("island_guide_last_stop_hint")
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                KeepRunningCard(
+                                    isIgnoringBatteryOpt = isIgnoringBatteryOpt,
+                                    onAllowBackgroundRunning = {
+                                        if (!isIgnoringBatteryOptimizations(context)) {
+                                            requestIgnoreBatteryOptimizations(context)
+                                        }
+                                    },
+                                    onOpenAutoLaunchSettings = {
+                                        openManufacturerAutoLaunchSettings(context)
+                                    }
+                                )
+
+                                GuideStepCard(
+                                    stepLabel = "Accessibility Step 1",
+                                    noteText = null,
+                                    bengaliText = "Settings → Accessibility → Installed apps / Downloaded apps (Samsung: Installed apps, Xiaomi: Downloaded services, Oppo/Realme/Vivo: Downloaded apps) → Abir Player → চালু করুন (switch on) → Allow চাপুন। চালু হয়ে গেলে Step 3-এ যান।",
+                                    englishText = "Settings → Accessibility → Installed apps / Downloaded apps (Samsung: Installed apps, Xiaomi: Downloaded services, Oppo/Realme/Vivo: Downloaded apps) → Abir Player → switch on → tap Allow. Once enabled, go to Step 3.",
+                                    hintText = null,
+                                    buttonLabel = "Open Accessibility settings",
+                                    buttonTestTag = "island_guide_accessibility_button",
+                                    onButtonClick = { openAccessibilitySettings(context) }
+                                )
+
+                                if (isAndroid13OrHigher) {
+                                    GuideStepCard(
+                                        stepLabel = "Step 2 — Only if step 1 was blocked / শুধু Step 1 আটকে গেলে",
+                                        noteText = null,
+                                        bengaliText = "Android যদি 'Restricted setting' বা 'এই সেটিং এখন পাওয়া যাচ্ছে না' দেখায়, OK চাপুন। তারপর ফোনের Settings → Apps → Abir Player (App info) খুলুন। উপরে ডানে ⋮ (তিন ডট) চাপলে 'Allow restricted settings' পাবেন। কিছু ফোনে (Oppo, Realme, Xiaomi) তিন ডট থাকে না, তখন পেজ নিচে scroll করে 'Restricted settings' বা 'Allow restricted settings' সারি খুঁজুন। চাপুন, PIN বা আঙুলের ছাপ দিন, তারপর আবার Step 1 করুন।",
+                                        englishText = "If Android shows 'Restricted setting' or 'This setting is currently unavailable', tap OK. Then open your phone's Settings → Apps → Abir Player (App info). Tap the three dots (⋮) at the top right to find 'Allow restricted settings'. On some phones (Oppo, Realme, Xiaomi) there are no three dots — scroll down to find 'Restricted settings' or 'Allow restricted settings'. Tap it, confirm with your PIN or fingerprint, then do Step 1 again.",
+                                        hintText = "Settings → Apps → search 'Abir Player' → open it.",
+                                        buttonLabel = null,
+                                        buttonTestTag = null,
+                                        onButtonClick = {}
+                                    )
+                                }
+
+                                GuideStepCard(
+                                    stepLabel = "Step 3",
+                                    noteText = null,
+                                    bengaliText = "Abir Player-এ ফিরে 'Active (above status bar)' দেখলে কাজ শেষ।",
+                                    englishText = "Come back and you should see Active (above status bar).",
+                                    hintText = null,
+                                    buttonLabel = null,
+                                    buttonTestTag = null,
+                                    onButtonClick = {}
+                                )
+
+                                Surface(
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = palette.glassSurfaceElevated,
+                                    border = BorderStroke(0.8.dp, palette.glassBorder),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = "Why do I see a warning?",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = palette.textPrimary
+                                        )
+                                        Text(
+                                            text = "Android shows a standard warning for every accessibility app. Abir Player only draws the music pill above the status bar — it never reads your screen.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = palette.textSecondary
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -540,14 +604,14 @@ private fun KeepRunningCard(
     onOpenAutoLaunchSettings: () -> Unit
 ) {
     val palette = LocalAbirPalette.current
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(18.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(palette.glassSurfaceElevated)
             .border(1.dp, palette.glassBorder, shape)
-            .padding(16.dp)
+            .padding(14.dp)
             .testTag("island_guide_keep_running_card"),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -601,7 +665,6 @@ private fun KeepRunningCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = palette.textSecondary
             )
-            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = "Battery → Abir Player → Unrestricted",
                 style = MaterialTheme.typography.bodySmall,
@@ -620,6 +683,7 @@ private fun GuideStepCard(
     englishText: String,
     hintText: String?,
     buttonLabel: String?,
+    buttonEnabled: Boolean = true,
     buttonTestTag: String?,
     onButtonClick: () -> Unit
 ) {
@@ -662,9 +726,12 @@ private fun GuideStepCard(
         if (!buttonLabel.isNullOrBlank()) {
             Button(
                 onClick = onButtonClick,
+                enabled = buttonEnabled,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = palette.accent,
-                    contentColor = palette.onAccent
+                    contentColor = palette.onAccent,
+                    disabledContainerColor = ActiveGreen.copy(alpha = 0.2f),
+                    disabledContentColor = ActiveGreen
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -682,6 +749,14 @@ private fun GuideStepCard(
             )
         }
     }
+}
+
+private fun openOverlayPermissionSettings(context: Context): Boolean {
+    val intent = Intent(
+        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+        Uri.parse("package:${context.packageName}")
+    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    return runCatching { context.startActivity(intent) }.isSuccess
 }
 
 private fun isIgnoringBatteryOptimizations(context: Context): Boolean {

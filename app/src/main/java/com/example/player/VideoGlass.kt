@@ -40,6 +40,7 @@ object VideoGlassDefaults {
     const val DEFAULT_TINT_ALPHA = 0f
     const val SHEET_TINT_ALPHA = 0.12f
     const val MAX_SHEET_TINT_ALPHA = 0.12f
+    const val BRIGHT_VIDEO_TINT_ALPHA = 0.32f
 
     const val DEFAULT_FILL_TOP_ALPHA = 0.20f
     const val DEFAULT_FILL_BOTTOM_ALPHA = 0.06f
@@ -63,7 +64,14 @@ object VideoGlassDefaults {
         blurRadius = 4f
     )
 
-    fun hudTextStyle(base: TextStyle): TextStyle = base.copy(shadow = TextShadow)
+    val StrongTextShadow = Shadow(
+        color = Color.Black.copy(alpha = 0.92f),
+        offset = Offset(0f, 1.5f),
+        blurRadius = 8f
+    )
+
+    fun hudTextStyle(base: TextStyle, highContrast: Boolean = false): TextStyle =
+        base.copy(shadow = if (highContrast) StrongTextShadow else TextShadow)
 }
 
 /**
@@ -82,7 +90,8 @@ fun Modifier.videoGlass(
     borderTint: Color? = null,
     fillTopAlpha: Float = if (dense) VideoGlassDefaults.SHEET_FILL_TOP_ALPHA else VideoGlassDefaults.DEFAULT_FILL_TOP_ALPHA,
     fillBottomAlpha: Float = if (dense) VideoGlassDefaults.SHEET_FILL_BOTTOM_ALPHA else VideoGlassDefaults.DEFAULT_FILL_BOTTOM_ALPHA,
-    intensity: Float = VideoGlassDefaults.DEFAULT_INTENSITY
+    intensity: Float = VideoGlassDefaults.DEFAULT_INTENSITY,
+    brightBackdrop: Boolean = false
 ): Modifier {
     val clampedIntensity = intensity.coerceIn(0f, 1f)
     // Scale glass alpha safely within readable bounds (white fill never exceeds 0.35f).
@@ -166,6 +175,12 @@ fun Modifier.videoGlass(
                 }
             }
             clipPath(clipShapePath) {
+                if (brightBackdrop) {
+                    drawOutline(
+                        outline = outline,
+                        color = Color.Black.copy(alpha = VideoGlassDefaults.BRIGHT_VIDEO_TINT_ALPHA)
+                    )
+                }
                 if (optionalTintColor != null) {
                     drawOutline(outline = outline, color = optionalTintColor)
                 }
@@ -204,6 +219,7 @@ fun VideoGlassSurface(
     fillTopAlpha: Float = if (dense) VideoGlassDefaults.SHEET_FILL_TOP_ALPHA else VideoGlassDefaults.DEFAULT_FILL_TOP_ALPHA,
     fillBottomAlpha: Float = if (dense) VideoGlassDefaults.SHEET_FILL_BOTTOM_ALPHA else VideoGlassDefaults.DEFAULT_FILL_BOTTOM_ALPHA,
     intensity: Float = VideoGlassDefaults.DEFAULT_INTENSITY,
+    brightBackdrop: Boolean = false,
     contentAlignment: Alignment = Alignment.TopStart,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -218,7 +234,8 @@ fun VideoGlassSurface(
                 borderTint = borderTint,
                 fillTopAlpha = fillTopAlpha,
                 fillBottomAlpha = fillBottomAlpha,
-                intensity = intensity
+                intensity = intensity,
+                brightBackdrop = brightBackdrop
             ),
             contentAlignment = contentAlignment,
             content = content
@@ -240,6 +257,7 @@ fun VideoGlassSurface(
     fillTopAlpha: Float = if (dense) VideoGlassDefaults.SHEET_FILL_TOP_ALPHA else VideoGlassDefaults.DEFAULT_FILL_TOP_ALPHA,
     fillBottomAlpha: Float = if (dense) VideoGlassDefaults.SHEET_FILL_BOTTOM_ALPHA else VideoGlassDefaults.DEFAULT_FILL_BOTTOM_ALPHA,
     intensity: Float = VideoGlassDefaults.DEFAULT_INTENSITY,
+    brightBackdrop: Boolean = false,
     contentAlignment: Alignment = Alignment.Center,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -256,7 +274,8 @@ fun VideoGlassSurface(
                     borderTint = borderTint,
                     fillTopAlpha = fillTopAlpha,
                     fillBottomAlpha = fillBottomAlpha,
-                    intensity = intensity
+                    intensity = intensity,
+                    brightBackdrop = brightBackdrop
                 )
                 .clip(shape)
                 .clickable(
